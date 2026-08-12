@@ -1,136 +1,219 @@
 'use client';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 
 const NICHES = [
   'Pet Products', 'Home & Garden', 'Beauty & Skincare', 'Fitness & Sports',
   'Tech Gadgets', 'Baby & Kids', 'Fashion & Accessories', 'Kitchen & Cooking',
-  'Outdoor & Camping', 'Car Accessories',
+  'Outdoor & Camping', 'Car Accessories', 'Jewelry', 'Health & Wellness',
 ];
 
-const AI_VENDORS = [
-  { id: 'gemini-flash', label: 'Gemini 2.0 Flash', badge: 'FREE', color: '#34d399' },
-  { id: 'gpt4o-mini',  label: 'GPT-4o Mini',      badge: '$0.0002/gen', color: '#5b9af5' },
-  { id: 'claude-haiku',label: 'Claude Haiku 4.5',  badge: '$0.0003/gen', color: '#7c6af7' },
-  { id: 'openai',      label: 'GPT-4o',            badge: '$0.003/gen',  color: '#7878a0' },
-  { id: 'claude',      label: 'Claude Sonnet',     badge: '$0.004/gen',  color: '#7878a0' },
-  { id: 'gemini',      label: 'Gemini 1.5 Pro',    badge: '$0.0004/gen', color: '#7878a0' },
-];
+interface Store { id: number; name: string; shop_domain: string; }
+interface Theme { file: string; displayName: string; }
 
-interface Store {
-  id: number;
-  name: string;
-  shop_domain: string;
-}
-
-interface GeneratedDesign {
-  storeName: string;
-  tagline: string;
-  colors: { primary: string; secondary: string; accent: string };
-  font: string;
-  heroHeadline: string;
-  heroSub: string;
-  aboutText: string;
-  productDescStyle: string;
-  cta: string;
+interface GeneratedResult {
+  themeId: number;
+  themeName: string;
+  themeEditorUrl: string;
+  filesUploaded: number;
+  ai: {
+    storeName: string; tagline: string; heroHeadline: string; heroSubtext: string;
+    aboutText: string; cta: string; productDescriptionStyle: string; font: string;
+    colors: { primary: string; secondary: string; accent: string; text: string; background: string; buttonText: string };
+  };
 }
 
 export default function WebsiteBuilderPage() {
   const [stores, setStores] = useState<Store[]>([]);
   const [selectedStore, setSelectedStore] = useState('');
+  const [themes, setThemes] = useState<Theme[]>([]);
+  const [selectedTheme, setSelectedTheme] = useState('');
+  const [uploadingTheme, setUploadingTheme] = useState(false);
+  const [uploadMsg, setUploadMsg] = useState('');
   const [niche, setNiche] = useState('');
   const [customNiche, setCustomNiche] = useState('');
-  const [vendor, setVendor] = useState('gemini-flash');
+  const [description, setDescription] = useState('');
+  const [enhancing, setEnhancing] = useState(false);
   const [generating, setGenerating] = useState(false);
-  const [design, setDesign] = useState<GeneratedDesign | null>(null);
-  const [applying, setApplying] = useState(false);
-  const [applyResult, setApplyResult] = useState('');
-  const [genError, setGenError] = useState('');
+  const [result, setResult] = useState<GeneratedResult | null>(null);
+  const [error, setError] = useState('');
+  const [step, setStep] = useState('');
+  const fileRef = useRef<HTMLInputElement>(null);
+  const dropRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     fetch('/api/shopify/stores').then(r => r.json()).then(d => {
-      setStores(Array.isArray(d) ? d : []);
-      if (d.length > 0) setSelectedStore(String(d[0].id));
+      const arr = Array.isArray(d) ? d : [];
+      setStores(arr);
+      if (arr.length > 0) setSelectedStore(String(arr[0].id));
     });
+    loadThemes();
   }, []);
+
+  async function loadThemes() {
+    const res = await fetch('/api/themes/list').then(r => r.json());
+    const arr = Array.isArray(res) ? res : [];
+    setThemes(arr);
+    if (arr.length > 0) setSelectedTheme(arr[0].file);
+  }
+
+  async function uploadTheme(file: File) {
+    if (!file.name.endsWith('.zip')) { setUploadMsg('Must be a .zip file'); return; }
+    setUploadingTheme(true);
+    setUploadMsg('Uploading...');
+    const fd = new FormData();
+    fd.append('file', file);
+    const res = await fetch('/api/themes/upload', { method: 'POST', body: fd });
+    const data = await res.json();
+    if (res.ok) {
+      setUploadMsg(`Uploaded: ${data.displayName}`);
+      await loadThemes();
+      setSelectedTheme(data.file);
+    } else {
+      setUploadMsg(data.error || 'Upload failed');
+    }
+    setUploadingTheme(false);
+  }
+
+  async function enhancePrompt() {
+    setEnhancing(true);
+    const res = await fetch('/api/themes/enhance-prompt', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ niche: customNiche || niche, currentDescription: description }),
+    });
+    const data = await res.json();
+    if (data.enhanced) setDescription(data.enhanced);
+    setEnhancing(false);
+  }
 
   async function generate() {
     const activeNiche = customNiche || niche;
-    if (!activeNiche) return alert('Pick a niche first');
-    if (!selectedStore) return alert('Connect a Shopify store in Settings first');
+    if (!selectedTheme) return setError('Upload a base theme ZIP first');
+    if (!activeNiche && !description) return setError('Pick a niche or write a description');
+    if (!selectedStore) return setError('Connect a Shopify store in Settings first');
 
     setGenerating(true);
-    setDesign(null);
-    setApplyResult('');
-    setGenError('');
+    setResult(null);
+    setError('');
+    setStep('Asking AI to design your store...');
+
+    setTimeout(() => setStep('AI is working... generating brand identity...'), 3000);
+    setTimeout(() => setStep('Creating theme in Shopify...'), 8000);
+    setTimeout(() => setStep('Uploading theme files... (this takes 30-60 seconds)'), 12000);
 
     try {
-      const res = await fetch('/api/ai/design', {
+      const res = await fetch('/api/themes/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ niche: activeNiche, vendor, storeId: selectedStore }),
+        body: JSON.stringify({
+          themeFile: selectedTheme,
+          niche: activeNiche,
+          description,
+          vendor: 'gemini',
+          storeId: Number(selectedStore),
+        }),
       });
       const data = await res.json();
       if (!res.ok || data.error) {
-        setGenError(data.error || 'Generation failed');
+        setError(data.error || 'Generation failed');
       } else {
-        setDesign(data.design || null);
+        setResult(data);
+        setStep('');
       }
     } catch {
-      setGenError('Network error — failed to reach generation API');
+      setError('Network error — check the server is running');
     } finally {
       setGenerating(false);
+      if (!result) setStep('');
     }
   }
 
-  async function applyToShopify() {
-    if (!design) return;
-    setApplying(true);
-    setApplyResult('');
-    const res = await fetch('/api/ai/apply-design', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ design, storeId: selectedStore }),
-    });
-    const data = await res.json();
-    setApplyResult(data.ok ? 'Applied to Shopify successfully!' : (data.error || 'Failed to apply'));
-    setApplying(false);
-  }
+  const onDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    const file = e.dataTransfer.files[0];
+    if (file) uploadTheme(file);
+  };
 
   return (
     <div>
       <div style={{ marginBottom: 28 }}>
-        <h1 style={{ fontSize: 22, fontWeight: 700, margin: '0 0 4px' }}>AI Website Builder</h1>
-        <p style={{ color: 'var(--text-muted)', fontSize: 14, margin: 0 }}>Generate a complete Shopify store design with AI based on your niche</p>
+        <h1 style={{ fontSize: 22, fontWeight: 700, margin: '0 0 4px' }}>AI Theme Builder</h1>
+        <p style={{ color: 'var(--text-muted)', fontSize: 14, margin: 0 }}>
+          Upload a base Shopify theme, describe your store, and AI will customize it and push it to Shopify as a draft
+        </p>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24 }}>
-        {/* Config panel */}
-        <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, padding: 24 }}>
-          <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 20 }}>Configure</div>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24, alignItems: 'start' }}>
 
-          <div style={{ marginBottom: 18 }}>
-            <label style={labelStyle}>Shopify Store</label>
-            {stores.length === 0 ? (
-              <div style={{ fontSize: 13, color: 'var(--danger)', padding: '10px 0' }}>
-                No stores connected. Add one in Settings first.
+        {/* Left: Config */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+
+          {/* Step 1: Upload theme */}
+          <Card title="1. Base Theme">
+            <div
+              ref={dropRef}
+              onDrop={onDrop}
+              onDragOver={e => e.preventDefault()}
+              onClick={() => fileRef.current?.click()}
+              style={{
+                border: '2px dashed var(--border)', borderRadius: 10, padding: '24px 20px',
+                textAlign: 'center', cursor: 'pointer', marginBottom: 14,
+                background: 'var(--surface-2)',
+                transition: 'border-color 0.2s',
+              }}
+            >
+              <div style={{ fontSize: 28, marginBottom: 8 }}>📁</div>
+              <div style={{ fontSize: 13, fontWeight: 600 }}>Drop Shopify theme .zip here</div>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
+                or click to browse — Dawn, Refresh, Craft, any free theme works
               </div>
+              <input
+                ref={fileRef}
+                type="file"
+                accept=".zip"
+                style={{ display: 'none' }}
+                onChange={e => e.target.files?.[0] && uploadTheme(e.target.files[0])}
+              />
+            </div>
+
+            {uploadMsg && (
+              <div style={{
+                padding: '8px 12px', borderRadius: 6, fontSize: 12, marginBottom: 12,
+                background: uploadMsg.startsWith('Uploaded') ? 'rgba(52,211,153,0.1)' : 'rgba(248,113,113,0.1)',
+                color: uploadMsg.startsWith('Uploaded') ? 'var(--success)' : 'var(--danger)',
+                border: `1px solid ${uploadMsg.startsWith('Uploaded') ? 'rgba(52,211,153,0.3)' : 'rgba(248,113,113,0.3)'}`,
+              }}>{uploadingTheme ? 'Uploading...' : uploadMsg}</div>
+            )}
+
+            {themes.length > 0 && (
+              <div>
+                <label style={labelStyle}>Select uploaded theme</label>
+                <select value={selectedTheme} onChange={e => setSelectedTheme(e.target.value)} style={selectStyle}>
+                  {themes.map(t => <option key={t.file} value={t.file}>{t.displayName}</option>)}
+                </select>
+              </div>
+            )}
+          </Card>
+
+          {/* Step 2: Store */}
+          <Card title="2. Target Store">
+            {stores.length === 0 ? (
+              <div style={{ fontSize: 13, color: 'var(--danger)' }}>No stores connected — add one in Settings first</div>
             ) : (
               <select value={selectedStore} onChange={e => setSelectedStore(e.target.value)} style={selectStyle}>
                 {stores.map(s => <option key={s.id} value={s.id}>{s.name} ({s.shop_domain})</option>)}
               </select>
             )}
-          </div>
+          </Card>
 
-          <div style={{ marginBottom: 18 }}>
-            <label style={labelStyle}>Niche</label>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
+          {/* Step 3: Niche */}
+          <Card title="3. Niche">
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7, marginBottom: 12 }}>
               {NICHES.map(n => (
-                <button
-                  key={n}
-                  onClick={() => { setNiche(n); setCustomNiche(''); }}
+                <button key={n} onClick={() => { setNiche(n); setCustomNiche(''); }}
                   style={{
-                    padding: '6px 12px', borderRadius: 99, fontSize: 12,
-                    border: '1px solid var(--border)', cursor: 'pointer',
+                    padding: '5px 11px', borderRadius: 99, fontSize: 12, cursor: 'pointer',
+                    border: '1px solid var(--border)',
                     background: niche === n ? 'var(--accent)' : 'var(--surface-2)',
                     color: niche === n ? '#fff' : 'var(--text-muted)',
                   }}
@@ -143,165 +226,225 @@ export default function WebsiteBuilderPage() {
               onChange={e => { setCustomNiche(e.target.value); setNiche(''); }}
               style={{ ...selectStyle, marginTop: 4 }}
             />
-          </div>
+          </Card>
 
-          <div style={{ marginBottom: 24 }}>
-            <label style={labelStyle}>AI Model</label>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              {AI_VENDORS.map(v => (
-                <label key={v.id} onClick={() => setVendor(v.id)} style={{
-                  display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                  padding: '9px 12px', borderRadius: 8, cursor: 'pointer',
-                  border: `1px solid ${vendor === v.id ? 'rgba(124,106,247,0.4)' : 'var(--border)'}`,
-                  background: vendor === v.id ? 'rgba(124,106,247,0.08)' : 'var(--surface-2)',
-                  transition: 'all 0.15s',
-                }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <input type="radio" name="vendor" value={v.id} checked={vendor === v.id}
-                      onChange={() => setVendor(v.id)} style={{ accentColor: 'var(--accent)' }} />
-                    <span style={{ fontSize: 13, fontWeight: vendor === v.id ? 600 : 400 }}>{v.label}</span>
-                  </div>
-                  <span style={{
-                    fontSize: 10, fontWeight: 700, padding: '2px 7px', borderRadius: 99,
-                    background: v.badge === 'FREE' ? 'rgba(52,211,153,0.15)' : 'rgba(120,120,160,0.12)',
-                    color: v.badge === 'FREE' ? '#34d399' : 'var(--text-muted)',
-                    letterSpacing: '0.03em',
-                  }}>{v.badge}</span>
-                </label>
-              ))}
-            </div>
-          </div>
+          {/* Step 4: Description */}
+          <Card title="4. Store Description (optional but makes it much better)">
+            <textarea
+              value={description}
+              onChange={e => setDescription(e.target.value)}
+              placeholder="Describe your target customer, vibe, key products, tone... or use the AI enhance button below"
+              rows={5}
+              style={{
+                ...selectStyle, resize: 'vertical', lineHeight: 1.6,
+                minHeight: 100, fontFamily: 'inherit',
+              }}
+            />
+            <button
+              onClick={enhancePrompt}
+              disabled={enhancing || (!niche && !customNiche && !description)}
+              style={{
+                marginTop: 10, width: '100%', padding: '9px',
+                background: 'rgba(91,154,245,0.1)', color: '#5b9af5',
+                border: '1px solid rgba(91,154,245,0.3)', borderRadius: 8,
+                fontSize: 13, fontWeight: 600, cursor: 'pointer',
+                opacity: enhancing ? 0.7 : 1,
+              }}
+            >
+              {enhancing ? 'AI is writing...' : '✦ Enhance description with AI'}
+            </button>
+          </Card>
 
+          {/* Generate button */}
           <button
             onClick={generate}
-            disabled={generating || stores.length === 0}
+            disabled={generating || !selectedTheme || stores.length === 0}
             style={{
-              width: '100%', padding: '13px',
+              width: '100%', padding: '15px',
               background: 'linear-gradient(135deg, var(--accent), var(--accent-2))',
-              color: '#fff', border: 'none', borderRadius: 8,
-              fontSize: 15, fontWeight: 600, cursor: 'pointer',
-              opacity: (generating || stores.length === 0) ? 0.6 : 1,
+              color: '#fff', border: 'none', borderRadius: 10,
+              fontSize: 16, fontWeight: 700, cursor: 'pointer',
+              opacity: (generating || !selectedTheme || stores.length === 0) ? 0.6 : 1,
             }}
           >
-            {generating ? 'Generating design...' : 'Generate Website Design'}
+            {generating ? 'Building your theme...' : 'Generate & Upload to Shopify'}
           </button>
 
-          {genError && (
+          {step && (
             <div style={{
-              marginTop: 12, padding: '12px 14px', borderRadius: 8,
-              background: 'rgba(248,113,113,0.1)', border: '1px solid rgba(248,113,113,0.3)',
-              color: 'var(--danger)', fontSize: 13, lineHeight: 1.5,
+              padding: '12px 16px', borderRadius: 8, fontSize: 13,
+              background: 'rgba(124,106,247,0.08)', border: '1px solid rgba(124,106,247,0.2)',
+              color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 10,
             }}>
-              {genError}
-              {genError.toLowerCase().includes('gemini') && (
-                <div style={{ marginTop: 6, fontSize: 12, color: 'var(--text-muted)' }}>
-                  Get a free Gemini API key at{' '}
-                  <span style={{ color: 'var(--accent)' }}>aistudio.google.com</span>
-                  {' '}— valid keys start with <code>AIza</code>
-                </div>
-              )}
+              <span style={{ animation: 'spin 1s linear infinite', display: 'inline-block' }}>⟳</span>
+              {step}
             </div>
+          )}
+
+          {error && (
+            <div style={{
+              padding: '12px 16px', borderRadius: 8, fontSize: 13, lineHeight: 1.5,
+              background: 'rgba(248,113,113,0.1)', border: '1px solid rgba(248,113,113,0.3)',
+              color: 'var(--danger)',
+            }}>{error}</div>
           )}
         </div>
 
-        {/* Preview panel */}
-        <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, padding: 24 }}>
-          <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 20 }}>Preview</div>
-
-          {!design && !generating && (
-            <div style={{ textAlign: 'center', padding: '60px 20px', color: 'var(--text-muted)' }}>
-              <div style={{ fontSize: 40, marginBottom: 12 }}>◧</div>
-              <div>Configure and generate to see the design here</div>
+        {/* Right: Result */}
+        <div>
+          {!result && !generating && (
+            <div style={{
+              background: 'var(--surface)', border: '1px solid var(--border)',
+              borderRadius: 12, padding: '60px 24px', textAlign: 'center', color: 'var(--text-muted)',
+            }}>
+              <div style={{ fontSize: 48, marginBottom: 16 }}>🎨</div>
+              <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 8 }}>Your theme will appear here</div>
+              <div style={{ fontSize: 13 }}>Upload a base theme, pick a niche, and click Generate</div>
             </div>
           )}
 
-          {generating && (
-            <div style={{ textAlign: 'center', padding: '60px 20px', color: 'var(--text-muted)' }}>
-              <div style={{ fontSize: 14 }}>AI is designing your store...</div>
+          {generating && !result && (
+            <div style={{
+              background: 'var(--surface)', border: '1px solid var(--border)',
+              borderRadius: 12, padding: '60px 24px', textAlign: 'center', color: 'var(--text-muted)',
+            }}>
+              <div style={{ fontSize: 36, marginBottom: 16 }}>⚙️</div>
+              <div style={{ fontSize: 15, fontWeight: 600 }}>Building your theme...</div>
+              <div style={{ fontSize: 13, marginTop: 8 }}>{step}</div>
+              <div style={{ fontSize: 12, marginTop: 16, color: 'var(--text-muted)' }}>
+                This takes 30-60 seconds — uploading all theme files to Shopify
+              </div>
             </div>
           )}
 
-          {design && (
-            <div>
-              {/* Color swatches */}
-              <div style={{ marginBottom: 16 }}>
-                <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>Color Palette</div>
-                <div style={{ display: 'flex', gap: 8 }}>
-                  {Object.entries(design.colors).map(([k, v]) => (
+          {result && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+
+              {/* Success banner */}
+              <div style={{
+                padding: '16px 20px', borderRadius: 12,
+                background: 'rgba(52,211,153,0.1)', border: '1px solid rgba(52,211,153,0.3)',
+              }}>
+                <div style={{ fontWeight: 700, color: 'var(--success)', marginBottom: 6 }}>
+                  Theme uploaded to Shopify!
+                </div>
+                <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 14 }}>
+                  {result.filesUploaded} files uploaded · Draft theme: <strong style={{ color: 'var(--text)' }}>{result.themeName}</strong>
+                </div>
+                <a href={result.themeEditorUrl} target="_blank" rel="noreferrer" style={{
+                  display: 'inline-block', padding: '10px 20px',
+                  background: 'var(--success)', color: '#fff',
+                  borderRadius: 8, fontWeight: 600, fontSize: 14,
+                  textDecoration: 'none',
+                }}>Open in Shopify Theme Editor →</a>
+              </div>
+
+              {/* Color palette */}
+              <Card title="Generated Color Palette">
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                  {Object.entries(result.ai.colors).map(([k, v]) => (
                     <div key={k} style={{ textAlign: 'center' }}>
-                      <div style={{ width: 40, height: 40, borderRadius: 8, background: v, marginBottom: 4 }} />
-                      <div style={{ fontSize: 10, color: 'var(--text-muted)', textTransform: 'capitalize' }}>{k}</div>
+                      <div style={{ width: 44, height: 44, borderRadius: 10, background: v, border: '1px solid rgba(255,255,255,0.1)' }} />
+                      <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 4, textTransform: 'capitalize' }}>
+                        {k.replace(/([A-Z])/g, ' $1')}
+                      </div>
+                      <div style={{ fontSize: 10, fontFamily: 'monospace', color: 'var(--text-muted)' }}>{v}</div>
                     </div>
                   ))}
                 </div>
-              </div>
+              </Card>
 
-              <div style={{ borderRadius: 8, overflow: 'hidden', border: '1px solid var(--border)', marginBottom: 16 }}>
-                {/* Fake hero */}
+              {/* Hero mockup */}
+              <div style={{
+                borderRadius: 12, overflow: 'hidden',
+                border: '1px solid var(--border)',
+              }}>
                 <div style={{
-                  padding: 24, textAlign: 'center',
-                  background: `linear-gradient(135deg, ${design.colors.primary}, ${design.colors.secondary})`,
+                  padding: '28px 24px', textAlign: 'center',
+                  background: `linear-gradient(135deg, ${result.ai.colors.primary}, ${result.ai.colors.secondary})`,
                 }}>
-                  <div style={{ fontSize: 22, fontWeight: 800, color: '#fff', marginBottom: 8 }}>{design.storeName}</div>
-                  <div style={{ fontSize: 14, color: 'rgba(255,255,255,0.85)', marginBottom: 6 }}>{design.tagline}</div>
-                  <div style={{ fontSize: 18, fontWeight: 700, color: '#fff', marginBottom: 4 }}>{design.heroHeadline}</div>
-                  <div style={{ fontSize: 13, color: 'rgba(255,255,255,0.8)', marginBottom: 16 }}>{design.heroSub}</div>
-                  <button style={{
-                    padding: '10px 24px', borderRadius: 999,
-                    background: design.colors.accent, color: '#fff',
-                    border: 'none', fontWeight: 700, fontSize: 14,
-                  }}>{design.cta}</button>
+                  <div style={{ fontSize: 24, fontWeight: 800, color: result.ai.colors.buttonText, marginBottom: 6 }}>
+                    {result.ai.storeName}
+                  </div>
+                  <div style={{ fontSize: 14, color: `${result.ai.colors.buttonText}cc`, marginBottom: 12 }}>
+                    {result.ai.tagline}
+                  </div>
+                  <div style={{ fontSize: 20, fontWeight: 700, color: result.ai.colors.buttonText, marginBottom: 6 }}>
+                    {result.ai.heroHeadline}
+                  </div>
+                  <div style={{ fontSize: 13, color: `${result.ai.colors.buttonText}aa`, marginBottom: 18 }}>
+                    {result.ai.heroSubtext}
+                  </div>
+                  <div style={{
+                    display: 'inline-block', padding: '10px 24px', borderRadius: 999,
+                    background: result.ai.colors.accent, color: result.ai.colors.buttonText,
+                    fontWeight: 700, fontSize: 14,
+                  }}>{result.ai.cta}</div>
                 </div>
-                <div style={{ padding: 16, background: '#fff', color: '#333' }}>
-                  <div style={{ fontSize: 12, marginBottom: 4, fontWeight: 600 }}>About</div>
-                  <div style={{ fontSize: 12, lineHeight: 1.5 }}>{design.aboutText}</div>
+                <div style={{ padding: '16px 20px', background: result.ai.colors.background }}>
+                  <div style={{ fontSize: 12, color: result.ai.colors.text, opacity: 0.6, marginBottom: 4, fontWeight: 600 }}>ABOUT</div>
+                  <div style={{ fontSize: 13, color: result.ai.colors.text, lineHeight: 1.6 }}>{result.ai.aboutText}</div>
                 </div>
               </div>
 
-              <div style={{ marginBottom: 16 }}>
-                <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 4 }}>Product Description Style</div>
-                <div style={{ fontSize: 13, padding: '10px 14px', background: 'var(--surface-2)', borderRadius: 8 }}>
-                  {design.productDescStyle}
+              {/* Copy content section */}
+              <Card title="Content to paste in Shopify editor">
+                <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 14, lineHeight: 1.5 }}>
+                  Colors are already applied to your theme. Paste this text into your homepage sections in the Shopify editor:
                 </div>
-              </div>
-
-              <button
-                onClick={applyToShopify}
-                disabled={applying}
-                style={{
-                  width: '100%', padding: '12px',
-                  background: applying ? 'var(--surface-2)' : 'rgba(52,211,153,0.15)',
-                  color: 'var(--success)', border: '1px solid rgba(52,211,153,0.3)',
-                  borderRadius: 8, fontSize: 14, fontWeight: 600, cursor: 'pointer',
-                }}
-              >
-                {applying ? 'Applying...' : 'Apply to Shopify Store'}
-              </button>
-
-              {applyResult && (
-                <div style={{
-                  marginTop: 12, padding: '10px 14px', borderRadius: 8, fontSize: 13,
-                  background: applyResult.includes('success') ? 'rgba(52,211,153,0.1)' : 'rgba(248,113,113,0.1)',
-                  color: applyResult.includes('success') ? 'var(--success)' : 'var(--danger)',
-                  border: `1px solid ${applyResult.includes('success') ? 'rgba(52,211,153,0.3)' : 'rgba(248,113,113,0.3)'}`,
-                }}>
-                  {applyResult}
-                </div>
-              )}
+                {[
+                  ['Store Name', result.ai.storeName],
+                  ['Tagline', result.ai.tagline],
+                  ['Hero Headline', result.ai.heroHeadline],
+                  ['Hero Subtext', result.ai.heroSubtext],
+                  ['About Text', result.ai.aboutText],
+                  ['CTA Button', result.ai.cta],
+                  ['Font', result.ai.font],
+                  ['Product Description Style', result.ai.productDescriptionStyle],
+                ].map(([label, value]) => (
+                  <div key={label} style={{ marginBottom: 12 }}>
+                    <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 4, textTransform: 'uppercase', letterSpacing: '0.05em' }}>{label}</div>
+                    <div style={{
+                      padding: '8px 12px', background: 'var(--surface-2)',
+                      borderRadius: 6, fontSize: 13, lineHeight: 1.5,
+                      cursor: 'pointer', border: '1px solid var(--border)',
+                    }}
+                      onClick={() => navigator.clipboard.writeText(value)}
+                      title="Click to copy"
+                    >{value} <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>📋</span></div>
+                  </div>
+                ))}
+              </Card>
             </div>
           )}
         </div>
       </div>
+
+      <style>{`
+        @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+      `}</style>
+    </div>
+  );
+}
+
+function Card({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div style={{
+      background: 'var(--surface)', border: '1px solid var(--border)',
+      borderRadius: 12, padding: 20,
+    }}>
+      <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 14, color: 'var(--text)' }}>{title}</div>
+      {children}
     </div>
   );
 }
 
 const labelStyle: React.CSSProperties = {
-  display: 'block', fontSize: 13, fontWeight: 500,
-  color: 'var(--text-muted)', marginBottom: 8,
+  display: 'block', fontSize: 12, fontWeight: 500,
+  color: 'var(--text-muted)', marginBottom: 6,
 };
 const selectStyle: React.CSSProperties = {
-  width: '100%', padding: '10px 14px',
+  width: '100%', padding: '9px 13px',
   background: 'var(--surface-2)', border: '1px solid var(--border)',
   color: 'var(--text)', borderRadius: 8, fontSize: 13, outline: 'none',
 };

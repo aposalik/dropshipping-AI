@@ -5,7 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 const NAV = [
   { href: '/dashboard', label: 'Dashboard', icon: '▦' },
   { href: '/products', label: 'Viral Tracker', icon: '◈' },
-  { href: '/website-builder', label: 'Website Builder', icon: '◧' },
+  { href: '/website-builder', label: 'AI Theme Builder', icon: '◧' },
 ];
 
 export default function Sidebar() {

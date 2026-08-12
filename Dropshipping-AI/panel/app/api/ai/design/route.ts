@@ -73,12 +73,12 @@ export async function POST(req: NextRequest) {
     if (vendor === 'gemini-flash') {
       const apiKey = settings['gemini_api_key'];
       if (!apiKey) return NextResponse.json({ error: 'Gemini API key not set in Settings. Get a free key at aistudio.google.com' }, { status: 400 });
-      design = await callGemini(apiKey, 'gemini-2.0-flash');
+      design = await callGemini(apiKey, 'gemini-2.5-flash');
 
     } else if (vendor === 'gemini') {
       const apiKey = settings['gemini_api_key'];
       if (!apiKey) return NextResponse.json({ error: 'Gemini API key not set in Settings' }, { status: 400 });
-      design = await callGemini(apiKey, 'gemini-1.5-pro');
+      design = await callGemini(apiKey, 'gemini-2.5-pro');
 
     } else if (vendor === 'gpt4o-mini') {
       const apiKey = settings['openai_api_key'];
