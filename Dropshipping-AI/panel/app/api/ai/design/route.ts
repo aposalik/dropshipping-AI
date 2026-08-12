@@ -49,7 +49,12 @@ export async function POST(req: NextRequest) {
         generationConfig: { temperature: 0.9, maxOutputTokens: 1024 },
       }),
     });
-    const data = await res.json() as { candidates: { content: { parts: { text: string }[] } }[] };
+    const data = await res.json() as {
+      candidates?: { content: { parts: { text: string }[] } }[];
+      error?: { code: number; message: string; status: string };
+    };
+    if (data.error) throw new Error(`Gemini API error: ${data.error.message}`);
+    if (!data.candidates?.length) throw new Error(`Gemini returned no candidates. Full response: ${JSON.stringify(data)}`);
     const text = data.candidates[0].content.parts[0].text;
     return JSON.parse(text.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim());
   }

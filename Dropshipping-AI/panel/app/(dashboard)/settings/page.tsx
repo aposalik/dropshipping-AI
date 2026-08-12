@@ -309,6 +309,15 @@ function SettingsInner() {
             {field('Claude API Key', 'claude_api_key', 'sk-ant-...')}
             {field('OpenAI API Key', 'openai_api_key', 'sk-...')}
             {field('Gemini API Key', 'gemini_api_key', 'AIza...')}
+            <div style={{
+              fontSize: 11, color: 'var(--text-muted)', marginBottom: 16, marginTop: -8,
+              padding: '7px 10px', background: 'rgba(52,211,153,0.06)',
+              border: '1px solid rgba(52,211,153,0.15)', borderRadius: 6, lineHeight: 1.6,
+            }}>
+              Gemini is FREE — get a key at{' '}
+              <strong style={{ color: 'var(--text)' }}>aistudio.google.com</strong>
+              {' '}(must start with <code>AIza</code>)
+            </div>
 
             <div style={{ marginBottom: 20 }}>
               <label style={labelStyle}>Default AI Vendor</label>

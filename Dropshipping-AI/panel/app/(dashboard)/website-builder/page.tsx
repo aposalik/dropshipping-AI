@@ -44,6 +44,7 @@ export default function WebsiteBuilderPage() {
   const [design, setDesign] = useState<GeneratedDesign | null>(null);
   const [applying, setApplying] = useState(false);
   const [applyResult, setApplyResult] = useState('');
+  const [genError, setGenError] = useState('');
 
   useEffect(() => {
     fetch('/api/shopify/stores').then(r => r.json()).then(d => {
@@ -60,6 +61,7 @@ export default function WebsiteBuilderPage() {
     setGenerating(true);
     setDesign(null);
     setApplyResult('');
+    setGenError('');
 
     try {
       const res = await fetch('/api/ai/design', {
@@ -68,10 +70,13 @@ export default function WebsiteBuilderPage() {
         body: JSON.stringify({ niche: activeNiche, vendor, storeId: selectedStore }),
       });
       const data = await res.json();
-      setDesign(data.design || null);
-      if (!res.ok) alert(data.error || 'Generation failed');
+      if (!res.ok || data.error) {
+        setGenError(data.error || 'Generation failed');
+      } else {
+        setDesign(data.design || null);
+      }
     } catch {
-      alert('Failed to generate design');
+      setGenError('Network error — failed to reach generation API');
     } finally {
       setGenerating(false);
     }
@@ -180,6 +185,23 @@ export default function WebsiteBuilderPage() {
           >
             {generating ? 'Generating design...' : 'Generate Website Design'}
           </button>
+
+          {genError && (
+            <div style={{
+              marginTop: 12, padding: '12px 14px', borderRadius: 8,
+              background: 'rgba(248,113,113,0.1)', border: '1px solid rgba(248,113,113,0.3)',
+              color: 'var(--danger)', fontSize: 13, lineHeight: 1.5,
+            }}>
+              {genError}
+              {genError.toLowerCase().includes('gemini') && (
+                <div style={{ marginTop: 6, fontSize: 12, color: 'var(--text-muted)' }}>
+                  Get a free Gemini API key at{' '}
+                  <span style={{ color: 'var(--accent)' }}>aistudio.google.com</span>
+                  {' '}— valid keys start with <code>AIza</code>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Preview panel */}
