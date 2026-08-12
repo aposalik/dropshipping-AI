@@ -139,7 +139,16 @@ export default function SettingsPage() {
               background: 'var(--surface-2)', border: '1px dashed var(--border)',
               borderRadius: 8, padding: '16px',
             }}>
-              <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 12 }}>Add New Store</div>
+              <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>Add New Store</div>
+              <div style={{
+                fontSize: 11, color: 'var(--text-muted)', marginBottom: 14,
+                background: 'rgba(91,154,245,0.08)', border: '1px solid rgba(91,154,245,0.2)',
+                borderRadius: 6, padding: '8px 10px', lineHeight: 1.6,
+              }}>
+                In Shopify Admin: Apps &rarr; Develop apps &rarr; your app &rarr; API credentials<br />
+                You need: <strong style={{ color: 'var(--text)' }}>Admin API access token</strong> (shpat_...) + <strong style={{ color: 'var(--text)' }}>Client ID</strong> + <strong style={{ color: 'var(--text)' }}>Client secret</strong><br />
+                Required scopes: <code style={{ fontSize: 10 }}>read_orders, read_products, write_themes</code>
+              </div>
               <div style={{ marginBottom: 10 }}>
                 <label style={labelStyle}>Store Name</label>
                 <input value={newStore.name} onChange={e => setNewStore(p => ({ ...p, name: e.target.value }))} style={inputStyle} placeholder="My Store" />
@@ -149,16 +158,17 @@ export default function SettingsPage() {
                 <input value={newStore.shop_domain} onChange={e => setNewStore(p => ({ ...p, shop_domain: e.target.value }))} style={inputStyle} placeholder="mystore.myshopify.com" />
               </div>
               <div style={{ marginBottom: 10 }}>
-                <label style={labelStyle}>Access Token</label>
-                <input type="password" value={newStore.access_token} onChange={e => setNewStore(p => ({ ...p, access_token: e.target.value }))} style={inputStyle} placeholder="shpat_..." />
+                <label style={labelStyle}>Admin API Access Token <span style={{ color: 'var(--danger)' }}>*</span></label>
+                <input type="password" value={newStore.access_token} onChange={e => setNewStore(p => ({ ...p, access_token: e.target.value }))} style={inputStyle} placeholder="shpat_xxxxxxxxxxxxxxxxxxxx" />
+                <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>Click "Reveal token once" in Shopify — it only shows one time</div>
               </div>
               <div style={{ marginBottom: 10 }}>
-                <label style={labelStyle}>API Key (optional)</label>
-                <input value={newStore.api_key} onChange={e => setNewStore(p => ({ ...p, api_key: e.target.value }))} style={inputStyle} placeholder="API key" />
+                <label style={labelStyle}>Client ID (API Key)</label>
+                <input value={newStore.api_key} onChange={e => setNewStore(p => ({ ...p, api_key: e.target.value }))} style={inputStyle} placeholder="497cc5bf3115a53a13de8b24203780fc" />
               </div>
               <div style={{ marginBottom: 14 }}>
-                <label style={labelStyle}>API Secret (optional)</label>
-                <input type="password" value={newStore.api_secret} onChange={e => setNewStore(p => ({ ...p, api_secret: e.target.value }))} style={inputStyle} placeholder="API secret" />
+                <label style={labelStyle}>Client Secret (API Secret)</label>
+                <input type="password" value={newStore.api_secret} onChange={e => setNewStore(p => ({ ...p, api_secret: e.target.value }))} style={inputStyle} placeholder="shpss_..." />
               </div>
               {storeError && (
                 <div style={{ color: 'var(--danger)', fontSize: 12, marginBottom: 10 }}>{storeError}</div>
