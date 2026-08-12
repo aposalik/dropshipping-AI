@@ -8,9 +8,12 @@ const NICHES = [
 ];
 
 const AI_VENDORS = [
-  { id: 'claude', label: 'Claude (Anthropic)' },
-  { id: 'openai', label: 'GPT-4o (OpenAI)' },
-  { id: 'gemini', label: 'Gemini (Google)' },
+  { id: 'gemini-flash', label: 'Gemini 2.0 Flash', badge: 'FREE', color: '#34d399' },
+  { id: 'gpt4o-mini',  label: 'GPT-4o Mini',      badge: '$0.0002/gen', color: '#5b9af5' },
+  { id: 'claude-haiku',label: 'Claude Haiku 4.5',  badge: '$0.0003/gen', color: '#7c6af7' },
+  { id: 'openai',      label: 'GPT-4o',            badge: '$0.003/gen',  color: '#7878a0' },
+  { id: 'claude',      label: 'Claude Sonnet',     badge: '$0.004/gen',  color: '#7878a0' },
+  { id: 'gemini',      label: 'Gemini 1.5 Pro',    badge: '$0.0004/gen', color: '#7878a0' },
 ];
 
 interface Store {
@@ -36,7 +39,7 @@ export default function WebsiteBuilderPage() {
   const [selectedStore, setSelectedStore] = useState('');
   const [niche, setNiche] = useState('');
   const [customNiche, setCustomNiche] = useState('');
-  const [vendor, setVendor] = useState('claude');
+  const [vendor, setVendor] = useState('gemini-flash');
   const [generating, setGenerating] = useState(false);
   const [design, setDesign] = useState<GeneratedDesign | null>(null);
   const [applying, setApplying] = useState(false);
@@ -139,18 +142,26 @@ export default function WebsiteBuilderPage() {
 
           <div style={{ marginBottom: 24 }}>
             <label style={labelStyle}>AI Model</label>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               {AI_VENDORS.map(v => (
-                <label key={v.id} style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', fontSize: 14 }}>
-                  <input
-                    type="radio"
-                    name="vendor"
-                    value={v.id}
-                    checked={vendor === v.id}
-                    onChange={() => setVendor(v.id)}
-                    style={{ accentColor: 'var(--accent)' }}
-                  />
-                  {v.label}
+                <label key={v.id} onClick={() => setVendor(v.id)} style={{
+                  display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                  padding: '9px 12px', borderRadius: 8, cursor: 'pointer',
+                  border: `1px solid ${vendor === v.id ? 'rgba(124,106,247,0.4)' : 'var(--border)'}`,
+                  background: vendor === v.id ? 'rgba(124,106,247,0.08)' : 'var(--surface-2)',
+                  transition: 'all 0.15s',
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <input type="radio" name="vendor" value={v.id} checked={vendor === v.id}
+                      onChange={() => setVendor(v.id)} style={{ accentColor: 'var(--accent)' }} />
+                    <span style={{ fontSize: 13, fontWeight: vendor === v.id ? 600 : 400 }}>{v.label}</span>
+                  </div>
+                  <span style={{
+                    fontSize: 10, fontWeight: 700, padding: '2px 7px', borderRadius: 99,
+                    background: v.badge === 'FREE' ? 'rgba(52,211,153,0.15)' : 'rgba(120,120,160,0.12)',
+                    color: v.badge === 'FREE' ? '#34d399' : 'var(--text-muted)',
+                    letterSpacing: '0.03em',
+                  }}>{v.badge}</span>
                 </label>
               ))}
             </div>

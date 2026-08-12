@@ -35,6 +35,12 @@ function SettingsInner() {
   const [storeName, setStoreName] = useState('');
   const [credsSaved, setCredsSaved] = useState(false);
 
+  // Manual connect form
+  const [manualMode, setManualMode] = useState(false);
+  const [manualStore, setManualStore] = useState({ name: '', shop_domain: '', access_token: '' });
+  const [manualError, setManualError] = useState('');
+  const [manualLoading, setManualLoading] = useState(false);
+
   useEffect(() => {
     fetch('/api/shopify/stores').then(r => r.json()).then(d => setStores(Array.isArray(d) ? d : []));
     fetch('/api/settings').then(r => r.json()).then(d => setSettings(d || {}));
@@ -48,6 +54,26 @@ function SettingsInner() {
     });
     setSaved(true);
     setTimeout(() => setSaved(false), 2500);
+  }
+
+  async function addManualStore() {
+    setManualLoading(true);
+    setManualError('');
+    const res = await fetch('/api/shopify/stores', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(manualStore),
+    });
+    const data = await res.json();
+    if (res.ok) {
+      setManualStore({ name: '', shop_domain: '', access_token: '' });
+      setManualMode(false);
+      const updated = await fetch('/api/shopify/stores').then(r => r.json());
+      setStores(Array.isArray(updated) ? updated : []);
+    } else {
+      setManualError(data.error || 'Failed to add store');
+    }
+    setManualLoading(false);
   }
 
   async function saveCredsAndConnect() {
@@ -155,6 +181,55 @@ function SettingsInner() {
                 )}
               </div>
             ))}
+
+            {/* Manual token entry */}
+            <div style={{ marginBottom: 12 }}>
+              <button
+                onClick={() => setManualMode(m => !m)}
+                style={{
+                  width: '100%', padding: '10px', borderRadius: 8, fontSize: 13,
+                  border: '1px solid var(--border)', background: manualMode ? 'rgba(52,211,153,0.1)' : 'var(--surface-2)',
+                  color: manualMode ? 'var(--success)' : 'var(--text-muted)', cursor: 'pointer', fontWeight: 500,
+                }}
+              >
+                {manualMode ? 'Hide' : 'I have the access token — add manually'}
+              </button>
+
+              {manualMode && (
+                <div style={{
+                  marginTop: 8, background: 'var(--surface-2)',
+                  border: '1px solid rgba(52,211,153,0.25)', borderRadius: 8, padding: 16,
+                }}>
+                  <div style={{ marginBottom: 10 }}>
+                    <label style={labelStyle}>Store Name</label>
+                    <input value={manualStore.name} onChange={e => setManualStore(p => ({ ...p, name: e.target.value }))}
+                      style={inputStyle} placeholder="Pawsy Market" />
+                  </div>
+                  <div style={{ marginBottom: 10 }}>
+                    <label style={labelStyle}>Shop Domain</label>
+                    <input value={manualStore.shop_domain} onChange={e => setManualStore(p => ({ ...p, shop_domain: e.target.value }))}
+                      style={inputStyle} placeholder="pawsymarket-store.myshopify.com" />
+                  </div>
+                  <div style={{ marginBottom: 14 }}>
+                    <label style={labelStyle}>Admin API Access Token</label>
+                    <input type="password" value={manualStore.access_token} onChange={e => setManualStore(p => ({ ...p, access_token: e.target.value }))}
+                      style={inputStyle} placeholder="shpat_xxxxxxxxxxxxxxxxxxxx" />
+                  </div>
+                  {manualError && <div style={{ color: 'var(--danger)', fontSize: 12, marginBottom: 10 }}>{manualError}</div>}
+                  <button
+                    onClick={addManualStore}
+                    disabled={manualLoading || !manualStore.name || !manualStore.shop_domain || !manualStore.access_token}
+                    style={{
+                      width: '100%', padding: '10px',
+                      background: 'rgba(52,211,153,0.15)', color: 'var(--success)',
+                      border: '1px solid rgba(52,211,153,0.3)', borderRadius: 8,
+                      fontSize: 13, fontWeight: 600, cursor: 'pointer',
+                      opacity: (!manualStore.name || !manualStore.shop_domain || !manualStore.access_token) ? 0.5 : 1,
+                    }}
+                  >{manualLoading ? 'Connecting...' : 'Add Store'}</button>
+                </div>
+              )}
+            </div>
 
             {/* Connect via OAuth */}
             <div style={{

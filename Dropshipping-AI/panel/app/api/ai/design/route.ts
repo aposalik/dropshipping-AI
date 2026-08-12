@@ -40,57 +40,72 @@ export async function POST(req: NextRequest) {
 
   let design: object | null = null;
 
+  async function callGemini(apiKey: string, model: string) {
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: PROMPT(niche) }] }],
+        generationConfig: { temperature: 0.9, maxOutputTokens: 1024 },
+      }),
+    });
+    const data = await res.json() as { candidates: { content: { parts: { text: string }[] } }[] };
+    const text = data.candidates[0].content.parts[0].text;
+    return JSON.parse(text.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim());
+  }
+
+  async function callOpenAI(apiKey: string, model: string) {
+    const res = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model, messages: [{ role: 'user', content: PROMPT(niche) }], temperature: 0.8 }),
+    });
+    const data = await res.json() as { choices: { message: { content: string } }[] };
+    return JSON.parse(data.choices[0].message.content);
+  }
+
   try {
-    if (vendor === 'claude') {
-      const apiKey = settings['claude_api_key'];
-      if (!apiKey) return NextResponse.json({ error: 'Claude API key not set in Settings' }, { status: 400 });
-
-      const res = await fetch('https://api.anthropic.com/v1/messages', {
-        method: 'POST',
-        headers: {
-          'x-api-key': apiKey,
-          'anthropic-version': '2023-06-01',
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({
-          model: 'claude-sonnet-4-6',
-          max_tokens: 1024,
-          messages: [{ role: 'user', content: PROMPT(niche) }],
-        }),
-      });
-      const data = await res.json() as { content: { text: string }[] };
-      design = JSON.parse(data.content[0].text);
-
-    } else if (vendor === 'openai') {
-      const apiKey = settings['openai_api_key'];
-      if (!apiKey) return NextResponse.json({ error: 'OpenAI API key not set in Settings' }, { status: 400 });
-
-      const res = await fetch('https://api.openai.com/v1/chat/completions', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model: 'gpt-4o',
-          messages: [{ role: 'user', content: PROMPT(niche) }],
-          temperature: 0.8,
-        }),
-      });
-      const data = await res.json() as { choices: { message: { content: string } }[] };
-      design = JSON.parse(data.choices[0].message.content);
+    if (vendor === 'gemini-flash') {
+      const apiKey = settings['gemini_api_key'];
+      if (!apiKey) return NextResponse.json({ error: 'Gemini API key not set in Settings. Get a free key at aistudio.google.com' }, { status: 400 });
+      design = await callGemini(apiKey, 'gemini-2.0-flash');
 
     } else if (vendor === 'gemini') {
       const apiKey = settings['gemini_api_key'];
       if (!apiKey) return NextResponse.json({ error: 'Gemini API key not set in Settings' }, { status: 400 });
+      design = await callGemini(apiKey, 'gemini-1.5-pro');
 
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-pro:generateContent?key=${apiKey}`, {
+    } else if (vendor === 'gpt4o-mini') {
+      const apiKey = settings['openai_api_key'];
+      if (!apiKey) return NextResponse.json({ error: 'OpenAI API key not set in Settings' }, { status: 400 });
+      design = await callOpenAI(apiKey, 'gpt-4o-mini');
+
+    } else if (vendor === 'openai') {
+      const apiKey = settings['openai_api_key'];
+      if (!apiKey) return NextResponse.json({ error: 'OpenAI API key not set in Settings' }, { status: 400 });
+      design = await callOpenAI(apiKey, 'gpt-4o');
+
+    } else if (vendor === 'claude-haiku') {
+      const apiKey = settings['claude_api_key'];
+      if (!apiKey) return NextResponse.json({ error: 'Claude API key not set in Settings' }, { status: 400 });
+      const res = await fetch('https://api.anthropic.com/v1/messages', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: PROMPT(niche) }] }],
-        }),
+        headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+        body: JSON.stringify({ model: 'claude-haiku-4-5-20251001', max_tokens: 1024, messages: [{ role: 'user', content: PROMPT(niche) }] }),
       });
-      const data = await res.json() as { candidates: { content: { parts: { text: string }[] } }[] };
-      const text = data.candidates[0].content.parts[0].text;
-      design = JSON.parse(text.replace(/```json\n?/g, '').replace(/```\n?/g, ''));
+      const data = await res.json() as { content: { text: string }[] };
+      design = JSON.parse(data.content[0].text);
+
+    } else if (vendor === 'claude') {
+      const apiKey = settings['claude_api_key'];
+      if (!apiKey) return NextResponse.json({ error: 'Claude API key not set in Settings' }, { status: 400 });
+      const res = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+        body: JSON.stringify({ model: 'claude-sonnet-4-6', max_tokens: 1024, messages: [{ role: 'user', content: PROMPT(niche) }] }),
+      });
+      const data = await res.json() as { content: { text: string }[] };
+      design = JSON.parse(data.content[0].text);
     }
 
     return NextResponse.json({ design });
