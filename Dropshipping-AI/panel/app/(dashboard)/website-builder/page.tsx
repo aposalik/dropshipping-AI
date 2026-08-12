@@ -39,6 +39,7 @@ export default function WebsiteBuilderPage() {
   const [step, setStep] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
   const dropRef = useRef<HTMLDivElement>(null);
+  const stepTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
 
   useEffect(() => {
     fetch('/api/shopify/stores').then(r => r.json()).then(d => {
@@ -97,9 +98,18 @@ export default function WebsiteBuilderPage() {
     setError('');
     setStep('Asking AI to design your store...');
 
-    setTimeout(() => setStep('AI is working... generating brand identity...'), 3000);
-    setTimeout(() => setStep('Creating theme in Shopify...'), 8000);
-    setTimeout(() => setStep('Uploading theme files... (this takes 30-60 seconds)'), 12000);
+    // Clear any lingering timers
+    stepTimers.current.forEach(t => clearTimeout(t));
+    stepTimers.current = [
+      setTimeout(() => setStep('AI is working... generating brand identity...'), 4000),
+      setTimeout(() => setStep('Creating theme in Shopify...'), 10000),
+      setTimeout(() => setStep('Uploading theme files to Shopify... (30-60 sec)'), 14000),
+    ];
+
+    const clearTimers = () => {
+      stepTimers.current.forEach(t => clearTimeout(t));
+      stepTimers.current = [];
+    };
 
     try {
       const res = await fetch('/api/themes/generate', {
@@ -114,17 +124,20 @@ export default function WebsiteBuilderPage() {
         }),
       });
       const data = await res.json();
+      clearTimers();
       if (!res.ok || data.error) {
         setError(data.error || 'Generation failed');
+        setStep('');
       } else {
         setResult(data);
         setStep('');
       }
-    } catch {
+    } catch (err) {
+      clearTimers();
+      setStep('');
       setError('Network error — check the server is running');
     } finally {
       setGenerating(false);
-      if (!result) setStep('');
     }
   }
 

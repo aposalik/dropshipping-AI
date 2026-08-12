@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import db from '@/lib/db';
+
+export const maxDuration = 300; // 5 minutes — uploading many files takes time
 import { readFile } from 'fs/promises';
 import { join } from 'path';
 import JSZip from 'jszip';
@@ -36,32 +38,13 @@ function detectRootPrefix(zip: JSZip): string {
 
 async function callGeminiForTheme(apiKey: string, niche: string, description: string, colorKeys: string[]): Promise<ThemeAI> {
   const colorKeyList = colorKeys.length > 0 ? `\nExisting color keys in this theme: ${colorKeys.join(', ')}` : '';
-  const prompt = `You are an expert Shopify store designer.
+  const prompt = `Expert Shopify store designer. Create brand identity for "${niche}" dropshipping store.
+${description ? `Description: ${description}` : ''}${colorKeyList}
 
-Design a complete brand identity for a "${niche}" dropshipping store.
-${description ? `Store description: ${description}` : ''}${colorKeyList}
+Respond with ONLY this JSON object, nothing else, no explanation:
+{"storeName":"brand name","tagline":"short tagline","heroHeadline":"hero headline","heroSubtext":"hero subtext sentence","aboutText":"2 sentence brand story","cta":"Shop Now","colors":{"primary":"#hexcolor","secondary":"#hexcolor","accent":"#hexcolor","text":"#hexcolor","background":"#hexcolor","buttonText":"#ffffff"},"font":"Inter","productDescriptionStyle":"example product description"}
 
-Return ONLY valid JSON (no markdown):
-{
-  "storeName": "short catchy brand name",
-  "tagline": "punchy tagline under 8 words",
-  "heroHeadline": "compelling homepage headline",
-  "heroSubtext": "1-2 sentence hero subtext",
-  "aboutText": "2-3 sentence brand story",
-  "cta": "CTA button text",
-  "colors": {
-    "primary": "#hexcolor",
-    "secondary": "#hexcolor",
-    "accent": "#hexcolor",
-    "text": "#hexcolor",
-    "background": "#hexcolor",
-    "buttonText": "#hexcolor"
-  },
-  "font": "Google Font name",
-  "productDescriptionStyle": "example product description sentence showing tone"
-}
-
-Colors must look great together and fit the ${niche} niche perfectly. Use modern, trendy palettes.`;
+Rules: colors must look great for ${niche}, background should be light, text should be dark, buttonText white or very light.`;
 
   const res = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
@@ -80,8 +63,19 @@ Colors must look great together and fit the ${niche} niche perfectly. Use modern
   };
   if (data.error) throw new Error(`AI error: ${data.error.message}`);
   if (!data.candidates?.length) throw new Error('AI returned no response');
-  const text = data.candidates[0].content.parts[0].text;
-  return JSON.parse(text.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim());
+  const raw = data.candidates[0].content.parts[0].text;
+
+  // Extract JSON object robustly — Gemini often adds text before/after
+  const start = raw.indexOf('{');
+  const end = raw.lastIndexOf('}');
+  if (start === -1 || end === -1) throw new Error(`AI did not return valid JSON. Got: ${raw.slice(0, 200)}`);
+  const jsonStr = raw.slice(start, end + 1);
+
+  try {
+    return JSON.parse(jsonStr);
+  } catch (e) {
+    throw new Error(`JSON parse failed: ${e instanceof Error ? e.message : e}. Raw: ${jsonStr.slice(0, 300)}`);
+  }
 }
 
 interface ThemeAI {
