@@ -1,5 +1,7 @@
 'use client';
 import { useState, useEffect } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { Suspense } from 'react';
 
 interface Store {
   id: number;
@@ -14,23 +16,29 @@ interface Settings {
   openai_api_key?: string;
   gemini_api_key?: string;
   default_ai_vendor?: string;
+  shopify_client_id?: string;
+  shopify_client_secret?: string;
 }
 
-export default function SettingsPage() {
+function SettingsInner() {
+  const searchParams = useSearchParams();
+  const successMsg = searchParams.get('success');
+  const errorMsg = searchParams.get('error');
+
   const [stores, setStores] = useState<Store[]>([]);
   const [settings, setSettings] = useState<Settings>({});
   const [saved, setSaved] = useState(false);
   const [testResult, setTestResult] = useState<Record<number, string>>({});
 
-  // New store form
-  const [newStore, setNewStore] = useState({ name: '', shop_domain: '', access_token: '', api_key: '', api_secret: '' });
-  const [addingStore, setAddingStore] = useState(false);
-  const [storeError, setStoreError] = useState('');
+  // OAuth connect form
+  const [shopDomain, setShopDomain] = useState('');
+  const [storeName, setStoreName] = useState('');
+  const [credsSaved, setCredsSaved] = useState(false);
 
   useEffect(() => {
     fetch('/api/shopify/stores').then(r => r.json()).then(d => setStores(Array.isArray(d) ? d : []));
     fetch('/api/settings').then(r => r.json()).then(d => setSettings(d || {}));
-  }, []);
+  }, [successMsg]); // re-fetch on redirect back from Shopify
 
   async function saveSettings() {
     await fetch('/api/settings', {
@@ -42,28 +50,31 @@ export default function SettingsPage() {
     setTimeout(() => setSaved(false), 2500);
   }
 
-  async function addStore() {
-    setAddingStore(true);
-    setStoreError('');
-    const res = await fetch('/api/shopify/stores', {
+  async function saveCredsAndConnect() {
+    if (!settings.shopify_client_id || !settings.shopify_client_secret) {
+      alert('Save Client ID and Client Secret first');
+      return;
+    }
+    if (!shopDomain) { alert('Enter your shop domain'); return; }
+
+    // Save credentials first
+    await fetch('/api/settings', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(newStore),
+      body: JSON.stringify({
+        shopify_client_id: settings.shopify_client_id,
+        shopify_client_secret: settings.shopify_client_secret,
+      }),
     });
-    const data = await res.json();
-    if (res.ok) {
-      setNewStore({ name: '', shop_domain: '', access_token: '', api_key: '', api_secret: '' });
-      const updated = await fetch('/api/shopify/stores').then(r => r.json());
-      setStores(Array.isArray(updated) ? updated : []);
-    } else {
-      setStoreError(data.error || 'Failed to add store');
-    }
-    setAddingStore(false);
+    setCredsSaved(true);
+
+    const domain = shopDomain.replace(/^https?:\/\//, '').replace(/\/$/, '');
+    const name = storeName || domain;
+    window.location.href = `/api/shopify/install?shop=${domain}&name=${encodeURIComponent(name)}`;
   }
 
   async function testStore(store: Store) {
     setTestResult(prev => ({ ...prev, [store.id]: 'Testing...' }));
-    // Test uses only public domain info - real token check done server-side via stored record
     const res = await fetch('/api/shopify/test-by-id', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -96,100 +107,129 @@ export default function SettingsPage() {
         <p style={{ color: 'var(--text-muted)', fontSize: 14, margin: 0 }}>API keys, store connections, and preferences</p>
       </div>
 
+      {/* Status banners */}
+      {successMsg === 'connected' && (
+        <div style={{
+          marginBottom: 20, padding: '12px 16px', borderRadius: 8,
+          background: 'rgba(52,211,153,0.1)', border: '1px solid rgba(52,211,153,0.3)',
+          color: 'var(--success)', fontSize: 14, fontWeight: 500,
+        }}>Store connected successfully! It will now appear in your dashboard.</div>
+      )}
+      {errorMsg && (
+        <div style={{
+          marginBottom: 20, padding: '12px 16px', borderRadius: 8,
+          background: 'rgba(248,113,113,0.1)', border: '1px solid rgba(248,113,113,0.3)',
+          color: 'var(--danger)', fontSize: 14,
+        }}>Connection error: {errorMsg}. Make sure the redirect URL is added in your Shopify app config.</div>
+      )}
+
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24, alignItems: 'start' }}>
 
         {/* Shopify Stores */}
         <div>
           <Section title="Shopify Stores">
-            {stores.length === 0 ? (
-              <div style={{ color: 'var(--text-muted)', fontSize: 13, marginBottom: 16 }}>No stores connected yet.</div>
-            ) : (
-              stores.map(store => (
-                <div key={store.id} style={{
-                  background: 'var(--surface-2)', border: '1px solid var(--border)',
-                  borderRadius: 8, padding: '14px 16px', marginBottom: 8,
-                }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <div>
-                      <div style={{ fontWeight: 600, fontSize: 14 }}>{store.name}</div>
-                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{store.shop_domain}</div>
-                    </div>
-                    <button
-                      onClick={() => testStore(store)}
-                      style={{
-                        padding: '6px 12px', borderRadius: 6, fontSize: 12,
-                        border: '1px solid var(--border)', background: 'var(--surface)',
-                        color: 'var(--text-muted)', cursor: 'pointer',
-                      }}
-                    >Test</button>
-                  </div>
-                  {testResult[store.id] && (
-                    <div style={{
-                      marginTop: 8, fontSize: 12, padding: '6px 10px', borderRadius: 6,
-                      background: testResult[store.id].startsWith('Connected') ? 'rgba(52,211,153,0.1)' : 'rgba(248,113,113,0.1)',
-                      color: testResult[store.id].startsWith('Connected') ? 'var(--success)' : 'var(--danger)',
-                    }}>{testResult[store.id]}</div>
-                  )}
-                </div>
-              ))
-            )}
 
-            {/* Add store form */}
+            {/* Connected stores */}
+            {stores.length > 0 && stores.map(store => (
+              <div key={store.id} style={{
+                background: 'var(--surface-2)', border: '1px solid var(--border)',
+                borderRadius: 8, padding: '14px 16px', marginBottom: 8,
+              }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <div>
+                    <div style={{ fontWeight: 600, fontSize: 14 }}>{store.name}</div>
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{store.shop_domain}</div>
+                  </div>
+                  <button onClick={() => testStore(store)} style={{
+                    padding: '6px 12px', borderRadius: 6, fontSize: 12,
+                    border: '1px solid var(--border)', background: 'var(--surface)',
+                    color: 'var(--text-muted)', cursor: 'pointer',
+                  }}>Test</button>
+                </div>
+                {testResult[store.id] && (
+                  <div style={{
+                    marginTop: 8, fontSize: 12, padding: '6px 10px', borderRadius: 6,
+                    background: testResult[store.id].startsWith('Connected') ? 'rgba(52,211,153,0.1)' : 'rgba(248,113,113,0.1)',
+                    color: testResult[store.id].startsWith('Connected') ? 'var(--success)' : 'var(--danger)',
+                  }}>{testResult[store.id]}</div>
+                )}
+              </div>
+            ))}
+
+            {/* Connect via OAuth */}
             <div style={{
               background: 'var(--surface-2)', border: '1px dashed var(--border)',
               borderRadius: 8, padding: '16px',
             }}>
-              <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>Add New Store</div>
+              <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>Connect a Store</div>
               <div style={{
                 fontSize: 11, color: 'var(--text-muted)', marginBottom: 14,
                 background: 'rgba(91,154,245,0.08)', border: '1px solid rgba(91,154,245,0.2)',
-                borderRadius: 6, padding: '8px 10px', lineHeight: 1.6,
+                borderRadius: 6, padding: '8px 10px', lineHeight: 1.7,
               }}>
-                In Shopify Admin: Apps &rarr; Develop apps &rarr; your app &rarr; API credentials<br />
-                You need: <strong style={{ color: 'var(--text)' }}>Admin API access token</strong> (shpat_...) + <strong style={{ color: 'var(--text)' }}>Client ID</strong> + <strong style={{ color: 'var(--text)' }}>Client secret</strong><br />
-                Required scopes: <code style={{ fontSize: 10 }}>read_orders, read_products, write_themes</code>
+                <strong style={{ color: 'var(--text)' }}>Step 1:</strong> Save your Client ID + Secret below (AI Keys section)<br />
+                <strong style={{ color: 'var(--text)' }}>Step 2:</strong> In your Shopify app config, add this redirect URL:<br />
+                <code style={{ fontSize: 10, background: 'rgba(0,0,0,0.2)', padding: '2px 5px', borderRadius: 3 }}>
+                  http://100.117.235.76:3030/api/shopify/callback
+                </code><br />
+                <strong style={{ color: 'var(--text)' }}>Step 3:</strong> Fill in below and click Connect
               </div>
+
               <div style={{ marginBottom: 10 }}>
-                <label style={labelStyle}>Store Name</label>
-                <input value={newStore.name} onChange={e => setNewStore(p => ({ ...p, name: e.target.value }))} style={inputStyle} placeholder="My Store" />
-              </div>
-              <div style={{ marginBottom: 10 }}>
-                <label style={labelStyle}>Shop Domain</label>
-                <input value={newStore.shop_domain} onChange={e => setNewStore(p => ({ ...p, shop_domain: e.target.value }))} style={inputStyle} placeholder="mystore.myshopify.com" />
-              </div>
-              <div style={{ marginBottom: 10 }}>
-                <label style={labelStyle}>Admin API Access Token <span style={{ color: 'var(--danger)' }}>*</span></label>
-                <input type="password" value={newStore.access_token} onChange={e => setNewStore(p => ({ ...p, access_token: e.target.value }))} style={inputStyle} placeholder="shpat_xxxxxxxxxxxxxxxxxxxx" />
-                <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>Click "Reveal token once" in Shopify — it only shows one time</div>
-              </div>
-              <div style={{ marginBottom: 10 }}>
-                <label style={labelStyle}>Client ID (API Key)</label>
-                <input value={newStore.api_key} onChange={e => setNewStore(p => ({ ...p, api_key: e.target.value }))} style={inputStyle} placeholder="497cc5bf3115a53a13de8b24203780fc" />
+                <label style={labelStyle}>Store Name (optional)</label>
+                <input
+                  value={storeName}
+                  onChange={e => setStoreName(e.target.value)}
+                  style={inputStyle}
+                  placeholder="Pawsy Market"
+                />
               </div>
               <div style={{ marginBottom: 14 }}>
-                <label style={labelStyle}>Client Secret (API Secret)</label>
-                <input type="password" value={newStore.api_secret} onChange={e => setNewStore(p => ({ ...p, api_secret: e.target.value }))} style={inputStyle} placeholder="shpss_..." />
+                <label style={labelStyle}>Shop Domain <span style={{ color: 'var(--danger)' }}>*</span></label>
+                <input
+                  value={shopDomain}
+                  onChange={e => setShopDomain(e.target.value)}
+                  style={inputStyle}
+                  placeholder="pawsymarket-store.myshopify.com"
+                />
               </div>
-              {storeError && (
-                <div style={{ color: 'var(--danger)', fontSize: 12, marginBottom: 10 }}>{storeError}</div>
-              )}
+
               <button
-                onClick={addStore}
-                disabled={addingStore || !newStore.name || !newStore.shop_domain || !newStore.access_token}
+                onClick={saveCredsAndConnect}
+                disabled={!shopDomain || !settings.shopify_client_id || !settings.shopify_client_secret}
                 style={{
-                  width: '100%', padding: '10px',
-                  background: 'rgba(124,106,247,0.15)', color: 'var(--accent)',
-                  border: '1px solid rgba(124,106,247,0.3)', borderRadius: 8,
-                  fontSize: 13, fontWeight: 600, cursor: 'pointer',
-                  opacity: (addingStore || !newStore.name || !newStore.shop_domain || !newStore.access_token) ? 0.5 : 1,
+                  width: '100%', padding: '11px',
+                  background: 'linear-gradient(135deg, #96C93D, #00B09B)',
+                  color: '#fff', border: 'none', borderRadius: 8,
+                  fontSize: 14, fontWeight: 600, cursor: 'pointer',
+                  opacity: (!shopDomain || !settings.shopify_client_id || !settings.shopify_client_secret) ? 0.5 : 1,
                 }}
-              >{addingStore ? 'Connecting...' : 'Connect Store'}</button>
+              >
+                Connect Store via Shopify OAuth
+              </button>
+              {(!settings.shopify_client_id || !settings.shopify_client_secret) && (
+                <div style={{ fontSize: 11, color: 'var(--warning)', marginTop: 8, textAlign: 'center' }}>
+                  Fill in Client ID + Client Secret in the right panel first, then click Save
+                </div>
+              )}
             </div>
           </Section>
         </div>
 
         {/* API Keys */}
         <div>
+          <Section title="Shopify App Credentials">
+            {field('Client ID', 'shopify_client_id', '0f89cad51340e6debcca0f03c131fb07', 'text')}
+            {field('Client Secret', 'shopify_client_secret', 'shpss_...')}
+            <div style={{
+              fontSize: 11, color: 'var(--text-muted)', marginBottom: 16,
+              padding: '8px 10px', background: 'rgba(124,106,247,0.08)',
+              border: '1px solid rgba(124,106,247,0.15)', borderRadius: 6, lineHeight: 1.6,
+            }}>
+              From Partners Dashboard &rarr; your app &rarr; Settings &rarr; Credentials
+            </div>
+          </Section>
+
           <Section title="AI API Keys">
             {field('Claude API Key', 'claude_api_key', 'sk-ant-...')}
             {field('OpenAI API Key', 'openai_api_key', 'sk-...')}
@@ -208,22 +248,27 @@ export default function SettingsPage() {
               </select>
             </div>
 
-            <button
-              onClick={saveSettings}
-              style={{
-                width: '100%', padding: '12px',
-                background: saved ? 'rgba(52,211,153,0.15)' : 'linear-gradient(135deg, var(--accent), var(--accent-2))',
-                color: saved ? 'var(--success)' : '#fff',
-                border: saved ? '1px solid rgba(52,211,153,0.3)' : 'none',
-                borderRadius: 8, fontSize: 14, fontWeight: 600, cursor: 'pointer',
-              }}
-            >
-              {saved ? 'Saved!' : 'Save API Keys'}
+            <button onClick={saveSettings} style={{
+              width: '100%', padding: '12px',
+              background: saved ? 'rgba(52,211,153,0.15)' : 'linear-gradient(135deg, var(--accent), var(--accent-2))',
+              color: saved ? 'var(--success)' : '#fff',
+              border: saved ? '1px solid rgba(52,211,153,0.3)' : 'none',
+              borderRadius: 8, fontSize: 14, fontWeight: 600, cursor: 'pointer',
+            }}>
+              {saved ? 'Saved!' : 'Save All Keys'}
             </button>
           </Section>
         </div>
       </div>
     </div>
+  );
+}
+
+export default function SettingsPage() {
+  return (
+    <Suspense fallback={<div style={{ padding: 40, color: 'var(--text-muted)' }}>Loading...</div>}>
+      <SettingsInner />
+    </Suspense>
   );
 }
 
