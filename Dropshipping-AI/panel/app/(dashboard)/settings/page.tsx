@@ -15,6 +15,7 @@ interface Settings {
   claude_api_key?: string;
   openai_api_key?: string;
   gemini_api_key?: string;
+  pexels_api_key?: string;
   default_ai_vendor?: string;
   shopify_client_id?: string;
   shopify_client_secret?: string;
@@ -317,6 +318,16 @@ function SettingsInner() {
               Gemini is FREE — get a key at{' '}
               <strong style={{ color: 'var(--text)' }}>aistudio.google.com</strong>
               {' '}(must start with <code>AIza</code>)
+            </div>
+            {field('Pexels API Key (for real photos)', 'pexels_api_key', 'Get free key at pexels.com/api')}
+            <div style={{
+              fontSize: 11, color: 'var(--text-muted)', marginBottom: 16, marginTop: -8,
+              padding: '7px 10px', background: 'rgba(91,154,245,0.06)',
+              border: '1px solid rgba(91,154,245,0.15)', borderRadius: 6, lineHeight: 1.6,
+            }}>
+              Pexels is FREE — get a key at{' '}
+              <strong style={{ color: 'var(--text)' }}>pexels.com/api</strong>
+              {' '}. Without this, themes are generated without real photos.
             </div>
 
             <div style={{ marginBottom: 20 }}>

@@ -15,10 +15,13 @@ interface GeneratedResult {
   themeName: string;
   themeEditorUrl: string;
   filesUploaded: number;
-  ai: {
+  sectionsRewritten: number;
+  imagesAdded: number;
+  brand: {
     storeName: string; tagline: string; heroHeadline: string; heroSubtext: string;
-    aboutText: string; cta: string; productDescriptionStyle: string; font: string;
+    aboutText: string; cta: string; font: string;
     colors: { primary: string; secondary: string; accent: string; text: string; background: string; buttonText: string };
+    imageSearchTerms: string[];
   };
 }
 
@@ -96,14 +99,15 @@ export default function WebsiteBuilderPage() {
     setGenerating(true);
     setResult(null);
     setError('');
-    setStep('Asking AI to design your store...');
+    setStep('Phase 1: AI building brand strategy...');
 
     // Clear any lingering timers
     stepTimers.current.forEach(t => clearTimeout(t));
     stepTimers.current = [
-      setTimeout(() => setStep('AI is working... generating brand identity...'), 4000),
-      setTimeout(() => setStep('Creating theme in Shopify...'), 10000),
-      setTimeout(() => setStep('Uploading theme files to Shopify... (30-60 sec)'), 14000),
+      setTimeout(() => setStep('Phase 2: Fetching real photos from Pexels...'), 6000),
+      setTimeout(() => setStep('Phase 3: Rewriting theme sections with AI...'), 12000),
+      setTimeout(() => setStep('Phase 4: Creating theme in Shopify...'), 40000),
+      setTimeout(() => setStep('Phase 5: Uploading all files to Shopify... (30-60 sec)'), 48000),
     ];
 
     const clearTimers = () => {
@@ -152,7 +156,7 @@ export default function WebsiteBuilderPage() {
       <div style={{ marginBottom: 28 }}>
         <h1 style={{ fontSize: 22, fontWeight: 700, margin: '0 0 4px' }}>AI Theme Builder</h1>
         <p style={{ color: 'var(--text-muted)', fontSize: 14, margin: 0 }}>
-          Upload a base Shopify theme, describe your store, and AI will customize it and push it to Shopify as a draft
+          Upload a free Shopify theme — AI rewrites every section with your brand copy, fetches real photos, applies colors, and uploads to Shopify as a draft
         </p>
       </div>
 
@@ -325,7 +329,7 @@ export default function WebsiteBuilderPage() {
               <div style={{ fontSize: 15, fontWeight: 600 }}>Building your theme...</div>
               <div style={{ fontSize: 13, marginTop: 8 }}>{step}</div>
               <div style={{ fontSize: 12, marginTop: 16, color: 'var(--text-muted)' }}>
-                This takes 30-60 seconds — uploading all theme files to Shopify
+                Brand strategy → fetch photos → rewrite sections → upload to Shopify. Takes 60-120 sec.
               </div>
             </div>
           )}
@@ -338,11 +342,14 @@ export default function WebsiteBuilderPage() {
                 padding: '16px 20px', borderRadius: 12,
                 background: 'rgba(52,211,153,0.1)', border: '1px solid rgba(52,211,153,0.3)',
               }}>
-                <div style={{ fontWeight: 700, color: 'var(--success)', marginBottom: 6 }}>
-                  Theme uploaded to Shopify!
+                <div style={{ fontWeight: 700, color: 'var(--success)', marginBottom: 8 }}>
+                  Theme fully built and uploaded to Shopify!
                 </div>
-                <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 14 }}>
-                  {result.filesUploaded} files uploaded · Draft theme: <strong style={{ color: 'var(--text)' }}>{result.themeName}</strong>
+                <div style={{ display: 'flex', gap: 16, fontSize: 12, color: 'var(--text-muted)', marginBottom: 14, flexWrap: 'wrap' }}>
+                  <span>{result.filesUploaded} files uploaded</span>
+                  <span>{result.sectionsRewritten} sections rewritten by AI</span>
+                  {result.imagesAdded > 0 && <span>{result.imagesAdded} real photos added</span>}
+                  <span>Draft: <strong style={{ color: 'var(--text)' }}>{result.themeName}</strong></span>
                 </div>
                 <a href={result.themeEditorUrl} target="_blank" rel="noreferrer" style={{
                   display: 'inline-block', padding: '10px 20px',
@@ -353,11 +360,11 @@ export default function WebsiteBuilderPage() {
               </div>
 
               {/* Color palette */}
-              <Card title="Generated Color Palette">
+              <Card title="Brand Color Palette">
                 <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                  {Object.entries(result.ai.colors).map(([k, v]) => (
+                  {Object.entries(result.brand.colors).map(([k, v]) => (
                     <div key={k} style={{ textAlign: 'center' }}>
-                      <div style={{ width: 44, height: 44, borderRadius: 10, background: v, border: '1px solid rgba(255,255,255,0.1)' }} />
+                      <div style={{ width: 44, height: 44, borderRadius: 10, background: v, border: '1px solid rgba(0,0,0,0.08)' }} />
                       <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 4, textTransform: 'capitalize' }}>
                         {k.replace(/([A-Z])/g, ' $1')}
                       </div>
@@ -368,65 +375,64 @@ export default function WebsiteBuilderPage() {
               </Card>
 
               {/* Hero mockup */}
-              <div style={{
-                borderRadius: 12, overflow: 'hidden',
-                border: '1px solid var(--border)',
-              }}>
+              <div style={{ borderRadius: 12, overflow: 'hidden', border: '1px solid var(--border)' }}>
                 <div style={{
-                  padding: '28px 24px', textAlign: 'center',
-                  background: `linear-gradient(135deg, ${result.ai.colors.primary}, ${result.ai.colors.secondary})`,
+                  padding: '32px 24px', textAlign: 'center',
+                  background: `linear-gradient(135deg, ${result.brand.colors.primary}, ${result.brand.colors.secondary})`,
                 }}>
-                  <div style={{ fontSize: 24, fontWeight: 800, color: result.ai.colors.buttonText, marginBottom: 6 }}>
-                    {result.ai.storeName}
+                  <div style={{ fontSize: 11, fontWeight: 600, letterSpacing: '0.12em', color: `${result.brand.colors.buttonText}99`, marginBottom: 8, textTransform: 'uppercase' }}>
+                    {result.brand.tagline}
                   </div>
-                  <div style={{ fontSize: 14, color: `${result.ai.colors.buttonText}cc`, marginBottom: 12 }}>
-                    {result.ai.tagline}
+                  <div style={{ fontSize: 26, fontWeight: 800, color: result.brand.colors.buttonText, marginBottom: 10, lineHeight: 1.2 }}>
+                    {result.brand.heroHeadline}
                   </div>
-                  <div style={{ fontSize: 20, fontWeight: 700, color: result.ai.colors.buttonText, marginBottom: 6 }}>
-                    {result.ai.heroHeadline}
-                  </div>
-                  <div style={{ fontSize: 13, color: `${result.ai.colors.buttonText}aa`, marginBottom: 18 }}>
-                    {result.ai.heroSubtext}
+                  <div style={{ fontSize: 14, color: `${result.brand.colors.buttonText}bb`, marginBottom: 20, maxWidth: 360, margin: '0 auto 20px' }}>
+                    {result.brand.heroSubtext}
                   </div>
                   <div style={{
-                    display: 'inline-block', padding: '10px 24px', borderRadius: 999,
-                    background: result.ai.colors.accent, color: result.ai.colors.buttonText,
+                    display: 'inline-block', padding: '11px 28px', borderRadius: 999,
+                    background: result.brand.colors.accent, color: result.brand.colors.buttonText,
                     fontWeight: 700, fontSize: 14,
-                  }}>{result.ai.cta}</div>
+                  }}>{result.brand.cta}</div>
                 </div>
-                <div style={{ padding: '16px 20px', background: result.ai.colors.background }}>
-                  <div style={{ fontSize: 12, color: result.ai.colors.text, opacity: 0.6, marginBottom: 4, fontWeight: 600 }}>ABOUT</div>
-                  <div style={{ fontSize: 13, color: result.ai.colors.text, lineHeight: 1.6 }}>{result.ai.aboutText}</div>
+                <div style={{ padding: '18px 24px', background: result.brand.colors.background }}>
+                  <div style={{ fontSize: 11, color: result.brand.colors.text, opacity: 0.5, marginBottom: 6, fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase' }}>About</div>
+                  <div style={{ fontSize: 13, color: result.brand.colors.text, lineHeight: 1.7 }}>{result.brand.aboutText}</div>
                 </div>
               </div>
 
-              {/* Copy content section */}
-              <Card title="Content to paste in Shopify editor">
+              {/* Brand details */}
+              <Card title="Brand Details (already applied to theme)">
                 <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 14, lineHeight: 1.5 }}>
-                  Colors are already applied to your theme. Paste this text into your homepage sections in the Shopify editor:
+                  All content below has been written into the theme section defaults. You can fine-tune in the Shopify editor.
                 </div>
                 {[
-                  ['Store Name', result.ai.storeName],
-                  ['Tagline', result.ai.tagline],
-                  ['Hero Headline', result.ai.heroHeadline],
-                  ['Hero Subtext', result.ai.heroSubtext],
-                  ['About Text', result.ai.aboutText],
-                  ['CTA Button', result.ai.cta],
-                  ['Font', result.ai.font],
-                  ['Product Description Style', result.ai.productDescriptionStyle],
+                  ['Store Name', result.brand.storeName],
+                  ['Tagline', result.brand.tagline],
+                  ['Hero Headline', result.brand.heroHeadline],
+                  ['Hero Subtext', result.brand.heroSubtext],
+                  ['About Text', result.brand.aboutText],
+                  ['CTA Button', result.brand.cta],
+                  ['Font', result.brand.font],
                 ].map(([label, value]) => (
-                  <div key={label} style={{ marginBottom: 12 }}>
+                  <div key={label} style={{ marginBottom: 10 }}>
                     <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 4, textTransform: 'uppercase', letterSpacing: '0.05em' }}>{label}</div>
-                    <div style={{
-                      padding: '8px 12px', background: 'var(--surface-2)',
-                      borderRadius: 6, fontSize: 13, lineHeight: 1.5,
-                      cursor: 'pointer', border: '1px solid var(--border)',
-                    }}
+                    <div
+                      style={{
+                        padding: '8px 12px', background: 'var(--surface-2)',
+                        borderRadius: 6, fontSize: 13, lineHeight: 1.5,
+                        cursor: 'pointer', border: '1px solid var(--border)',
+                      }}
                       onClick={() => navigator.clipboard.writeText(value)}
                       title="Click to copy"
-                    >{value} <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>📋</span></div>
+                    >{value} <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>copy</span></div>
                   </div>
                 ))}
+                {result.imagesAdded > 0 && (
+                  <div style={{ marginTop: 12, fontSize: 12, color: 'var(--text-muted)' }}>
+                    Photo search terms used: {result.brand.imageSearchTerms?.join(', ')}
+                  </div>
+                )}
               </Card>
             </div>
           )}
