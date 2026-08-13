@@ -12,6 +12,7 @@ interface Product {
   image?: string;
   url?: string;
   niche?: string;
+  shipping?: string;
 }
 
 export default function ProductsPage() {
@@ -105,10 +106,13 @@ export default function ProductsPage() {
                   )}
                 </div>
                 <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 8, lineHeight: 1.4 }}>{p.title}</div>
-                <div style={{ display: 'flex', gap: 16, fontSize: 13, color: 'var(--text-muted)', marginBottom: 12 }}>
-                  {p.price && <span style={{ fontWeight: 600, color: 'var(--success)' }}>{p.price}</span>}
-                  {p.orders && <span>{p.orders} orders</span>}
-                  {p.trend && <span>{p.trend}</span>}
+                {p.niche && (
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 6 }}>{p.niche}</div>
+                )}
+                <div style={{ display: 'flex', gap: 12, fontSize: 13, color: 'var(--text-muted)', marginBottom: 12, flexWrap: 'wrap' }}>
+                  {p.price && <span style={{ fontWeight: 700, color: 'var(--success)' }}>{p.price}</span>}
+                  {p.trend && <span style={{ fontSize: 12 }}>{p.trend}</span>}
+                  {p.shipping && <span style={{ fontSize: 12 }}>Ships {p.shipping}d</span>}
                 </div>
                 <div style={{ display: 'flex', gap: 8 }}>
                   {p.url && (
