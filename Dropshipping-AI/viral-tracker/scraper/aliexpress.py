@@ -1,41 +1,23 @@
 """
 AliExpress bestselling product discovery.
-Primary: AliExpress internal JSON search API (no key required)
-Fallback: Curated static list of known AliExpress trending categories
+Uses AliExpress Open Platform API (Drop Shipping category).
+AppKey: 542700 | Endpoint: api-sg.aliexpress.com
 """
+import os
+import hashlib
 import time
 import logging
 import requests
+from dotenv import load_dotenv
 
+load_dotenv()
 logger = logging.getLogger(__name__)
 
-HEADERS = {
-    "User-Agent": (
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-        "AppleWebKit/537.36 (KHTML, like Gecko) "
-        "Chrome/126.0.0.0 Safari/537.36"
-    ),
-    "Accept": "application/json, text/plain, */*",
-    "Accept-Language": "en-US,en;q=0.9",
-    "Referer": "https://www.aliexpress.com/",
-    "Origin": "https://www.aliexpress.com",
-}
+AE_API_URL = "https://api-sg.aliexpress.com/rest"
+APP_KEY = os.environ.get("AE_APP_KEY", "542700")
+APP_SECRET = os.environ.get("AE_APP_SECRET", "")
 
-# High-volume search queries proven to surface bestsellers on AliExpress
-BESTSELLER_QUERIES = [
-    "led strip lights",
-    "posture corrector",
-    "car phone holder",
-    "massage gun",
-    "ice roller face",
-    "kitchen organizer",
-    "pet water fountain",
-    "resistance bands",
-    "air purifier mini",
-    "sleep mask",
-]
-
-# Static fallback: real AliExpress top sellers (used when API is blocked)
+# Curated fallback — used only if API is in test mode or fails
 CURATED_BESTSELLERS = [
     "LED strip lights room decoration",
     "posture corrector back brace",
@@ -70,55 +52,116 @@ CURATED_BESTSELLERS = [
 ]
 
 
+def _sign(secret: str, params: dict) -> str:
+    """
+    AliExpress Open Platform HMAC-SHA256 signing.
+    Algorithm: SHA256( secret + sorted(key+value pairs) + secret )
+    """
+    sign_str = secret
+    for key in sorted(params.keys()):
+        sign_str += key + str(params[key])
+    sign_str += secret
+    return hashlib.sha256(sign_str.encode("utf-8")).hexdigest().upper()
+
+
+def _ae_call(method: str, extra: dict) -> dict:
+    """Make a signed request to the AliExpress Open Platform API."""
+    params = {
+        "method": method,
+        "app_key": APP_KEY,
+        "timestamp": str(int(time.time() * 1000)),
+        "sign_method": "sha256",
+        **extra,
+    }
+    params["sign"] = _sign(APP_SECRET, params)
+    resp = requests.post(AE_API_URL, data=params, timeout=20)
+    resp.raise_for_status()
+    return resp.json()
+
+
+def get_ae_hot_products() -> list[dict]:
+    """
+    Fetch AliExpress hot/bestselling products via the affiliate API.
+    Returns normalized product dicts with name, price, image, URL.
+    """
+    if not APP_SECRET:
+        logger.warning("AE_APP_SECRET not set — skipping AliExpress API")
+        return []
+
+    try:
+        data = _ae_call("aliexpress.affiliate.hotproduct.query", {
+            "target_currency": "USD",
+            "target_language": "EN",
+            "page_no": 1,
+            "page_size": 40,
+        })
+
+        # Navigate the response structure
+        resp = data.get("aliexpress_affiliate_hotproduct_query_response", {})
+        result = resp.get("resp_result", {})
+
+        if result.get("resp_code") != 200:
+            logger.warning(f"AliExpress API error: {result.get('resp_msg')}")
+            return []
+
+        products_data = result.get("result", {}).get("products", {}).get("product", [])
+        if not products_data:
+            logger.warning("AliExpress API returned 0 products")
+            return []
+
+        products = []
+        for item in products_data:
+            name = item.get("product_title", "")
+            if not name or len(name) < 4:
+                continue
+            price_str = item.get("target_sale_price") or item.get("sale_price") or "0"
+            try:
+                price = float(str(price_str).replace("USD", "").strip())
+            except ValueError:
+                price = 0.0
+
+            products.append({
+                "name": name,
+                "category": item.get("first_level_category_name", "General"),
+                "rank_change_pct": 0,
+                "asin": "",
+                "url": item.get("product_detail_url", ""),
+                "source": "aliexpress",
+                "cj_price": price,
+                "cj_shipping_days": "7-15",
+                "cj_product_id": str(item.get("product_id", "")),
+                "cj_image_url": item.get("product_main_image_url", ""),
+                "ae_orders": item.get("lastest_volume", 0),
+                "commission_rate": item.get("commission_rate", ""),
+            })
+
+        logger.info(f"AliExpress API: {len(products)} hot products fetched")
+        return products
+
+    except Exception as e:
+        logger.warning(f"AliExpress API call failed: {e}")
+        return []
+
+
 def get_aliexpress_bestsellers() -> list[str]:
     """
-    Returns a list of product names from AliExpress trending searches.
-    Tries the internal JSON API first; falls back to curated list if blocked.
+    Returns a list of product names from AliExpress hot products.
+    Primary: Real API data. Fallback: curated list.
     """
-    product_names: list[str] = []
+    live_products = get_ae_hot_products()
 
-    for query in BESTSELLER_QUERIES[:6]:
-        try:
-            resp = requests.get(
-                "https://www.aliexpress.com/glosearch/api/product",
-                params={
-                    "keywords": query,
-                    "localCountry": "US",
-                    "language": "en_US",
-                    "pageSize": 20,
-                    "page": 1,
-                    "sortBy": "total_tranpro_desc",
-                },
-                headers=HEADERS,
-                timeout=12,
-            )
+    if live_products:
+        names = [p["name"] for p in live_products]
+        logger.info(f"AliExpress: {len(names)} product names from live API")
+        return names
 
-            if resp.status_code == 200:
-                try:
-                    data = resp.json()
-                    items = (
-                        data.get("refactorData", {})
-                        .get("mods", {})
-                        .get("itemList", {})
-                        .get("content", [])
-                    )
-                    for item in items[:4]:
-                        title = item.get("title", {}).get("displayTitle", "")
-                        if title and 5 < len(title) < 120:
-                            product_names.append(title)
-                except Exception:
-                    pass
+    logger.info("AliExpress API returned nothing — using curated fallback")
+    return CURATED_BESTSELLERS
 
-            time.sleep(1.5)
 
-        except Exception as e:
-            logger.warning(f"AliExpress API failed for '{query}': {e}")
-            time.sleep(2)
-
-    if len(product_names) < 5:
-        logger.info("AliExpress API returned few results — using curated list")
-        product_names.extend(CURATED_BESTSELLERS)
-
-    unique = list(dict.fromkeys(product_names))
-    logger.info(f"AliExpress: {len(unique)} product names available")
-    return unique
+def get_ae_products_as_base() -> list[dict]:
+    """
+    Returns full product dicts (not just names) from AliExpress API.
+    Used in main.py to add AliExpress products directly without CJ lookup.
+    """
+    return get_ae_hot_products()

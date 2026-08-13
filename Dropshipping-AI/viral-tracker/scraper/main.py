@@ -14,7 +14,7 @@ from pathlib import Path
 from cj import get_access_token, get_cj_products_as_base, search_product
 from trends import discover_trending_keywords, enrich_with_trend_score
 from tiktok import get_tiktok_signal_keywords
-from aliexpress import get_aliexpress_bestsellers
+from aliexpress import get_aliexpress_bestsellers, get_ae_products_as_base
 from amazon import get_all_movers
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -204,10 +204,17 @@ def run():
     tiktok_keywords = get_tiktok_signal_keywords()
     all_products.extend(lookup_keywords_on_cj(tiktok_keywords, token, source="tiktok_signal", limit=20))
 
-    # --- Source 5: AliExpress bestsellers ---
+    # --- Source 5: AliExpress Bestsellers (real API) ---
     logger.info("--- Source 5: AliExpress Bestsellers ---")
-    ae_names = get_aliexpress_bestsellers()
-    all_products.extend(lookup_keywords_on_cj(ae_names, token, source="aliexpress", limit=20))
+    ae_direct = get_ae_products_as_base()
+    if ae_direct:
+        # Real AliExpress API data — add directly, no CJ lookup needed
+        all_products.extend(ae_direct)
+        logger.info(f"AliExpress direct: {len(ae_direct)} products added")
+    else:
+        # Fallback: use curated names as CJ search queries
+        ae_names = get_aliexpress_bestsellers()
+        all_products.extend(lookup_keywords_on_cj(ae_names, token, source="aliexpress", limit=20))
 
     # Merge + track source counts (multi-source confirmation multiplier)
     products = merge_products(all_products)
