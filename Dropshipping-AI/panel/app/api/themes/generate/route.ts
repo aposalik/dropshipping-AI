@@ -38,13 +38,13 @@ function detectRootPrefix(zip: JSZip): string {
 
 async function callGeminiForTheme(apiKey: string, niche: string, description: string, colorKeys: string[]): Promise<ThemeAI> {
   const colorKeyList = colorKeys.length > 0 ? `\nExisting color keys in this theme: ${colorKeys.join(', ')}` : '';
-  const prompt = `Expert Shopify store designer. Create brand identity for "${niche}" dropshipping store.
-${description ? `Description: ${description}` : ''}${colorKeyList}
+  const prompt = `You are an expert Shopify store designer. Create a brand identity for a "${niche}" dropshipping store.
+${description ? `Store description: ${description}` : ''}${colorKeyList}
 
-Respond with ONLY this JSON object, nothing else, no explanation:
+Output ONLY a raw JSON object. No markdown fences, no backticks, no explanation — just the JSON:
 {"storeName":"brand name","tagline":"short tagline","heroHeadline":"hero headline","heroSubtext":"hero subtext sentence","aboutText":"2 sentence brand story","cta":"Shop Now","colors":{"primary":"#hexcolor","secondary":"#hexcolor","accent":"#hexcolor","text":"#hexcolor","background":"#hexcolor","buttonText":"#ffffff"},"font":"Inter","productDescriptionStyle":"example product description"}
 
-Rules: colors must look great for ${niche}, background should be light, text should be dark, buttonText white or very light.`;
+Rules: colors must look great for ${niche}. Background should be light. Text should be dark. ButtonText must be white or very light.`;
 
   const res = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
@@ -53,22 +53,33 @@ Rules: colors must look great for ${niche}, background should be light, text sho
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { temperature: 1.0, maxOutputTokens: 1024 },
+        generationConfig: { temperature: 0.8, maxOutputTokens: 2048 },
       }),
     }
   );
   const data = await res.json() as {
-    candidates?: { content: { parts: { text: string }[] } }[];
+    candidates?: { content: { parts: { text: string }[] }; finishReason?: string }[];
     error?: { message: string };
   };
   if (data.error) throw new Error(`AI error: ${data.error.message}`);
   if (!data.candidates?.length) throw new Error('AI returned no response');
-  const raw = data.candidates[0].content.parts[0].text;
 
-  // Extract JSON object robustly — Gemini often adds text before/after
+  const candidate = data.candidates[0];
+  if (candidate.finishReason === 'MAX_TOKENS') {
+    throw new Error('AI response was truncated (hit token limit). Try a shorter description.');
+  }
+
+  let raw = candidate.content.parts[0].text.trim();
+
+  // Strip markdown code fences if Gemini ignores the instruction
+  raw = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```\s*$/, '').trim();
+
+  // Extract the JSON object
   const start = raw.indexOf('{');
   const end = raw.lastIndexOf('}');
-  if (start === -1 || end === -1) throw new Error(`AI did not return valid JSON. Got: ${raw.slice(0, 200)}`);
+  if (start === -1 || end === -1 || end < start) {
+    throw new Error(`AI did not return valid JSON. Got: ${raw.slice(0, 300)}`);
+  }
   const jsonStr = raw.slice(start, end + 1);
 
   try {
