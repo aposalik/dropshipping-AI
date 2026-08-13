@@ -1,19 +1,27 @@
 """
-AliExpress bestselling product discovery.
-Uses AliExpress Open Platform API (Drop Shipping category).
-AppKey: 542700 | Endpoint: api-sg.aliexpress.com
+AliExpress product discovery.
+Uses AliExpress Open Platform API (Drop Shipping category, AppKey 542700).
+
+Signing: HMAC-SHA256(secret, "".join(key+val for k,v in sorted(params.items())))
+Endpoint: https://api-sg.aliexpress.com/sync
+
+Note: aliexpress.ds.recommend.feed.get returns 0 products unless you pre-configure
+a custom product feed in the AliExpress Seller Center. It is not a public trending
+product endpoint. Use the curated fallback for product discovery.
 """
-import os
+import hmac
 import hashlib
+import os
 import time
 import logging
 import requests
+import urllib3
 from dotenv import load_dotenv
 
 load_dotenv()
 logger = logging.getLogger(__name__)
 
-AE_API_URL = "https://api-sg.aliexpress.com/rest"
+AE_API_URL = "https://api-sg.aliexpress.com/sync"
 APP_KEY = os.environ.get("AE_APP_KEY", "542700")
 APP_SECRET = os.environ.get("AE_APP_SECRET", "")
 
@@ -54,88 +62,90 @@ CURATED_BESTSELLERS = [
 
 def _sign(secret: str, params: dict) -> str:
     """
-    AliExpress Open Platform HMAC-SHA256 signing.
-    Algorithm: SHA256( secret + sorted(key+value pairs) + secret )
+    Correct AliExpress IOP signing: HMAC-SHA256(secret, sorted_key_value_pairs).
+    All request params (including method, format, simplify) are included, sorted alphabetically.
+    No method prefix. No secret wrapping.
     """
-    sign_str = secret
-    for key in sorted(params.keys()):
-        sign_str += key + str(params[key])
-    sign_str += secret
-    return hashlib.sha256(sign_str.encode("utf-8")).hexdigest().upper()
+    sign_str = "".join(k + str(params[k]) for k in sorted(params))
+    return hmac.new(secret.encode("utf-8"), sign_str.encode("utf-8"), hashlib.sha256).hexdigest().upper()
 
 
 def _ae_call(method: str, extra: dict) -> dict:
     """Make a signed request to the AliExpress Open Platform API."""
+    urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
     params = {
         "method": method,
         "app_key": APP_KEY,
         "timestamp": str(int(time.time() * 1000)),
         "sign_method": "sha256",
+        "format": "json",
+        "simplify": "false",
         **extra,
     }
     params["sign"] = _sign(APP_SECRET, params)
-    resp = requests.post(AE_API_URL, data=params, timeout=20)
+    resp = requests.post(AE_API_URL, data=params, timeout=20, verify=False)
     resp.raise_for_status()
     return resp.json()
 
 
 def get_ae_hot_products() -> list[dict]:
     """
-    Fetch AliExpress hot/bestselling products via the affiliate API.
-    Returns normalized product dicts with name, price, image, URL.
+    Attempt to fetch AliExpress trending products via DS recommend feed.
+
+    The DS recommend.feed.get endpoint requires a custom feed pre-configured in
+    AliExpress Seller Center → Drop Shipping → Product Feeds. Without a named feed,
+    it returns 0 results even with a valid signature. This is expected behavior.
+
+    We fall through to the curated fallback when the API returns 0.
     """
     if not APP_SECRET:
         logger.warning("AE_APP_SECRET not set — skipping AliExpress API")
         return []
 
     try:
-        data = _ae_call("aliexpress.affiliate.hotproduct.query", {
-            "target_currency": "USD",
-            "target_language": "EN",
-            "page_no": 1,
-            "page_size": 40,
+        data = _ae_call("aliexpress.ds.recommend.feed.get", {
+            "feed_name": "hotSelling",
+            "product_count": "20",
+            "country": "US",
         })
 
-        # Navigate the response structure
-        resp = data.get("aliexpress_affiliate_hotproduct_query_response", {})
-        result = resp.get("resp_result", {})
-
-        if result.get("resp_code") != 200:
-            logger.warning(f"AliExpress API error: {result.get('resp_msg')}")
+        inner = data.get("aliexpress_ds_recommend_feed_get_response", {})
+        rsp_code = inner.get("rsp_code")
+        if rsp_code != 200:
+            logger.warning(f"AliExpress DS feed error: {inner}")
             return []
 
-        products_data = result.get("result", {}).get("products", {}).get("product", [])
-        if not products_data:
-            logger.warning("AliExpress API returned 0 products")
+        items = inner.get("result", {}).get("products", {})
+        if not items or not isinstance(items, dict):
+            logger.info("AliExpress DS feed: 0 products (no custom feed configured in Seller Center)")
+            return []
+
+        product_list = items.get("product", [])
+        if not product_list:
             return []
 
         products = []
-        for item in products_data:
+        for item in product_list:
             name = item.get("product_title", "")
             if not name or len(name) < 4:
                 continue
-            price_str = item.get("target_sale_price") or item.get("sale_price") or "0"
             try:
-                price = float(str(price_str).replace("USD", "").strip())
+                price = float(str(item.get("target_sale_price", 0)).replace("USD", "").strip() or 0)
             except ValueError:
                 price = 0.0
-
             products.append({
                 "name": name,
                 "category": item.get("first_level_category_name", "General"),
                 "rank_change_pct": 0,
-                "asin": "",
                 "url": item.get("product_detail_url", ""),
                 "source": "aliexpress",
                 "cj_price": price,
                 "cj_shipping_days": "7-15",
                 "cj_product_id": str(item.get("product_id", "")),
                 "cj_image_url": item.get("product_main_image_url", ""),
-                "ae_orders": item.get("lastest_volume", 0),
-                "commission_rate": item.get("commission_rate", ""),
             })
 
-        logger.info(f"AliExpress API: {len(products)} hot products fetched")
+        logger.info(f"AliExpress API: {len(products)} products from feed")
         return products
 
     except Exception as e:
