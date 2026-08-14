@@ -4,6 +4,7 @@ import { usePathname, useRouter } from 'next/navigation';
 
 const NAV = [
   { href: '/dashboard', label: 'Dashboard', icon: '▦' },
+  { href: '/shopify-products', label: 'My Products', icon: '◉' },
   { href: '/products', label: 'Viral Tracker', icon: '◈' },
   { href: '/website-builder', label: 'AI Theme Builder', icon: '◧' },
 ];
