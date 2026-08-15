@@ -175,9 +175,11 @@ export default function CreateAdVideosPage() {
   const [actorReasoning, setActorReasoning] = useState('');
   const [storyboard, setStoryboard] = useState<Storyboard | null>(null);
 
+  const [productImage, setProductImage] = useState<string | null>(null);
+
   const [loading, setLoading] = useState(false);
   const [suggestingActor, setSuggestingActor] = useState(false);
-  const [generatingImage, setGeneratingImage] = useState<number | null>(null);
+  const [generatingImages, setGeneratingImages] = useState<Set<number>>(new Set());
   const [imageUrls, setImageUrls] = useState<Record<number, string>>({});
   const [error, setError] = useState('');
 
@@ -313,12 +315,12 @@ export default function CreateAdVideosPage() {
   }
 
   async function generateImage(sceneIndex: number, prompt: string) {
-    setGeneratingImage(sceneIndex);
+    setGeneratingImages(prev => { const s = new Set(prev); s.add(sceneIndex); return s; });
     try {
       const res = await fetch('/api/ad-videos/generate-image', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt }),
+        body: JSON.stringify({ prompt, productImageUrl: productImage }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Image generation failed');
@@ -326,7 +328,7 @@ export default function CreateAdVideosPage() {
     } catch (e: any) {
       setError(e.message);
     } finally {
-      setGeneratingImage(null);
+      setGeneratingImages(prev => { const s = new Set(prev); s.delete(sceneIndex); return s; });
     }
   }
 
@@ -341,7 +343,9 @@ export default function CreateAdVideosPage() {
     setProductUrl('');
     setSelectedMyProduct(null);
     setProductSearch('');
+    setProductImage(null);
     setImageUrls({});
+    setGeneratingImages(new Set());
     setError('');
   }
 
@@ -456,7 +460,7 @@ export default function CreateAdVideosPage() {
                   {filteredProducts.map(p => {
                     const sel = selectedMyProduct?.shopifyId === p.shopifyId;
                     return (
-                      <div key={p.shopifyId} onClick={() => setSelectedMyProduct(p)}
+                      <div key={p.shopifyId} onClick={() => { setSelectedMyProduct(p); setProductImage(p.image); }}
                         style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 14px', borderRadius: 10, cursor: 'pointer', border: sel ? '2px solid var(--accent)' : '1px solid var(--border)', background: sel ? 'rgba(124,106,247,0.08)' : 'transparent' }}>
                         <div style={{ width: 52, height: 52, borderRadius: 8, overflow: 'hidden', flexShrink: 0, background: 'var(--bg)', border: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                           {p.image ? <img src={p.image} alt={p.title} style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <span style={{ fontSize: 22, color: 'var(--text-muted)' }}>◈</span>}
@@ -718,9 +722,9 @@ export default function CreateAdVideosPage() {
                           <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.07em' }}>
                             Image Prompt — 9:16 Portrait
                           </div>
-                          <button onClick={() => generateImage(i, scene.imagePrompt)} disabled={generatingImage !== null}
-                            style={{ padding: '5px 14px', borderRadius: 6, border: 'none', background: generatingImage === i ? 'rgba(124,106,247,0.4)' : 'var(--accent)', color: '#fff', fontWeight: 600, fontSize: 11, cursor: generatingImage !== null ? 'wait' : 'pointer', opacity: generatingImage !== null && generatingImage !== i ? 0.5 : 1 }}>
-                            {generatingImage === i ? 'Generating...' : imageUrls[i] ? 'Re-generate' : 'Generate Image'}
+                          <button onClick={() => generateImage(i, scene.imagePrompt)} disabled={generatingImages.has(i)}
+                            style={{ padding: '5px 14px', borderRadius: 6, border: 'none', background: generatingImages.has(i) ? 'rgba(124,106,247,0.4)' : 'var(--accent)', color: '#fff', fontWeight: 600, fontSize: 11, cursor: generatingImages.has(i) ? 'wait' : 'pointer' }}>
+                            {generatingImages.has(i) ? 'Generating...' : imageUrls[i] ? 'Re-generate' : 'Generate Image'}
                           </button>
                         </div>
                         <div style={{ fontSize: 13, lineHeight: 1.6, background: 'var(--bg)', borderRadius: 8, padding: '10px 12px', border: '1px solid var(--border)' }}>

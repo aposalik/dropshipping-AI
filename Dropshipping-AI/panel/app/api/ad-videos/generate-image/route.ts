@@ -14,7 +14,7 @@ export async function POST(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const { prompt } = await req.json();
+  const { prompt, productImageUrl } = await req.json();
   if (!prompt?.trim()) return NextResponse.json({ error: 'Prompt required' }, { status: 400 });
 
   const settings = getSettings();
@@ -22,34 +22,66 @@ export async function POST(req: NextRequest) {
   if (!apiKey) return NextResponse.json({ error: 'OpenAI API key not set in Settings' }, { status: 400 });
 
   try {
-    const res = await fetch('https://api.openai.com/v1/images/generations', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: 'dall-e-3',
-        prompt,
-        n: 1,
-        size: '1024x1792', // 9:16 portrait
-        quality: 'standard',
-        response_format: 'url',
-      }),
-    });
+    let b64: string | undefined;
 
-    const data = await res.json() as {
-      data?: { url: string }[];
-      error?: { message: string; code?: string };
-    };
+    if (productImageUrl) {
+      // Use gpt-image-1 edits endpoint with product image as reference
+      // This ensures the product in the generated image matches the real product
+      const imgRes = await fetch(productImageUrl);
+      if (!imgRes.ok) throw new Error(`Could not fetch product image: ${imgRes.status}`);
+      const imgBuffer = await imgRes.arrayBuffer();
+      const imgBlob = new Blob([new Uint8Array(imgBuffer)], { type: 'image/jpeg' });
 
-    if (!res.ok || data.error) {
-      throw new Error(data.error?.message ?? `OpenAI API error ${res.status}`);
+      const form = new FormData();
+      form.append('model', 'gpt-image-1');
+      form.append('prompt', prompt);
+      form.append('size', '1024x1536'); // portrait — gpt-image-1 doesn't support 1024x1792
+      form.append('n', '1');
+      form.append('quality', 'medium');
+      form.append('image', imgBlob, 'product.jpg');
+
+      const res = await fetch('https://api.openai.com/v1/images/edits', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${apiKey}` },
+        body: form,
+      });
+
+      const data = await res.json() as {
+        data?: { b64_json?: string; url?: string }[];
+        error?: { message: string };
+      };
+
+      if (!res.ok || data.error) throw new Error(data.error?.message ?? `OpenAI error ${res.status}`);
+      b64 = data.data?.[0]?.b64_json;
+    } else {
+      // No reference image — use gpt-image-1 text-to-image
+      const res = await fetch('https://api.openai.com/v1/images/generations', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: 'gpt-image-1',
+          prompt,
+          n: 1,
+          size: '1024x1536', // portrait — gpt-image-1's closest to 9:16
+          quality: 'medium',
+        }),
+      });
+
+      const data = await res.json() as {
+        data?: { b64_json?: string; url?: string }[];
+        error?: { message: string };
+      };
+
+      if (!res.ok || data.error) throw new Error(data.error?.message ?? `OpenAI error ${res.status}`);
+      b64 = data.data?.[0]?.b64_json;
     }
 
-    const url = data.data?.[0]?.url;
-    if (!url) throw new Error('No image URL in response');
+    if (!b64) throw new Error('No image data in response');
 
+    const url = `data:image/png;base64,${b64}`;
     logUsage('openai', 'ad-image-generated', { images: 1 });
     return NextResponse.json({ url });
   } catch (e: unknown) {

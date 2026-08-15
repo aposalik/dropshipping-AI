@@ -21,80 +21,87 @@ SELECTED MARKETING ANGLE:
 - Emotional Driver: ${angle.emotionalDriver}
 - Pain Point: ${angle.mainPainPoint}
 - Target Persona: ${angle.targetPersona}
-- Hook to use: ${angle.hookVariations[0]}
+- Hook: ${angle.hookVariations[0]}
 - Opening Visual: ${angle.openingVisual}
 
-ACTOR / SCENE SETUP:
+━━━ AVATAR BLOCK — copy this EXACTLY into every avatar scene imagePrompt ━━━
 ${actorPrefs}
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-AD TYPE: UGC / Product in Hand — generate EXACTLY 4 scenes in this order:
+AD TYPE: UGC / Product in Hand — EXACTLY 4 scenes, each EXACTLY 6 seconds (Grok hard cap = 6s).
+Total duration = 24 seconds.
 
-SCENE 1 — "Avatar Shot A" (10 seconds)
-- Avatar holds or actively uses the product
-- HOOK in first 3–4 seconds — must stop the scroll immediately
-- Avatar speaks to camera — include the spoken script in description
-- 9:16 portrait image
+SCENE 1 — "Avatar Shot A" (6s) | Hook — avatar holds product, speaks
+- Avatar holds the ${productName} IN HAND, clearly visible in frame
+- First 2-3 seconds = hook — scroll-stopping, tied directly to this angle
+- Avatar speaks to camera while holding the product
+- imagePrompt: AVATAR BLOCK above + "${productName} held in [specific hand/position]" + camera angle A + location + lighting
 
-SCENE 2 — "Avatar Shot B" (7 seconds)
-- Different camera angle OR different product usage moment from Scene 1
-- Avatar actively demonstrates the product
-- Avatar speaks while using the product — include script in description
-- 9:16 portrait image
+SCENE 2 — "Avatar Shot B" (6s) | Before-state — avatar holds product, explains problem
+- Avatar STILL HOLDS the ${productName} (same visual continuity as Shot A)
+- Avatar explains the problem/pain point they had BEFORE this product
+- Script uses the product as a contrast anchor ("before I found this...", "I used to...")
+- DIFFERENT camera angle or crop from Shot A (e.g. tighter close-up, slight side angle)
+- imagePrompt: SAME AVATAR BLOCK + "${productName} held in [same or slightly repositioned hand]" + different angle from Shot A
 
-SCENE 3 — "Product Shot" (6 seconds)
-- Product ONLY on desk, table, or fitting surface — NO avatar
-- No dialogue or speech
-- 9:16 portrait image
+SCENE 3 — "Avatar Shot C" (6s) | Result — avatar uses product, shows effect
+- Avatar actively uses OR wears/demonstrates the ${productName}
+- Visible positive result or transformation that matches the angle's emotional driver
+- Avatar delivers the punchline or result statement while demonstrating
+- imagePrompt: SAME AVATAR BLOCK + "${productName} in active use / being demonstrated" + result visible + location + lighting
 
-SCENE 4 — "Problem Shot" (5 seconds)
-- Depicts the PAIN POINT without the product and without the avatar interacting with the product
-- Pure visual storytelling of the problem the product solves
-- No dialogue or speech
-- 9:16 portrait image
+SCENE 4 — "Product-only Shot" (6s) | Clean product showcase
+- ${productName} on a fitting surface (desk, shelf, table, bed — whatever fits product type)
+- NO avatar, NO hands — pure product beauty shot
+- Staging should reinforce the angle's aesthetic
+- No speech, no dialogue
+- imagePrompt: "9:16 portrait — ${productName} on [surface], [staging], [lighting], clean product photography, no people"
 
-RULES:
-- Every imagePrompt must start with "9:16 portrait —" and be ultra-specific (actor details, exact action, product placement, location, lighting, camera angle, photography style)
-- videoPrompts are Grok cinematography instructions: camera movement + subject action + mood (1-2 sentences max)
-- Maintain the SAME actor description in Scenes 1 & 2 for visual consistency
-- The hook must be fresh and specific to this angle — never generic
+━━━ HARD RULES ━━━
+1. AVATAR CONSISTENCY: Scenes 1, 2, 3 imagePrompts MUST start with the IDENTICAL avatar block. Same face, hair, outfit, location, lighting. No variation.
+2. PRODUCT IN HAND: Scenes 1 and 2 = product physically held in hand. Scene 3 = product actively in use/demonstrated. Never "near" or "on table" for avatar scenes.
+3. imagePrompts: ultra-specific — actor details, exact hand/product position, camera angle, lighting, background, photography style. Start every prompt with "9:16 portrait —".
+4. videoPrompts: Grok cinematography only — camera movement + subject action + mood. 1-2 sentences. Must feel achievable in 6 seconds.
+5. Do NOT use generic product descriptions — always write "${productName}" by name.
+6. Hook must be specific to this angle — never a generic "you need this" or "check this out".
 
-Return ONLY a JSON object (no markdown):
+Return ONLY a JSON object (no markdown, no explanation):
 {
-  "hook": "the hook text — from the angle, adapted to be scroll-stopping",
+  "hook": "scroll-stopping hook tied to this specific angle",
   "cta": "final call to action",
-  "totalDuration": 28,
+  "totalDuration": 24,
   "scenes": [
     {
       "label": "Avatar Shot A",
-      "duration": 10,
+      "duration": 6,
       "speech": true,
-      "description": "what happens in this scene + the spoken script the avatar delivers",
-      "imagePrompt": "9:16 portrait — ultra-specific DALL-E prompt including actor, action, product, location, lighting, angle",
-      "videoPrompt": "Grok: camera movement + action + mood, 1-2 sentences"
+      "description": "what happens in this scene + the full spoken script",
+      "imagePrompt": "9:16 portrait — [avatar block] holding [product name] in [hand position], [camera angle], [location], [lighting], [style]",
+      "videoPrompt": "Grok: [camera movement] + [avatar action with product] + [mood]. 6 seconds."
     },
     {
       "label": "Avatar Shot B",
-      "duration": 7,
+      "duration": 6,
       "speech": true,
-      "description": "what happens + spoken script",
-      "imagePrompt": "9:16 portrait — ...",
-      "videoPrompt": "..."
+      "description": "what happens + spoken script — explains before-state while holding product",
+      "imagePrompt": "9:16 portrait — [SAME avatar block] holding [product name] [different angle/crop], [location], [lighting]",
+      "videoPrompt": "Grok: [camera movement] + [avatar speaks while holding product] + [mood]. 6 seconds."
     },
     {
-      "label": "Product Shot",
+      "label": "Avatar Shot C",
+      "duration": 6,
+      "speech": true,
+      "description": "what happens + spoken punchline while showing product effect",
+      "imagePrompt": "9:16 portrait — [SAME avatar block] using/demonstrating [product name], [visible result], [location], [lighting]",
+      "videoPrompt": "Grok: [camera movement] + [avatar demonstrates product result] + [mood]. 6 seconds."
+    },
+    {
+      "label": "Product-only Shot",
       "duration": 6,
       "speech": false,
-      "description": "what the product shot shows",
-      "imagePrompt": "9:16 portrait — ...",
-      "videoPrompt": "..."
-    },
-    {
-      "label": "Problem Shot",
-      "duration": 5,
-      "speech": false,
-      "description": "visual depiction of the pain point",
-      "imagePrompt": "9:16 portrait — ...",
-      "videoPrompt": "..."
+      "description": "clean product beauty shot on surface — no avatar",
+      "imagePrompt": "9:16 portrait — [product name] on [surface], [staging], [lighting], clean product photography, no people",
+      "videoPrompt": "Grok: slow push-in on product, clean lighting, beauty shot mood. 6 seconds."
     }
   ]
 }`;
