@@ -10,7 +10,10 @@ function getSettings() {
   return s;
 }
 
-const ANALYZE_PROMPT = (url: string, productData?: { title: string; image: string | null; price: string; storeDomain: string } | null) => `You are a performance marketing expert and creative director for dropshipping ad videos.
+const ANALYZE_PROMPT = (
+  url: string,
+  productData?: { title: string; image: string | null; price: string; storeDomain: string } | null,
+) => `You are a performance marketing expert and creative director for dropshipping ad videos.
 
 ${productData
   ? `Analyze this Shopify product:
@@ -23,23 +26,37 @@ ${productData.image ? `Main Image: ${productData.image}` : ''}`
 }
 
 Your job:
-1. Identify the product name, core features, target audience, and real selling point
-2. Assess how "video-friendly" this product is (can it be shown in action? does it have visual appeal?)
-3. Give a clear recommendation on what type of ad video will convert best for this product
-4. Write a UNIQUE, CREATIVE hook — something unexpected that stops the scroll. Never write a generic hook. Make it specific to this product's best angle.
+1. Identify the product name and write a 2-3 sentence marketer's perspective on it
+2. Assess how "video-friendly" this product is
+3. Generate EXACTLY 3 highly unique marketing angles — NOT generic. Each angle must:
+   - Feel emotionally intelligent and tap into real consumer psychology
+   - Have a strong hook for Meta/TikTok ads
+   - Solve a specific real pain point
+   - Feel native to social media and realistic to scale
 
-Return ONLY a JSON object with this exact structure (no markdown, no explanation):
+For each angle, provide ALL 8 fields listed in the JSON structure below.
+
+Return ONLY a JSON object (no markdown, no explanation):
 {
   "productName": "exact product name",
-  "targetAudience": "specific description of who buys this",
-  "keyFeatures": ["feature 1", "feature 2", "feature 3"],
-  "realSellingPoint": "what ACTUALLY makes people buy this — not the listing fluff",
+  "productSummary": "2-3 sentence marketer's perspective on this product and its video potential",
   "videoFriendliness": "high | medium | low",
-  "videoFriendlinessReason": "why it is or isn't great for video",
-  "summary": "2-3 sentence product analysis from a marketer's perspective",
-  "recommendation": "Claude's honest recommendation on the best ad approach for this specific product and why",
-  "suggestedAdTypes": ["ugc", "reaction", "cinematic", "faceless"],
-  "hook": "a scroll-stopping opening line — bold statement, specific to this product's REAL appeal, never generic"
+  "angles": [
+    {
+      "angleName": "Unique, memorable name for this angle",
+      "emotionalDriver": "e.g. FOMO, aspiration, relief, identity, fear of missing out, belonging",
+      "mainPainPoint": "the specific problem this angle addresses — be concrete, not generic",
+      "targetPersona": "specific: age range, context, situation, mindset — e.g. 'Working moms 28-38 who feel guilty about self-care'",
+      "hookVariations": [
+        "scroll-stopping hook 1 — bold, specific, NOT generic",
+        "scroll-stopping hook 2",
+        "scroll-stopping hook 3"
+      ],
+      "openingVisual": "describe the exact first image or visual moment that would appear — be specific",
+      "ugcCreatorType": "who should be on camera: age, look, energy, context — e.g. 'Stylish woman 24-29, minimal makeup, cozy apartment'",
+      "adStyle": "one of: Native UGC / Testimonial / Problem-Solution / Founder Story / Luxury / Humor / Comparison / Lifestyle"
+    }
+  ]
 }`;
 
 type ClaudeBlock = { type: string; text?: string };
@@ -72,19 +89,26 @@ export async function POST(req: NextRequest) {
       },
       body: JSON.stringify({
         model: 'claude-sonnet-5',
-        max_tokens: 1024,
+        max_tokens: 2048,
         temperature: 1,
         messages: [{ role: 'user', content: ANALYZE_PROMPT(url, productData) }],
       }),
     });
 
-    const data = await res.json() as { content: ClaudeBlock[]; usage?: { input_tokens: number; output_tokens: number }; error?: { message: string; type?: string } };
+    const data = await res.json() as {
+      content: ClaudeBlock[];
+      usage?: { input_tokens: number; output_tokens: number };
+      error?: { message: string; type?: string };
+    };
 
     if (!res.ok || data.error) {
       throw new Error(data.error?.message ?? `Claude API error ${res.status}`);
     }
 
-    logUsage('claude', 'ad-analyze', { tokensIn: data.usage?.input_tokens ?? 0, tokensOut: data.usage?.output_tokens ?? 0 });
+    logUsage('claude', 'ad-analyze', {
+      tokensIn: data.usage?.input_tokens ?? 0,
+      tokensOut: data.usage?.output_tokens ?? 0,
+    });
 
     const raw = extractText(data.content);
     const text = raw.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();

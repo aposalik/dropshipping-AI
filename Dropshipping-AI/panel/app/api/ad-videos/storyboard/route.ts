@@ -10,49 +10,198 @@ function getSettings() {
   return s;
 }
 
-const AD_TYPE_LABELS: Record<string, string> = {
-  ugc: 'UGC / Product in Hand — actor holds and uses the product in a lifestyle setting',
-  reaction: 'Reaction Video — person speaks to camera while product usage plays in background',
-  cinematic: 'Cinematic Product Ad — no actor, pure product shots + environment + music',
-  faceless: 'Faceless / B-Roll — product close-ups, text overlays, optional voiceover',
-};
+const UGC_PROMPT = (productName: string, productSummary: string, angle: any, actorPrefs: string) =>
+  `You are a performance marketing creative director generating a UGC "Product in Hand" ad storyboard.
 
-const STORYBOARD_PROMPT = (analysis: any, adType: string, actorPrefs: string) => `You are a performance marketing creative director. Generate a complete ad video storyboard.
+PRODUCT: ${productName}
+PRODUCT SUMMARY: ${productSummary}
 
-PRODUCT: ${analysis.productName}
-TARGET AUDIENCE: ${analysis.targetAudience}
-REAL SELLING POINT: ${analysis.realSellingPoint}
-KEY FEATURES: ${analysis.keyFeatures?.join(', ')}
-
-AD TYPE: ${AD_TYPE_LABELS[adType] || adType}
+SELECTED MARKETING ANGLE:
+- Angle: ${angle.angleName}
+- Emotional Driver: ${angle.emotionalDriver}
+- Pain Point: ${angle.mainPainPoint}
+- Target Persona: ${angle.targetPersona}
+- Hook to use: ${angle.hookVariations[0]}
+- Opening Visual: ${angle.openingVisual}
 
 ACTOR / SCENE SETUP:
 ${actorPrefs}
 
-RULES:
-- 30 seconds total max, 4-6 scenes
-- Scene 1 must be the hook — must stop the scroll in 2 seconds
-- Vary shot types: wide → medium → close-up, not all the same
-- CTA in final scene only
-- Image prompts must be specific enough that GPT can generate a real ad-quality photo
-- Video prompts must be cinematography instructions for Grok: action + camera movement + mood, 1-2 sentences only
-- Maintain the SAME actor description across all scenes for consistency
-- Never make image prompt vague ("a person holding the product" is WRONG — be specific)
-- The hook text MUST be FRESH and DIFFERENT from anything obvious — be creative and specific to this product's real angle
-- Do NOT reuse generic phrases like "you need this" or "game changer"
+AD TYPE: UGC / Product in Hand — generate EXACTLY 4 scenes in this order:
 
-Return ONLY a JSON object with this exact structure (no markdown):
+SCENE 1 — "Avatar Shot A" (10 seconds)
+- Avatar holds or actively uses the product
+- HOOK in first 3–4 seconds — must stop the scroll immediately
+- Avatar speaks to camera — include the spoken script in description
+- 9:16 portrait image
+
+SCENE 2 — "Avatar Shot B" (7 seconds)
+- Different camera angle OR different product usage moment from Scene 1
+- Avatar actively demonstrates the product
+- Avatar speaks while using the product — include script in description
+- 9:16 portrait image
+
+SCENE 3 — "Product Shot" (6 seconds)
+- Product ONLY on desk, table, or fitting surface — NO avatar
+- No dialogue or speech
+- 9:16 portrait image
+
+SCENE 4 — "Problem Shot" (5 seconds)
+- Depicts the PAIN POINT without the product and without the avatar interacting with the product
+- Pure visual storytelling of the problem the product solves
+- No dialogue or speech
+- 9:16 portrait image
+
+RULES:
+- Every imagePrompt must start with "9:16 portrait —" and be ultra-specific (actor details, exact action, product placement, location, lighting, camera angle, photography style)
+- videoPrompts are Grok cinematography instructions: camera movement + subject action + mood (1-2 sentences max)
+- Maintain the SAME actor description in Scenes 1 & 2 for visual consistency
+- The hook must be fresh and specific to this angle — never generic
+
+Return ONLY a JSON object (no markdown):
 {
-  "hook": "fresh, creative hook text — specific, bold, scroll-stopping",
-  "cta": "final call to action text",
+  "hook": "the hook text — from the angle, adapted to be scroll-stopping",
+  "cta": "final call to action",
   "totalDuration": 28,
   "scenes": [
     {
-      "label": "Hook",
-      "duration": 3,
-      "description": "what happens in this scene",
-      "imagePrompt": "highly specific GPT image generation prompt — include actor details, exact action, product placement, location, lighting, camera angle, photography style",
-      "videoPrompt": "Grok video prompt — camera movement + subject action + mood, 1-2 sentences, cinematography language"
+      "label": "Avatar Shot A",
+      "duration": 10,
+      "speech": true,
+      "description": "what happens in this scene + the spoken script the avatar delivers",
+      "imagePrompt": "9:16 portrait — ultra-specific DALL-E prompt including actor, action, product, location, lighting, angle",
+      "videoPrompt": "Grok: camera movement + action + mood, 1-2 sentences"
+    },
+    {
+      "label": "Avatar Shot B",
+      "duration": 7,
+      "speech": true,
+      "description": "what happens + spoken script",
+      "imagePrompt": "9:16 portrait — ...",
+      "videoPrompt": "..."
+    },
+    {
+      "label": "Product Shot",
+      "duration": 6,
+      "speech": false,
+      "description": "what the product shot shows",
+      "imagePrompt": "9:16 portrait — ...",
+      "videoPrompt": "..."
+    },
+    {
+      "label": "Problem Shot",
+      "duration": 5,
+      "speech": false,
+      "description": "visual depiction of the pain point",
+      "imagePrompt": "9:16 portrait — ...",
+      "videoPrompt": "..."
+    }
+  ]
+}`;
+
+const REACTION_PROMPT = (productName: string, productSummary: string, angle: any, actorPrefs: string) =>
+  `You are a performance marketing creative director generating a Reaction ad storyboard.
+
+PRODUCT: ${productName}
+PRODUCT SUMMARY: ${productSummary}
+
+SELECTED MARKETING ANGLE:
+- Angle: ${angle.angleName}
+- Emotional Driver: ${angle.emotionalDriver}
+- Pain Point: ${angle.mainPainPoint}
+- Target Persona: ${angle.targetPersona}
+- Hook to use: ${angle.hookVariations[0]}
+- Opening Visual: ${angle.openingVisual}
+
+ACTOR / SCENE SETUP:
+${actorPrefs}
+
+AD TYPE: Reaction Video — generate EXACTLY 2 scenes in this order:
+
+FORMAT: Split-screen layout
+- TOP HALF: product / product in use
+- BOTTOM HALF: avatar reacting and speaking to camera
+
+SCENE 1 — "Reaction Shot A" (10 seconds)
+- Split-screen: top = product, bottom = avatar speaking
+- HOOK in first 3–4 seconds — must stop the scroll immediately
+- Avatar speaks to camera — include spoken script in description
+- 9:16 portrait image (full split-screen layout)
+
+SCENE 2 — "Reaction Shot B" (8 seconds)
+- Same split-screen format, different camera angle or product usage variant
+- Avatar continues speaking — include script in description
+- 9:16 portrait image
+
+RULES:
+- Every imagePrompt must start with "9:16 portrait, split-screen —" and describe BOTH halves: what's in the top half and what's in the bottom half
+- videoPrompts are Grok cinematography instructions (1-2 sentences)
+- Both clips include speech
+- Total ~18 seconds
+
+Return ONLY a JSON object (no markdown):
+{
+  "hook": "the hook text — scroll-stopping, specific to this angle",
+  "cta": "final call to action",
+  "totalDuration": 18,
+  "scenes": [
+    {
+      "label": "Reaction Shot A",
+      "duration": 10,
+      "speech": true,
+      "description": "what happens in both halves + the spoken script the avatar delivers",
+      "imagePrompt": "9:16 portrait, split-screen — TOP HALF: [describe product/usage], BOTTOM HALF: [describe avatar reacting, location, lighting]",
+      "videoPrompt": "Grok: camera + reaction action + mood, 1-2 sentences"
+    },
+    {
+      "label": "Reaction Shot B",
+      "duration": 8,
+      "speech": true,
+      "description": "what happens + script",
+      "imagePrompt": "9:16 portrait, split-screen — TOP HALF: ..., BOTTOM HALF: ...",
+      "videoPrompt": "..."
+    }
+  ]
+}`;
+
+const FLEXIBLE_PROMPT = (productName: string, productSummary: string, angle: any, adType: string, actorPrefs: string) =>
+  `You are a performance marketing creative director generating a ${adType} ad storyboard.
+
+PRODUCT: ${productName}
+PRODUCT SUMMARY: ${productSummary}
+
+SELECTED MARKETING ANGLE:
+- Angle: ${angle.angleName}
+- Emotional Driver: ${angle.emotionalDriver}
+- Pain Point: ${angle.mainPainPoint}
+- Target Persona: ${angle.targetPersona}
+- Hook: ${angle.hookVariations[0]}
+
+ACTOR / SCENE SETUP (if applicable):
+${actorPrefs}
+
+RULES:
+- 30 seconds max, 4-6 scenes
+- Scene 1 is the hook — stops the scroll in 2 seconds
+- Vary shot types
+- CTA in final scene only
+- Every imagePrompt must specify 9:16 portrait orientation
+- imagePrompts must be ultra-specific for DALL-E
+- videoPrompts are Grok cinematography instructions (1-2 sentences)
+
+Return ONLY a JSON object (no markdown):
+{
+  "hook": "scroll-stopping hook text",
+  "cta": "call to action",
+  "totalDuration": 28,
+  "scenes": [
+    {
+      "label": "Scene name",
+      "duration": 5,
+      "speech": false,
+      "description": "what happens",
+      "imagePrompt": "9:16 portrait — ultra-specific DALL-E prompt",
+      "videoPrompt": "Grok cinematography instructions"
     }
   ]
 }`;
@@ -70,14 +219,23 @@ export async function POST(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const { analysis, adType, actorPrefs } = await req.json();
-  if (!analysis || !adType || !actorPrefs?.trim()) {
+  const { analysis, selectedAngle, adType, actorPrefs } = await req.json();
+  if (!analysis || !selectedAngle || !adType || !actorPrefs?.trim()) {
     return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
   }
 
   const settings = getSettings();
   const apiKey = settings['claude_api_key'];
   if (!apiKey) return NextResponse.json({ error: 'Claude API key not set in Settings' }, { status: 400 });
+
+  let prompt: string;
+  if (adType === 'ugc') {
+    prompt = UGC_PROMPT(analysis.productName, analysis.productSummary, selectedAngle, actorPrefs);
+  } else if (adType === 'reaction') {
+    prompt = REACTION_PROMPT(analysis.productName, analysis.productSummary, selectedAngle, actorPrefs);
+  } else {
+    prompt = FLEXIBLE_PROMPT(analysis.productName, analysis.productSummary, selectedAngle, adType, actorPrefs);
+  }
 
   try {
     const res = await fetch('https://api.anthropic.com/v1/messages', {
@@ -91,26 +249,33 @@ export async function POST(req: NextRequest) {
         model: 'claude-sonnet-5',
         max_tokens: 4096,
         temperature: 1,
-        messages: [{ role: 'user', content: STORYBOARD_PROMPT(analysis, adType, actorPrefs) }],
+        messages: [{ role: 'user', content: prompt }],
       }),
     });
 
-    const data = await res.json() as { content: ClaudeBlock[]; usage?: { input_tokens: number; output_tokens: number }; stop_reason?: string; error?: { message: string; type?: string } };
+    const data = await res.json() as {
+      content: ClaudeBlock[];
+      usage?: { input_tokens: number; output_tokens: number };
+      stop_reason?: string;
+      error?: { message: string; type?: string };
+    };
 
     if (!res.ok || data.error) {
       throw new Error(data.error?.message ?? `Claude API error ${res.status}`);
     }
 
-    logUsage('claude', 'ad-storyboard', { tokensIn: data.usage?.input_tokens ?? 0, tokensOut: data.usage?.output_tokens ?? 0 });
-
     if (data.stop_reason === 'max_tokens') {
-      throw new Error('Response was too long and got cut off. Try reducing scene count or shortening actor description.');
+      throw new Error('Response was too long and got cut off. Try shortening actor description.');
     }
+
+    logUsage('claude', 'ad-storyboard', {
+      tokensIn: data.usage?.input_tokens ?? 0,
+      tokensOut: data.usage?.output_tokens ?? 0,
+    });
+
     const raw = extractText(data.content);
     const text = raw.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
     const storyboard = JSON.parse(text);
-    const sceneCount = storyboard.scenes?.length ?? 5;
-    logUsage('openai', 'ad-images-estimated', { images: sceneCount });
     return NextResponse.json(storyboard);
   } catch (e: unknown) {
     return NextResponse.json({ error: e instanceof Error ? e.message : 'Storyboard generation failed' }, { status: 500 });

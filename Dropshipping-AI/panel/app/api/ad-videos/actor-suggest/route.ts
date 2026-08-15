@@ -10,21 +10,34 @@ function getSettings() {
   return s;
 }
 
-const SUGGEST_PROMPT = (analysis: any, adType: string) => `You are a creative director for performance marketing ads.
+const SUGGEST_PROMPT = (productName: string, selectedAngle: any, adType: string) =>
+  `You are a creative director for performance marketing ads.
 
-Product: ${analysis.productName}
-Target audience: ${analysis.targetAudience}
-Real selling point: ${analysis.realSellingPoint}
-Key features: ${analysis.keyFeatures?.join(', ')}
-Ad type: ${adType}
+Product: ${productName}
+Selected Marketing Angle: ${selectedAngle.angleName}
+Emotional Driver: ${selectedAngle.emotionalDriver}
+Target Persona: ${selectedAngle.targetPersona}
+Opening Visual from this angle: ${selectedAngle.openingVisual}
+Suggested UGC Creator Type: ${selectedAngle.ugcCreatorType}
+Ad Style: ${selectedAngle.adStyle}
+Ad Type: ${adType}
 
-Suggest the BEST actor description and scene setup for this specific product and ad type.
-Think about what will actually STOP the scroll and CONVERT for this audience.
+Based on the selected angle and suggested creator type above, write a complete, ready-to-use actor and scene description.
+This will be used as the consistent reference across all image prompts in the storyboard.
+
+Include:
+- Actor age, look, style (based on ugcCreatorType)
+- What they're doing in the opening scene (based on openingVisual)
+- Specific location and background
+- Lighting and mood
+- Overall vibe
+
+2-4 sentences. Specific enough that every image prompt will generate a visually consistent actor and setting.
 
 Return ONLY a JSON object (no markdown):
 {
-  "suggestion": "A complete, ready-to-use actor and scene description. Include: actor age/look/style, exact action they are doing with the product, specific location/background, lighting, vibe/mood. 2-4 sentences, specific enough that the same image prompt will generate a consistent visual style across all scenes.",
-  "reasoning": "1 sentence explaining why this setup fits this product and audience."
+  "suggestion": "complete ready-to-use description...",
+  "reasoning": "1 sentence: why this setup fits this angle and ad type"
 }`;
 
 type ClaudeBlock = { type: string; text?: string };
@@ -40,8 +53,8 @@ export async function POST(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const { analysis, adType } = await req.json();
-  if (!analysis || !adType) return NextResponse.json({ error: 'Missing fields' }, { status: 400 });
+  const { productName, selectedAngle, adType } = await req.json();
+  if (!selectedAngle || !adType) return NextResponse.json({ error: 'Missing fields' }, { status: 400 });
 
   const settings = getSettings();
   const apiKey = settings['claude_api_key'];
@@ -59,17 +72,24 @@ export async function POST(req: NextRequest) {
         model: 'claude-sonnet-5',
         max_tokens: 512,
         temperature: 1,
-        messages: [{ role: 'user', content: SUGGEST_PROMPT(analysis, adType) }],
+        messages: [{ role: 'user', content: SUGGEST_PROMPT(productName, selectedAngle, adType) }],
       }),
     });
 
-    const data = await res.json() as { content: ClaudeBlock[]; usage?: { input_tokens: number; output_tokens: number }; error?: { message: string; type?: string } };
+    const data = await res.json() as {
+      content: ClaudeBlock[];
+      usage?: { input_tokens: number; output_tokens: number };
+      error?: { message: string; type?: string };
+    };
 
     if (!res.ok || data.error) {
       throw new Error(data.error?.message ?? `Claude API error ${res.status}`);
     }
 
-    logUsage('claude', 'ad-actor-suggest', { tokensIn: data.usage?.input_tokens ?? 0, tokensOut: data.usage?.output_tokens ?? 0 });
+    logUsage('claude', 'ad-actor-suggest', {
+      tokensIn: data.usage?.input_tokens ?? 0,
+      tokensOut: data.usage?.output_tokens ?? 0,
+    });
 
     const raw = extractText(data.content);
     const text = raw.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
