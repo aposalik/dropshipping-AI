@@ -114,6 +114,8 @@ export default function CreateAdVideosPage() {
   const [actorPrefs, setActorPrefs] = useState('');
   const [storyboard, setStoryboard] = useState<any>(null);
   const [loading, setLoading] = useState(false);
+  const [suggestingActor, setSuggestingActor] = useState(false);
+  const [actorReasoning, setActorReasoning] = useState('');
   const [error, setError] = useState('');
 
   // Load My Products when tab switches
@@ -131,6 +133,27 @@ export default function CreateAdVideosPage() {
   const filteredProducts = myProducts.filter(p =>
     p.title.toLowerCase().includes(productSearch.toLowerCase())
   );
+
+  async function suggestActor() {
+    if (!analysis || !selectedType) return;
+    setSuggestingActor(true);
+    setActorReasoning('');
+    try {
+      const res = await fetch('/api/ad-videos/actor-suggest', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ analysis, adType: selectedType }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Suggestion failed');
+      setActorPrefs(data.suggestion);
+      setActorReasoning(data.reasoning);
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setSuggestingActor(false);
+    }
+  }
 
   function runDemo() {
     setLoading(true);
@@ -527,15 +550,36 @@ export default function CreateAdVideosPage() {
           {/* Actor Setup */}
           {selectedType && (
             <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, padding: 24 }}>
-              <h2 style={{ fontSize: 16, fontWeight: 600, marginBottom: 6 }}>Actor & Scene Setup</h2>
+              <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, marginBottom: 6 }}>
+                <h2 style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>Actor & Scene Setup</h2>
+                <button
+                  onClick={suggestActor}
+                  disabled={suggestingActor || !selectedType}
+                  style={{
+                    padding: '7px 16px', borderRadius: 8, border: '1px solid rgba(124,106,247,0.5)',
+                    background: 'rgba(124,106,247,0.08)', color: 'var(--accent)', fontWeight: 600,
+                    fontSize: 12, cursor: suggestingActor ? 'wait' : 'pointer',
+                    opacity: suggestingActor ? 0.6 : 1, whiteSpace: 'nowrap', flexShrink: 0,
+                  }}
+                >
+                  {suggestingActor ? 'Thinking...' : 'AI Suggest'}
+                </button>
+              </div>
               <p style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 14 }}>
-                Describe the actor, location, vibe. Claude locks this across all image prompts for consistency.
+                Describe the actor, location, vibe — or click <strong>AI Suggest</strong> and let Claude decide based on the product.
               </p>
+
+              {actorReasoning && (
+                <div style={{ marginBottom: 12, padding: '10px 14px', borderRadius: 8, background: 'rgba(124,106,247,0.06)', border: '1px solid rgba(124,106,247,0.2)', fontSize: 12, color: 'var(--text-muted)' }}>
+                  <strong style={{ color: 'var(--accent)' }}>Why Claude picked this:</strong> {actorReasoning}
+                </div>
+              )}
+
               <textarea
                 value={actorPrefs}
-                onChange={e => setActorPrefs(e.target.value)}
+                onChange={e => { setActorPrefs(e.target.value); setActorReasoning(''); }}
                 rows={4}
-                placeholder="e.g. Young woman, 25-30, dark hair, casual stylish outfit. Location: cozy apartment bedroom with soft morning light. Vibe: warm, relaxed, aspirational.&#10;&#10;Tip: type 'demo' to generate a sample storyboard without API key."
+                placeholder="e.g. Young woman, 25-30, dark hair, casual stylish outfit. Location: cozy apartment bedroom with soft morning light. Vibe: warm, relaxed, aspirational.&#10;&#10;Tip: type 'demo' to preview a sample storyboard without API key."
                 style={{
                   width: '100%', padding: '12px 14px', borderRadius: 8, boxSizing: 'border-box',
                   border: '1px solid var(--border)', background: 'var(--bg)',

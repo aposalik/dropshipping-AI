@@ -5,6 +5,13 @@ import {
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend
 } from 'recharts';
 
+interface UsageData {
+  weekly:  { claude: number; openai: number; total: number };
+  monthly: { claude: number; openai: number; total: number };
+  dailyChart: { day: string; claude: number; openai: number }[];
+  byFeature:  { feature: string; provider: string; total: number; calls: number }[];
+}
+
 interface Stats {
   totalRevenue: number;
   totalOrders: number;
@@ -34,17 +41,29 @@ function StatCard({ label, value, sub }: { label: string; value: string; sub?: s
   );
 }
 
+const FEATURE_LABELS: Record<string, string> = {
+  'ad-analyze':           'Ad Analysis',
+  'ad-storyboard':        'Ad Storyboard',
+  'ad-actor-suggest':     'Actor Suggestion',
+  'ad-images-estimated':  'GPT Images (est.)',
+};
+
 export default function DashboardPage() {
   const [stats, setStats] = useState<Stats | null>(null);
   const [days, setDays] = useState(30);
   const [loading, setLoading] = useState(true);
+  const [usage, setUsage] = useState<UsageData | null>(null);
 
   useEffect(() => {
     setLoading(true);
-    fetch(`/api/shopify/stats?days=${days}`)
-      .then(r => r.json())
-      .then(d => { setStats(d); setLoading(false); })
-      .catch(() => setLoading(false));
+    Promise.all([
+      fetch(`/api/shopify/stats?days=${days}`).then(r => r.json()),
+      fetch('/api/usage').then(r => r.json()),
+    ]).then(([s, u]) => {
+      setStats(s);
+      setUsage(u);
+      setLoading(false);
+    }).catch(() => setLoading(false));
   }, [days]);
 
   const fmt = (n: number) => `$${n.toLocaleString('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -164,6 +183,87 @@ export default function DashboardPage() {
                     </div>
                   </div>
                 ))}
+              </div>
+            </div>
+          )}
+
+          {/* AI Spend Section */}
+          {usage && (
+            <div style={{ marginBottom: 28 }}>
+              <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 12 }}>AI API Spend</div>
+
+              {/* Spend tiles */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12, marginBottom: 16 }}>
+                {[
+                  { label: 'This Week — Claude',  value: `$${(usage.weekly.claude).toFixed(4)}`,  sub: 'last 7 days' },
+                  { label: 'This Week — GPT',     value: `$${(usage.weekly.openai).toFixed(4)}`,  sub: 'estimated' },
+                  { label: 'This Month — Claude', value: `$${(usage.monthly.claude).toFixed(4)}`, sub: 'last 30 days' },
+                  { label: 'This Month — GPT',    value: `$${(usage.monthly.openai).toFixed(4)}`, sub: 'estimated' },
+                ].map(tile => (
+                  <div key={tile.label} style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, padding: '18px 20px' }}>
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>{tile.label}</div>
+                    <div style={{ fontSize: 22, fontWeight: 700 }}>{tile.value}</div>
+                    <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>{tile.sub}</div>
+                  </div>
+                ))}
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 16 }}>
+                {/* Daily spend chart */}
+                <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, padding: '20px 24px' }}>
+                  <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 16 }}>Daily Spend (Last 30 Days)</div>
+                  {usage.dailyChart.length === 0 ? (
+                    <div style={{ textAlign: 'center', padding: '40px 0', color: 'var(--text-muted)', fontSize: 13 }}>
+                      No API usage yet. Generate your first ad video to start tracking.
+                    </div>
+                  ) : (
+                    <ResponsiveContainer width="100%" height={180}>
+                      <BarChart data={usage.dailyChart} barSize={10}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                        <XAxis dataKey="day" tick={{ fill: 'var(--text-muted)', fontSize: 10 }} tickFormatter={d => d.slice(5)} />
+                        <YAxis tick={{ fill: 'var(--text-muted)', fontSize: 10 }} tickFormatter={v => `$${v.toFixed(3)}`} width={56} />
+                        <Tooltip
+                          contentStyle={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8, fontSize: 12 }}
+                          formatter={(v: number, name: string) => [`$${v.toFixed(4)}`, name === 'claude' ? 'Claude' : 'GPT (est.)']}
+                        />
+                        <Bar dataKey="claude" fill="#7c6af7" stackId="a" radius={[0,0,0,0]} />
+                        <Bar dataKey="openai" fill="#34d399" stackId="a" radius={[3,3,0,0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  )}
+                  <div style={{ display: 'flex', gap: 16, marginTop: 10 }}>
+                    {[{ color: '#7c6af7', label: 'Claude' }, { color: '#34d399', label: 'GPT Images (est.)' }].map(l => (
+                      <div key={l.label} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--text-muted)' }}>
+                        <div style={{ width: 10, height: 10, borderRadius: 2, background: l.color }} />
+                        {l.label}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Per-feature breakdown */}
+                <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, padding: '20px 24px' }}>
+                  <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 16 }}>By Feature (This Month)</div>
+                  {usage.byFeature.length === 0 ? (
+                    <div style={{ textAlign: 'center', padding: '40px 0', color: 'var(--text-muted)', fontSize: 13 }}>No usage yet.</div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      {usage.byFeature.map((f, i) => (
+                        <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <div>
+                            <div style={{ fontSize: 13, fontWeight: 500 }}>{FEATURE_LABELS[f.feature] ?? f.feature}</div>
+                            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{f.calls} calls · {f.provider}</div>
+                          </div>
+                          <div style={{ fontSize: 13, fontWeight: 600 }}>${f.total.toFixed(4)}</div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between' }}>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-muted)' }}>Monthly Total</div>
+                    <div style={{ fontSize: 15, fontWeight: 700 }}>${usage.monthly.total.toFixed(4)}</div>
+                  </div>
+                </div>
               </div>
             </div>
           )}

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import db from '@/lib/db';
+import { logUsage } from '@/lib/usage';
 
 function getSettings() {
   const rows = db.prepare('SELECT key, value FROM settings').all() as { key: string; value: string }[];
@@ -66,8 +67,10 @@ export async function POST(req: NextRequest) {
       }),
     });
 
-    const data = await res.json() as { content: { text: string }[]; error?: { message: string } };
+    const data = await res.json() as { content: { text: string }[]; usage?: { input_tokens: number; output_tokens: number }; error?: { message: string } };
     if (data.error) throw new Error(data.error.message);
+
+    logUsage('claude', 'ad-analyze', { tokensIn: data.usage?.input_tokens ?? 0, tokensOut: data.usage?.output_tokens ?? 0 });
 
     const text = data.content[0].text.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
     const analysis = JSON.parse(text);

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import db from '@/lib/db';
+import { logUsage } from '@/lib/usage';
 
 function getSettings() {
   const rows = db.prepare('SELECT key, value FROM settings').all() as { key: string; value: string }[];
@@ -83,11 +84,16 @@ export async function POST(req: NextRequest) {
       }),
     });
 
-    const data = await res.json() as { content: { text: string }[]; error?: { message: string } };
+    const data = await res.json() as { content: { text: string }[]; usage?: { input_tokens: number; output_tokens: number }; error?: { message: string } };
     if (data.error) throw new Error(data.error.message);
+
+    logUsage('claude', 'ad-storyboard', { tokensIn: data.usage?.input_tokens ?? 0, tokensOut: data.usage?.output_tokens ?? 0 });
 
     const text = data.content[0].text.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
     const storyboard = JSON.parse(text);
+    // Log estimated GPT image cost (5 images per storyboard, user generates manually)
+    const sceneCount = storyboard.scenes?.length ?? 5;
+    logUsage('openai', 'ad-images-estimated', { images: sceneCount });
     return NextResponse.json(storyboard);
   } catch (e: unknown) {
     return NextResponse.json({ error: e instanceof Error ? e.message : 'Storyboard generation failed' }, { status: 500 });
