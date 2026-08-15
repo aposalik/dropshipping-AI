@@ -9,9 +9,17 @@ function getSettings() {
   return s;
 }
 
-const ANALYZE_PROMPT = (url: string) => `You are a performance marketing expert and creative director for dropshipping ad videos.
+const ANALYZE_PROMPT = (url: string, productData?: { title: string; image: string | null; price: string; storeDomain: string } | null) => `You are a performance marketing expert and creative director for dropshipping ad videos.
 
-Analyze this product URL: ${url}
+${productData
+  ? `Analyze this Shopify product:
+Title: ${productData.title}
+Price: $${productData.price}
+Store: ${productData.storeDomain}
+Product URL: ${url}
+${productData.image ? `Main Image: ${productData.image}` : ''}`
+  : `Analyze this product URL: ${url}`
+}
 
 Your job:
 1. Identify the product name, core features, target audience, and real selling point
@@ -36,7 +44,7 @@ export async function POST(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const { url } = await req.json();
+  const { url, productData } = await req.json();
   if (!url?.trim()) return NextResponse.json({ error: 'Product URL required' }, { status: 400 });
 
   const settings = getSettings();
@@ -54,7 +62,7 @@ export async function POST(req: NextRequest) {
       body: JSON.stringify({
         model: 'claude-sonnet-5',
         max_tokens: 1024,
-        messages: [{ role: 'user', content: ANALYZE_PROMPT(url) }],
+        messages: [{ role: 'user', content: ANALYZE_PROMPT(url, productData) }],
       }),
     });
 
