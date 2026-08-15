@@ -7,6 +7,7 @@ const NAV = [
   { href: '/shopify-products', label: 'My Products', icon: '◉' },
   { href: '/products', label: 'Viral Tracker', icon: '◈' },
   { href: '/website-builder', label: 'AI Theme Builder', icon: '◧' },
+  { href: '/create-ad-videos', label: 'Create Ad Videos', icon: '◑' },
 ];
 
 export default function Sidebar() {

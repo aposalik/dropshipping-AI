@@ -1,0 +1,70 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { getSession } from '@/lib/auth';
+import db from '@/lib/db';
+
+function getSettings() {
+  const rows = db.prepare('SELECT key, value FROM settings').all() as { key: string; value: string }[];
+  const s: Record<string, string> = {};
+  rows.forEach(r => (s[r.key] = r.value));
+  return s;
+}
+
+const ANALYZE_PROMPT = (url: string) => `You are a performance marketing expert and creative director for dropshipping ad videos.
+
+Analyze this product URL: ${url}
+
+Your job:
+1. Identify the product name, core features, target audience, and real selling point
+2. Assess how "video-friendly" this product is (can it be shown in action? does it have visual appeal?)
+3. Give a clear recommendation on what type of ad video will convert best for this product
+
+Return ONLY a JSON object with this exact structure (no markdown, no explanation):
+{
+  "productName": "exact product name",
+  "targetAudience": "specific description of who buys this",
+  "keyFeatures": ["feature 1", "feature 2", "feature 3"],
+  "realSellingPoint": "what ACTUALLY makes people buy this — not the listing fluff",
+  "videoFriendliness": "high | medium | low",
+  "videoFriendlinessReason": "why it is or isn't great for video",
+  "summary": "2-3 sentence product analysis from a marketer's perspective",
+  "recommendation": "Claude's honest recommendation on the best ad approach for this specific product and why",
+  "suggestedAdTypes": ["ugc", "reaction", "cinematic", "faceless"],
+  "hook": "a scroll-stopping opening line for the ad (not a question, a bold statement)"
+}`;
+
+export async function POST(req: NextRequest) {
+  const session = await getSession();
+  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+  const { url } = await req.json();
+  if (!url?.trim()) return NextResponse.json({ error: 'Product URL required' }, { status: 400 });
+
+  const settings = getSettings();
+  const apiKey = settings['claude_api_key'];
+  if (!apiKey) return NextResponse.json({ error: 'Claude API key not set in Settings' }, { status: 400 });
+
+  try {
+    const res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'x-api-key': apiKey,
+        'anthropic-version': '2023-06-01',
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: 'claude-sonnet-5',
+        max_tokens: 1024,
+        messages: [{ role: 'user', content: ANALYZE_PROMPT(url) }],
+      }),
+    });
+
+    const data = await res.json() as { content: { text: string }[]; error?: { message: string } };
+    if (data.error) throw new Error(data.error.message);
+
+    const text = data.content[0].text.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
+    const analysis = JSON.parse(text);
+    return NextResponse.json(analysis);
+  } catch (e: unknown) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : 'Analysis failed' }, { status: 500 });
+  }
+}
