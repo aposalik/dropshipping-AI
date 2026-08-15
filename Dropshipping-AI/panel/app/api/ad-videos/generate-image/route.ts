@@ -21,12 +21,15 @@ export async function POST(req: NextRequest) {
   const apiKey = settings['openai_api_key'];
   if (!apiKey) return NextResponse.json({ error: 'OpenAI API key not set in Settings' }, { status: 400 });
 
+  // Instruction prepended when product reference is provided — tells the model to preserve product appearance exactly
+  const PRODUCT_PRESERVE =
+    'IMPORTANT: The reference image shows the exact product. You MUST preserve every visual detail of this product (colors, patterns, materials, shape, branding, proportions) exactly as shown. Do not redesign, recolor, reinterpret, or generalize the product. The product in the generated image must be visually identical to the reference. Your task is to place this exact product into the described scene.\n\n';
+
   try {
     let b64: string | undefined;
 
     if (productImageUrl) {
       // Use gpt-image-1 edits endpoint with product image as reference
-      // This ensures the product in the generated image matches the real product
       const imgRes = await fetch(productImageUrl);
       if (!imgRes.ok) throw new Error(`Could not fetch product image: ${imgRes.status}`);
       const imgBuffer = await imgRes.arrayBuffer();
@@ -34,10 +37,10 @@ export async function POST(req: NextRequest) {
 
       const form = new FormData();
       form.append('model', 'gpt-image-1');
-      form.append('prompt', prompt);
+      form.append('prompt', PRODUCT_PRESERVE + prompt);
       form.append('size', '1024x1536'); // portrait — gpt-image-1 doesn't support 1024x1792
       form.append('n', '1');
-      form.append('quality', 'medium');
+      form.append('quality', 'high'); // high quality for product fidelity
       form.append('image', imgBlob, 'product.jpg');
 
       const res = await fetch('https://api.openai.com/v1/images/edits', {

@@ -61,9 +61,12 @@ SCENE 4 — "Product-only Shot" (6s) | Clean product showcase
 1. AVATAR CONSISTENCY: Scenes 1, 2, 3 imagePrompts MUST start with the IDENTICAL avatar block. Same face, hair, outfit, location, lighting. No variation.
 2. PRODUCT IN HAND: Scenes 1 and 2 = product physically held in hand. Scene 3 = product actively in use/demonstrated. Never "near" or "on table" for avatar scenes.
 3. imagePrompts: ultra-specific — actor details, exact hand/product position, camera angle, lighting, background, photography style. Start every prompt with "9:16 portrait —".
-4. videoPrompts: Grok cinematography only — camera movement + subject action + mood. 1-2 sentences. Must feel achievable in 6 seconds.
-5. Do NOT use generic product descriptions — always write "${productName}" by name.
-6. Hook must be specific to this angle — never a generic "you need this" or "check this out".
+4. SAFETY: End EVERY avatar imagePrompt with "fully clothed, SFW, commercial UGC photography, no nudity, no suggestive content". This is mandatory for every avatar scene.
+5. videoPrompts: Grok cinematography only — camera movement + subject action + mood. 1-2 sentences. Must feel achievable in 6 seconds.
+6. speechScript: write the exact words the avatar speaks — natural, conversational, first-person. This is the audio script for the clip.
+7. description: brief 1-sentence visual summary only. No script here — script goes in speechScript.
+8. Do NOT use generic product descriptions — always write "${productName}" by name.
+9. Hook must be specific to this angle — never generic.
 
 Return ONLY a JSON object (no markdown, no explanation):
 {
@@ -75,24 +78,27 @@ Return ONLY a JSON object (no markdown, no explanation):
       "label": "Avatar Shot A",
       "duration": 6,
       "speech": true,
-      "description": "what happens in this scene + the full spoken script",
-      "imagePrompt": "9:16 portrait — [avatar block] holding [product name] in [hand position], [camera angle], [location], [lighting], [style]",
+      "description": "one sentence: what visually happens in this shot",
+      "speechScript": "exact words the avatar says in this clip — natural, first-person, conversational",
+      "imagePrompt": "9:16 portrait — [avatar block] holding [product name] in [hand position], [camera angle], [location], [lighting], [style], fully clothed, SFW, commercial UGC photography, no nudity, no suggestive content",
       "videoPrompt": "Grok: [camera movement] + [avatar action with product] + [mood]. 6 seconds."
     },
     {
       "label": "Avatar Shot B",
       "duration": 6,
       "speech": true,
-      "description": "what happens + spoken script — explains before-state while holding product",
-      "imagePrompt": "9:16 portrait — [SAME avatar block] holding [product name] [different angle/crop], [location], [lighting]",
-      "videoPrompt": "Grok: [camera movement] + [avatar speaks while holding product] + [mood]. 6 seconds."
+      "description": "one sentence: avatar holds product, explains problem they had before",
+      "speechScript": "exact words — avatar speaks about before-state while holding the product",
+      "imagePrompt": "9:16 portrait — [SAME avatar block] holding [product name] [different angle/crop], [location], [lighting], fully clothed, SFW, commercial UGC photography, no nudity, no suggestive content",
+      "videoPrompt": "Grok: [camera movement] + [avatar holds product and speaks] + [mood]. 6 seconds."
     },
     {
       "label": "Avatar Shot C",
       "duration": 6,
       "speech": true,
-      "description": "what happens + spoken punchline while showing product effect",
-      "imagePrompt": "9:16 portrait — [SAME avatar block] using/demonstrating [product name], [visible result], [location], [lighting]",
+      "description": "one sentence: avatar demonstrates product result",
+      "speechScript": "exact words — avatar delivers punchline or result while using/demonstrating product",
+      "imagePrompt": "9:16 portrait — [SAME avatar block] using/demonstrating [product name], [visible result], [location], [lighting], fully clothed, SFW, commercial UGC photography, no nudity, no suggestive content",
       "videoPrompt": "Grok: [camera movement] + [avatar demonstrates product result] + [mood]. 6 seconds."
     },
     {
@@ -100,6 +106,7 @@ Return ONLY a JSON object (no markdown, no explanation):
       "duration": 6,
       "speech": false,
       "description": "clean product beauty shot on surface — no avatar",
+      "speechScript": null,
       "imagePrompt": "9:16 portrait — [product name] on [surface], [staging], [lighting], clean product photography, no people",
       "videoPrompt": "Grok: slow push-in on product, clean lighting, beauty shot mood. 6 seconds."
     }

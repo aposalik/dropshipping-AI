@@ -25,6 +25,7 @@ interface Scene {
   duration: number;
   speech: boolean;
   description: string;
+  speechScript?: string;
   imagePrompt: string;
   videoPrompt: string;
 }
@@ -144,6 +145,36 @@ const AD_TYPES = [
   { id: 'cinematic', label: 'Cinematic', desc: 'No actor. Pure product shots + environment + music. Best for premium products.', icon: '◈', scenes: null },
   { id: 'faceless', label: 'Faceless / B-Roll', desc: 'Product close-ups, text overlays, voiceover optional. Fast to produce.', icon: '◧', scenes: null },
 ];
+
+function GrokBlock({ videoPrompt, speechScript }: { videoPrompt: string; speechScript?: string }) {
+  const [copied, setCopied] = useState(false);
+  const combined = speechScript
+    ? `${videoPrompt}\n\n[SCRIPT] "${speechScript}"`
+    : videoPrompt;
+  return (
+    <div>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+        <div style={{ fontSize: 11, fontWeight: 700, color: '#7c6af7', textTransform: 'uppercase', letterSpacing: '0.07em' }}>
+          Grok Prompt {speechScript ? '+ Script' : ''}
+        </div>
+        <button onClick={() => { navigator.clipboard.writeText(combined); setCopied(true); setTimeout(() => setCopied(false), 1800); }}
+          style={{ padding: '3px 12px', borderRadius: 6, border: '1px solid rgba(124,106,247,0.4)', background: copied ? 'rgba(16,185,129,0.1)' : 'rgba(124,106,247,0.08)', color: copied ? '#10b981' : 'var(--accent)', fontWeight: 600, fontSize: 11, cursor: 'pointer' }}>
+          {copied ? 'Copied!' : 'Copy'}
+        </button>
+      </div>
+      <div style={{ fontSize: 13, lineHeight: 1.7, background: 'rgba(124,106,247,0.05)', borderRadius: 8, padding: '10px 12px', border: '1px solid rgba(124,106,247,0.2)', whiteSpace: 'pre-line' }}>
+        {videoPrompt}
+        {speechScript && (
+          <>
+            <div style={{ borderTop: '1px dashed rgba(124,106,247,0.2)', margin: '8px 0' }} />
+            <span style={{ color: '#f59e0b', fontWeight: 600, fontSize: 11 }}>SCRIPT </span>
+            <span style={{ fontStyle: 'italic' }}>"{speechScript}"</span>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
 
 const AD_STYLE_COLORS: Record<string, string> = {
   'Lifestyle': '#7c6af7',
@@ -709,9 +740,9 @@ export default function CreateAdVideosPage() {
                 </div>
 
                 <div style={{ padding: 18 }}>
-                  {/* Description */}
+                  {/* Scene description (brief context) */}
                   {scene.description && (
-                    <p style={{ fontSize: 13, color: 'var(--text-muted)', margin: '0 0 16px', lineHeight: 1.6 }}>{scene.description}</p>
+                    <p style={{ fontSize: 12, color: 'var(--text-muted)', margin: '0 0 14px', lineHeight: 1.6, fontStyle: 'italic' }}>{scene.description}</p>
                   )}
 
                   <div style={{ display: 'grid', gridTemplateColumns: imageUrls[i] ? '1fr 1fr' : '1fr', gap: 16 }}>
@@ -720,27 +751,23 @@ export default function CreateAdVideosPage() {
                       <div style={{ marginBottom: 12 }}>
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
                           <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.07em' }}>
-                            Image Prompt — 9:16 Portrait
+                            Image Prompt
                           </div>
                           <button onClick={() => generateImage(i, scene.imagePrompt)} disabled={generatingImages.has(i)}
                             style={{ padding: '5px 14px', borderRadius: 6, border: 'none', background: generatingImages.has(i) ? 'rgba(124,106,247,0.4)' : 'var(--accent)', color: '#fff', fontWeight: 600, fontSize: 11, cursor: generatingImages.has(i) ? 'wait' : 'pointer' }}>
                             {generatingImages.has(i) ? 'Generating...' : imageUrls[i] ? 'Re-generate' : 'Generate Image'}
                           </button>
                         </div>
-                        <div style={{ fontSize: 13, lineHeight: 1.6, background: 'var(--bg)', borderRadius: 8, padding: '10px 12px', border: '1px solid var(--border)' }}>
+                        <div style={{ fontSize: 12, lineHeight: 1.6, background: 'var(--bg)', borderRadius: 8, padding: '10px 12px', border: '1px solid var(--border)', color: 'var(--text-muted)' }}>
                           {scene.imagePrompt}
                         </div>
                       </div>
 
-                      {/* Video prompt */}
-                      <div>
-                        <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 6, textTransform: 'uppercase', letterSpacing: '0.07em' }}>
-                          Video Prompt — paste into Grok
-                        </div>
-                        <div style={{ fontSize: 13, lineHeight: 1.6, background: 'var(--bg)', borderRadius: 8, padding: '10px 12px', border: '1px solid var(--border)' }}>
-                          {scene.videoPrompt}
-                        </div>
-                      </div>
+                      {/* Grok prompt — video + script combined, single copy */}
+                      <GrokBlock
+                        videoPrompt={scene.videoPrompt}
+                        speechScript={scene.speech ? scene.speechScript : undefined}
+                      />
                     </div>
 
                     {/* Generated image preview */}
