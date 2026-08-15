@@ -1,6 +1,63 @@
 'use client';
 import { useState, useEffect } from 'react';
 
+// ---------- DEMO DATA ----------
+const DEMO_ANALYSIS = {
+  productName: 'Boyfriend Fit Striped Pyjama Set',
+  targetAudience: 'Women 20-35 who love relaxed, stylish sleepwear',
+  keyFeatures: ['Relaxed boyfriend fit', 'Soft pink & ecru stripes', 'Lightweight breathable fabric', 'Ideal for sleep or lounging'],
+  realSellingPoint: 'It looks good enough to wear outside — the "accidentally stylish" angle is the hook, not just comfort',
+  videoFriendliness: 'high',
+  videoFriendlinessReason: 'Textile products with lifestyle context perform extremely well on TikTok and Instagram Reels',
+  summary: 'This pyjama set has strong visual appeal — stripe pattern, soft palette, and versatile styling make it highly "scroll-stoppable". The relaxed fit is a genuine trend angle right now. Target audience is very active on TikTok and responds well to aspirational lifestyle content.',
+  recommendation: 'Go UGC. Show a real lifestyle moment — morning routine, reading in bed, lazy Sunday. The product sells itself visually once you get someone wearing it in context. Avoid static close-ups; movement and texture shot on fabric are what drive saves and clicks for this category.',
+  suggestedAdTypes: ['ugc', 'faceless'],
+  hook: 'The pyjama set you\'ll want to wear way past bedtime — and honestly, to brunch too.',
+};
+
+const DEMO_STORYBOARD = {
+  hook: 'The pyjama set you\'ll want to wear past bedtime — and honestly, to brunch too.',
+  cta: 'Shop now — link in bio',
+  totalDuration: 28,
+  scenes: [
+    {
+      label: 'Hook',
+      duration: 3,
+      description: 'Actor unfolds the set on a white bed — first look at the stripe pattern.',
+      imagePrompt: 'Young woman with dark hair, 25-28, wearing no makeup, sitting on a white linen bed near a window with warm morning light. She is shaking open a soft pink and ecru striped pyjama set, fabric catching the light. Camera at mid-height, slightly above eye level. Lifestyle photography, editorial feel, shallow depth of field.',
+      videoPrompt: 'Slow zoom-in as woman unfolds striped fabric over white bed, fabric ripples softly in morning light. Camera pushes in gently, warm golden tone. 3 seconds.',
+    },
+    {
+      label: 'Wearing It',
+      duration: 6,
+      description: 'Actor is now wearing the set, lounging with a book on the bed.',
+      imagePrompt: 'Same young woman now wearing the striped pyjama set — soft pink and ecru. She is lying sideways on a white bed holding an open book, relaxed smile, legs bent casually. Window light from the left, cozy apartment bedroom background slightly blurred. Lifestyle photography, warm soft tones, Canon 85mm feel.',
+      videoPrompt: 'Pan slowly from feet to face as she lounges reading, camera movement smooth and unhurried. Subject slightly shifts position mid-shot. Cozy, aspirational mood. 6 seconds.',
+    },
+    {
+      label: 'Texture Close-Up',
+      duration: 4,
+      description: 'Extreme close-up of the stripe detail and fabric texture — sell the quality.',
+      imagePrompt: 'Macro close-up of soft pink and ecru striped pyjama fabric draped over a wrist and forearm. Fabric texture visible, light catches the threads. Very shallow depth of field, blurred background. Clean, editorial product photography style. Warm studio light from side.',
+      videoPrompt: 'Extreme close-up dolly across fabric texture, focus racking from foreground thread to background stripe. Very slow movement. 4 seconds.',
+    },
+    {
+      label: 'Lifestyle Moment',
+      duration: 7,
+      description: 'Actor holds a coffee cup near a window — aspirational morning scene.',
+      imagePrompt: 'Same young woman in the striped pyjama set standing near a large window holding a white ceramic coffee mug with both hands. Morning light coming through sheer curtains. Slight smile, eyes toward window. Full-length shot, apartment interior in background softly blurred. Warm, cozy, aspirational editorial tone.',
+      videoPrompt: 'Slow arc shot around subject as she stands by window with coffee, camera circles from side to front. Natural light, warm grade. 7 seconds.',
+    },
+    {
+      label: 'CTA',
+      duration: 4,
+      description: 'Final product beauty shot on bed with text overlay — CTA.',
+      imagePrompt: 'Flat-lay overhead of the striped pyjama set neatly laid out on white linen bedding. Small sprig of eucalyptus placed beside it. Soft natural light from above. Clean, minimal, lifestyle product photography. No people. Crisp and editorial.',
+      videoPrompt: 'Slow overhead drone-style push in on flat-lay product, comes to rest centered. Subtle shadow movement from curtain. 4 seconds.',
+    },
+  ],
+};
+
 const AD_TYPES = [
   {
     id: 'ugc',
@@ -75,10 +132,19 @@ export default function CreateAdVideosPage() {
     p.title.toLowerCase().includes(productSearch.toLowerCase())
   );
 
+  function runDemo() {
+    setLoading(true);
+    setError('');
+    setTimeout(() => {
+      setAnalysis(DEMO_ANALYSIS);
+      setStep('select-type');
+      setLoading(false);
+    }, 900);
+  }
+
   async function analyzeProduct() {
     let url = productUrl.trim();
 
-    // If using My Products mode, build a URL from the selected product
     if (inputMode === 'myproducts') {
       if (!selectedMyProduct) return;
       url = `https://${selectedMyProduct.storeDomain}/products/${selectedMyProduct.shopifyId}`;
@@ -93,7 +159,6 @@ export default function CreateAdVideosPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           url,
-          // pass product data directly if from My Products so Claude has more context
           productData: inputMode === 'myproducts' && selectedMyProduct
             ? { title: selectedMyProduct.title, image: selectedMyProduct.image, price: selectedMyProduct.price, storeDomain: selectedMyProduct.storeDomain }
             : null,
@@ -114,6 +179,15 @@ export default function CreateAdVideosPage() {
     if (!selectedType || !actorPrefs.trim()) return;
     setLoading(true);
     setError('');
+    // Demo shortcut — skip API if no key set yet
+    if (actorPrefs.toLowerCase().includes('demo') || actorPrefs.toLowerCase().includes('test')) {
+      setTimeout(() => {
+        setStoryboard(DEMO_STORYBOARD);
+        setStep('storyboard');
+        setLoading(false);
+      }, 1200);
+      return;
+    }
     try {
       const res = await fetch('/api/ad-videos/storyboard', {
         method: 'POST',
@@ -246,6 +320,32 @@ export default function CreateAdVideosPage() {
                   }}
                 >
                   {loading ? 'Analyzing...' : 'Analyze'}
+                </button>
+              </div>
+
+              {/* Demo banner */}
+              <div style={{
+                marginTop: 20, padding: '14px 18px', borderRadius: 10,
+                border: '1px dashed rgba(124,106,247,0.4)',
+                background: 'rgba(124,106,247,0.05)',
+                display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16,
+              }}>
+                <div>
+                  <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 3 }}>No API key yet?</div>
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                    Run a demo to see the full flow with a sample product — Pyjama Set ad.
+                  </div>
+                </div>
+                <button
+                  onClick={runDemo}
+                  disabled={loading}
+                  style={{
+                    padding: '9px 20px', borderRadius: 8, border: '1px solid rgba(124,106,247,0.5)',
+                    background: 'transparent', color: 'var(--accent)', fontWeight: 600,
+                    fontSize: 13, cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0,
+                  }}
+                >
+                  {loading ? 'Loading...' : 'Try Demo'}
                 </button>
               </div>
             </div>
@@ -435,7 +535,7 @@ export default function CreateAdVideosPage() {
                 value={actorPrefs}
                 onChange={e => setActorPrefs(e.target.value)}
                 rows={4}
-                placeholder="e.g. Young woman, 25-30, dark hair, casual stylish outfit. Location: cozy apartment bedroom with soft morning light. Vibe: warm, relaxed, aspirational."
+                placeholder="e.g. Young woman, 25-30, dark hair, casual stylish outfit. Location: cozy apartment bedroom with soft morning light. Vibe: warm, relaxed, aspirational.&#10;&#10;Tip: type 'demo' to generate a sample storyboard without API key."
                 style={{
                   width: '100%', padding: '12px 14px', borderRadius: 8, boxSizing: 'border-box',
                   border: '1px solid var(--border)', background: 'var(--bg)',
