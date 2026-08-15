@@ -26,6 +26,7 @@ Your job:
 1. Identify the product name, core features, target audience, and real selling point
 2. Assess how "video-friendly" this product is (can it be shown in action? does it have visual appeal?)
 3. Give a clear recommendation on what type of ad video will convert best for this product
+4. Write a UNIQUE, CREATIVE hook — something unexpected that stops the scroll. Never write a generic hook. Make it specific to this product's best angle.
 
 Return ONLY a JSON object with this exact structure (no markdown, no explanation):
 {
@@ -38,8 +39,17 @@ Return ONLY a JSON object with this exact structure (no markdown, no explanation
   "summary": "2-3 sentence product analysis from a marketer's perspective",
   "recommendation": "Claude's honest recommendation on the best ad approach for this specific product and why",
   "suggestedAdTypes": ["ugc", "reaction", "cinematic", "faceless"],
-  "hook": "a scroll-stopping opening line for the ad (not a question, a bold statement)"
+  "hook": "a scroll-stopping opening line — bold statement, specific to this product's REAL appeal, never generic"
 }`;
+
+type ClaudeBlock = { type: string; text?: string };
+
+function extractText(content: ClaudeBlock[] | undefined): string {
+  if (!content?.length) throw new Error('Empty response from Claude');
+  const block = content.find(b => b.type === 'text');
+  if (!block?.text) throw new Error('No text block in Claude response');
+  return block.text;
+}
 
 export async function POST(req: NextRequest) {
   const session = await getSession();
@@ -63,16 +73,21 @@ export async function POST(req: NextRequest) {
       body: JSON.stringify({
         model: 'claude-sonnet-5',
         max_tokens: 1024,
+        temperature: 1,
         messages: [{ role: 'user', content: ANALYZE_PROMPT(url, productData) }],
       }),
     });
 
-    const data = await res.json() as { content: { text: string }[]; usage?: { input_tokens: number; output_tokens: number }; error?: { message: string } };
-    if (data.error) throw new Error(data.error.message);
+    const data = await res.json() as { content: ClaudeBlock[]; usage?: { input_tokens: number; output_tokens: number }; error?: { message: string; type?: string } };
+
+    if (!res.ok || data.error) {
+      throw new Error(data.error?.message ?? `Claude API error ${res.status}`);
+    }
 
     logUsage('claude', 'ad-analyze', { tokensIn: data.usage?.input_tokens ?? 0, tokensOut: data.usage?.output_tokens ?? 0 });
 
-    const text = data.content[0].text.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
+    const raw = extractText(data.content);
+    const text = raw.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
     const analysis = JSON.parse(text);
     return NextResponse.json(analysis);
   } catch (e: unknown) {

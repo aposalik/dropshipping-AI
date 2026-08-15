@@ -27,6 +27,15 @@ Return ONLY a JSON object (no markdown):
   "reasoning": "1 sentence explaining why this setup fits this product and audience."
 }`;
 
+type ClaudeBlock = { type: string; text?: string };
+
+function extractText(content: ClaudeBlock[] | undefined): string {
+  if (!content?.length) throw new Error('Empty response from Claude');
+  const block = content.find(b => b.type === 'text');
+  if (!block?.text) throw new Error('No text block in Claude response');
+  return block.text;
+}
+
 export async function POST(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -49,16 +58,21 @@ export async function POST(req: NextRequest) {
       body: JSON.stringify({
         model: 'claude-sonnet-5',
         max_tokens: 512,
+        temperature: 1,
         messages: [{ role: 'user', content: SUGGEST_PROMPT(analysis, adType) }],
       }),
     });
 
-    const data = await res.json() as { content: { text: string }[]; usage?: { input_tokens: number; output_tokens: number }; error?: { message: string } };
-    if (data.error) throw new Error(data.error.message);
+    const data = await res.json() as { content: ClaudeBlock[]; usage?: { input_tokens: number; output_tokens: number }; error?: { message: string; type?: string } };
+
+    if (!res.ok || data.error) {
+      throw new Error(data.error?.message ?? `Claude API error ${res.status}`);
+    }
 
     logUsage('claude', 'ad-actor-suggest', { tokensIn: data.usage?.input_tokens ?? 0, tokensOut: data.usage?.output_tokens ?? 0 });
 
-    const text = data.content[0].text.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
+    const raw = extractText(data.content);
+    const text = raw.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
     const result = JSON.parse(text);
     return NextResponse.json(result);
   } catch (e: unknown) {

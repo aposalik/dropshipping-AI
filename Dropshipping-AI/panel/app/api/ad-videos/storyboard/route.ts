@@ -23,11 +23,10 @@ PRODUCT: ${analysis.productName}
 TARGET AUDIENCE: ${analysis.targetAudience}
 REAL SELLING POINT: ${analysis.realSellingPoint}
 KEY FEATURES: ${analysis.keyFeatures?.join(', ')}
-HOOK: ${analysis.hook}
 
 AD TYPE: ${AD_TYPE_LABELS[adType] || adType}
 
-ACTOR / SCENE SETUP (from user):
+ACTOR / SCENE SETUP:
 ${actorPrefs}
 
 RULES:
@@ -39,10 +38,12 @@ RULES:
 - Video prompts must be cinematography instructions for Grok: action + camera movement + mood, 1-2 sentences only
 - Maintain the SAME actor description across all scenes for consistency
 - Never make image prompt vague ("a person holding the product" is WRONG — be specific)
+- The hook text MUST be FRESH and DIFFERENT from anything obvious — be creative and specific to this product's real angle
+- Do NOT reuse generic phrases like "you need this" or "game changer"
 
 Return ONLY a JSON object with this exact structure (no markdown):
 {
-  "hook": "exact hook text overlaid on scene 1",
+  "hook": "fresh, creative hook text — specific, bold, scroll-stopping",
   "cta": "final call to action text",
   "totalDuration": 28,
   "scenes": [
@@ -55,6 +56,15 @@ Return ONLY a JSON object with this exact structure (no markdown):
     }
   ]
 }`;
+
+type ClaudeBlock = { type: string; text?: string };
+
+function extractText(content: ClaudeBlock[] | undefined): string {
+  if (!content?.length) throw new Error('Empty response from Claude');
+  const block = content.find(b => b.type === 'text');
+  if (!block?.text) throw new Error('No text block in Claude response');
+  return block.text;
+}
 
 export async function POST(req: NextRequest) {
   const session = await getSession();
@@ -80,18 +90,22 @@ export async function POST(req: NextRequest) {
       body: JSON.stringify({
         model: 'claude-sonnet-5',
         max_tokens: 2048,
+        temperature: 1,
         messages: [{ role: 'user', content: STORYBOARD_PROMPT(analysis, adType, actorPrefs) }],
       }),
     });
 
-    const data = await res.json() as { content: { text: string }[]; usage?: { input_tokens: number; output_tokens: number }; error?: { message: string } };
-    if (data.error) throw new Error(data.error.message);
+    const data = await res.json() as { content: ClaudeBlock[]; usage?: { input_tokens: number; output_tokens: number }; error?: { message: string; type?: string } };
+
+    if (!res.ok || data.error) {
+      throw new Error(data.error?.message ?? `Claude API error ${res.status}`);
+    }
 
     logUsage('claude', 'ad-storyboard', { tokensIn: data.usage?.input_tokens ?? 0, tokensOut: data.usage?.output_tokens ?? 0 });
 
-    const text = data.content[0].text.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
+    const raw = extractText(data.content);
+    const text = raw.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
     const storyboard = JSON.parse(text);
-    // Log estimated GPT image cost (5 images per storyboard, user generates manually)
     const sceneCount = storyboard.scenes?.length ?? 5;
     logUsage('openai', 'ad-images-estimated', { images: sceneCount });
     return NextResponse.json(storyboard);
