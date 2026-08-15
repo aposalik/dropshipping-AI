@@ -89,13 +89,13 @@ export async function POST(req: NextRequest) {
       },
       body: JSON.stringify({
         model: 'claude-sonnet-5',
-        max_tokens: 2048,
+        max_tokens: 4096,
         temperature: 1,
         messages: [{ role: 'user', content: STORYBOARD_PROMPT(analysis, adType, actorPrefs) }],
       }),
     });
 
-    const data = await res.json() as { content: ClaudeBlock[]; usage?: { input_tokens: number; output_tokens: number }; error?: { message: string; type?: string } };
+    const data = await res.json() as { content: ClaudeBlock[]; usage?: { input_tokens: number; output_tokens: number }; stop_reason?: string; error?: { message: string; type?: string } };
 
     if (!res.ok || data.error) {
       throw new Error(data.error?.message ?? `Claude API error ${res.status}`);
@@ -103,6 +103,9 @@ export async function POST(req: NextRequest) {
 
     logUsage('claude', 'ad-storyboard', { tokensIn: data.usage?.input_tokens ?? 0, tokensOut: data.usage?.output_tokens ?? 0 });
 
+    if (data.stop_reason === 'max_tokens') {
+      throw new Error('Response was too long and got cut off. Try reducing scene count or shortening actor description.');
+    }
     const raw = extractText(data.content);
     const text = raw.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
     const storyboard = JSON.parse(text);
