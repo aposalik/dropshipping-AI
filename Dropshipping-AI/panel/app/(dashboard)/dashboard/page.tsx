@@ -45,7 +45,7 @@ const FEATURE_LABELS: Record<string, string> = {
   'ad-analyze':           'Ad Analysis',
   'ad-storyboard':        'Ad Storyboard',
   'ad-actor-suggest':     'Actor Suggestion',
-  'ad-images-estimated':  'GPT Images (est.)',
+  'ad-images-estimated':  'GPT Images (not spent yet)',
 };
 
 export default function DashboardPage() {
@@ -259,9 +259,15 @@ export default function DashboardPage() {
                       ))}
                     </div>
                   )}
-                  <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between' }}>
-                    <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-muted)' }}>Monthly Total</div>
-                    <div style={{ fontSize: 15, fontWeight: 700 }}>${usage.monthly.total.toFixed(4)}</div>
+                  <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px solid var(--border)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+                      <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-muted)' }}>Claude (actual)</div>
+                      <div style={{ fontSize: 15, fontWeight: 700 }}>${usage.monthly.claude.toFixed(4)}</div>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>GPT images (if generated)</div>
+                      <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>${usage.monthly.openai.toFixed(4)}</div>
+                    </div>
                   </div>
                 </div>
               </div>
