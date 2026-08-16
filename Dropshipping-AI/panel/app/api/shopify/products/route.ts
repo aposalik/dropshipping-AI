@@ -124,6 +124,7 @@ export async function GET(req: NextRequest) {
             inventory: p.variants.reduce((s, v) => s + (v.inventory_quantity || 0), 0),
             variantCount: p.variants.length,
             image: p.images?.[0]?.src ?? null,
+            bodyHtml: p.body_html ?? null,
             createdAt: p.created_at,
             updatedAt: p.updated_at,
             publishedAt: p.published_at,

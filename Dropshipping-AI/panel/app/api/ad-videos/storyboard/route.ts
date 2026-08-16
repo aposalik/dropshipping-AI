@@ -10,11 +10,14 @@ function getSettings() {
   return s;
 }
 
-const UGC_PROMPT = (productName: string, productSummary: string, angle: any, actorPrefs: string) =>
+const UGC_PROMPT = (productName: string, productSummary: string, primaryUseCase: string, angle: any, actorPrefs: string) =>
   `You are a performance marketing creative director generating a UGC "Product in Hand" ad storyboard.
 
 PRODUCT: ${productName}
 PRODUCT SUMMARY: ${productSummary}
+PRIMARY USE CASE: ${primaryUseCase}
+
+⚠️ USE CASE LOCK: Every scene MUST show the product being used exactly as described in PRIMARY USE CASE. Do not invent alternative use cases or show the product doing something it does not do.
 
 SELECTED MARKETING ANGLE:
 - Angle: ${angle.angleName}
@@ -114,11 +117,14 @@ Return ONLY a JSON object (no markdown, no explanation):
   ]
 }`;
 
-const REACTION_PROMPT = (productName: string, productSummary: string, angle: any, actorPrefs: string) =>
+const REACTION_PROMPT = (productName: string, productSummary: string, primaryUseCase: string, angle: any, actorPrefs: string) =>
   `You are a performance marketing creative director generating a Reaction ad storyboard.
 
 PRODUCT: ${productName}
 PRODUCT SUMMARY: ${productSummary}
+PRIMARY USE CASE: ${primaryUseCase}
+
+⚠️ USE CASE LOCK: Every scene MUST show the product being used exactly as described in PRIMARY USE CASE. Do not invent alternative use cases or show the product doing something it does not do.
 
 SELECTED MARKETING ANGLE:
 - Angle: ${angle.angleName}
@@ -200,11 +206,14 @@ Return ONLY a JSON object (no markdown, no explanation):
   ]
 }`;
 
-const FLEXIBLE_PROMPT = (productName: string, productSummary: string, angle: any, adType: string, actorPrefs: string) =>
+const FLEXIBLE_PROMPT = (productName: string, productSummary: string, primaryUseCase: string, angle: any, adType: string, actorPrefs: string) =>
   `You are a performance marketing creative director generating a ${adType} ad storyboard.
 
 PRODUCT: ${productName}
 PRODUCT SUMMARY: ${productSummary}
+PRIMARY USE CASE: ${primaryUseCase}
+
+⚠️ USE CASE LOCK: Every scene MUST show the product being used exactly as described in PRIMARY USE CASE. Do not invent alternative use cases.
 
 SELECTED MARKETING ANGLE:
 - Angle: ${angle.angleName}
@@ -267,13 +276,15 @@ export async function POST(req: NextRequest) {
   const apiKey = settings['claude_api_key'];
   if (!apiKey) return NextResponse.json({ error: 'Claude API key not set in Settings' }, { status: 400 });
 
+  const primaryUseCase: string = analysis.primaryUseCase || analysis.productSummary || '';
+
   let prompt: string;
   if (adType === 'ugc') {
-    prompt = UGC_PROMPT(analysis.productName, analysis.productSummary, selectedAngle, actorPrefs);
+    prompt = UGC_PROMPT(analysis.productName, analysis.productSummary, primaryUseCase, selectedAngle, actorPrefs);
   } else if (adType === 'reaction') {
-    prompt = REACTION_PROMPT(analysis.productName, analysis.productSummary, selectedAngle, actorPrefs);
+    prompt = REACTION_PROMPT(analysis.productName, analysis.productSummary, primaryUseCase, selectedAngle, actorPrefs);
   } else {
-    prompt = FLEXIBLE_PROMPT(analysis.productName, analysis.productSummary, selectedAngle, adType, actorPrefs);
+    prompt = FLEXIBLE_PROMPT(analysis.productName, analysis.productSummary, primaryUseCase, selectedAngle, adType, actorPrefs);
   }
 
   try {

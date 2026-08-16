@@ -15,6 +15,7 @@ interface Angle {
 
 interface Analysis {
   productName: string;
+  primaryUseCase: string;
   productSummary: string;
   videoFriendliness: 'high' | 'medium' | 'low';
   angles: Angle[];
@@ -45,6 +46,7 @@ interface MyProduct {
   storeDomain: string;
   price: string;
   status: string;
+  bodyHtml: string | null;
 }
 
 // ---------- DEMO DATA ----------
@@ -294,7 +296,7 @@ export default function CreateAdVideosPage() {
         body: JSON.stringify({
           url,
           productData: inputMode === 'myproducts' && selectedMyProduct
-            ? { title: selectedMyProduct.title, image: selectedMyProduct.image, price: selectedMyProduct.price, storeDomain: selectedMyProduct.storeDomain }
+            ? { title: selectedMyProduct.title, image: selectedMyProduct.image, price: selectedMyProduct.price, storeDomain: selectedMyProduct.storeDomain, description: selectedMyProduct.bodyHtml ?? null }
             : null,
         }),
       });
@@ -546,7 +548,12 @@ export default function CreateAdVideosPage() {
             <div>
               <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent)', letterSpacing: '0.08em', marginBottom: 5, textTransform: 'uppercase' }}>Product Analyzed</div>
               <div style={{ fontSize: 16, fontWeight: 700, marginBottom: 6 }}>{analysis.productName}</div>
-              <div style={{ fontSize: 13, color: 'var(--text-muted)', lineHeight: 1.5 }}>{analysis.productSummary}</div>
+              {analysis.primaryUseCase && (
+                <div style={{ fontSize: 12, color: 'var(--accent)', fontWeight: 600, marginBottom: 5, padding: '3px 8px', background: 'rgba(124,106,247,0.08)', borderRadius: 5, display: 'inline-block' }}>
+                  Use case: {analysis.primaryUseCase}
+                </div>
+              )}
+              <div style={{ fontSize: 13, color: 'var(--text-muted)', lineHeight: 1.5, marginTop: analysis.primaryUseCase ? 6 : 0 }}>{analysis.productSummary}</div>
             </div>
             <span style={{ fontSize: 12, fontWeight: 600, padding: '4px 10px', borderRadius: 20, flexShrink: 0,
               background: analysis.videoFriendliness === 'high' ? 'rgba(16,185,129,0.1)' : analysis.videoFriendliness === 'medium' ? 'rgba(245,158,11,0.1)' : 'rgba(239,68,68,0.1)',

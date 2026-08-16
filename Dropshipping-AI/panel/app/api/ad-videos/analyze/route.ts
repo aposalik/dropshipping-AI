@@ -12,7 +12,7 @@ function getSettings() {
 
 const ANALYZE_PROMPT = (
   url: string,
-  productData?: { title: string; image: string | null; price: string; storeDomain: string } | null,
+  productData?: { title: string; image: string | null; price: string; storeDomain: string; description?: string | null } | null,
 ) => `You are a performance marketing expert and creative director for dropshipping ad videos.
 
 ${productData
@@ -21,39 +21,45 @@ Title: ${productData.title}
 Price: $${productData.price}
 Store: ${productData.storeDomain}
 Product URL: ${url}
-${productData.image ? `Main Image: ${productData.image}` : ''}`
+${productData.image ? `Main Image: ${productData.image}` : ''}
+${productData.description ? `Product Description:\n${productData.description}` : ''}`
   : `Analyze this product URL: ${url}`
 }
 
 Your job:
-1. Identify the product name and write a 2-3 sentence marketer's perspective on it
-2. Assess how "video-friendly" this product is
-3. Generate EXACTLY 3 highly unique marketing angles — NOT generic. Each angle must:
+1. Identify the exact product name and write the PRIMARY USE CASE — how is this product physically used, by whom, on what/whom. Be precise. A pet brush is used by brushing it ON the animal, not on furniture.
+2. Write a 2-3 sentence marketer's perspective focused on that actual use case and its video potential.
+3. Assess how "video-friendly" this product is.
+4. Generate EXACTLY 3 highly unique marketing angles — NOT generic. Each angle must:
+   - Be grounded in the product's REAL primary use case — never invent a use case not in the description
    - Feel emotionally intelligent and tap into real consumer psychology
    - Have a strong hook for Meta/TikTok ads
-   - Solve a specific real pain point
+   - Solve a specific real pain point tied to actual usage
    - Feel native to social media and realistic to scale
+
+CRITICAL RULE: Every angle must show the product being used exactly as it is designed to be used. If it is a grooming brush for pets — show it being used ON the pet. If it is a skincare serum — show it applied to skin. Never drift to adjacent pain points that misrepresent how the product works.
 
 For each angle, provide ALL 8 fields listed in the JSON structure below.
 
 Return ONLY a JSON object (no markdown, no explanation):
 {
   "productName": "exact product name",
-  "productSummary": "2-3 sentence marketer's perspective on this product and its video potential",
+  "primaryUseCase": "one sentence: exactly how this product is used, by whom, on what/whom — e.g. 'Owner brushes this slicker brush through their cat or dog's fur to remove loose hair and undercoat, then presses the self-clean button to eject collected fur from the bristles'",
+  "productSummary": "2-3 sentence marketer's perspective on this product's actual use case and video potential",
   "videoFriendliness": "high | medium | low",
   "angles": [
     {
       "angleName": "Unique, memorable name for this angle",
       "emotionalDriver": "e.g. FOMO, aspiration, relief, identity, fear of missing out, belonging",
-      "mainPainPoint": "the specific problem this angle addresses — be concrete, not generic",
-      "targetPersona": "specific: age range, context, situation, mindset — e.g. 'Working moms 28-38 who feel guilty about self-care'",
+      "mainPainPoint": "the specific problem this angle addresses — concrete, tied to actual product use",
+      "targetPersona": "specific: age range, context, situation, mindset — e.g. 'Cat owners 25-40 who hate dealing with shedding season'",
       "hookVariations": [
         "scroll-stopping hook 1 — bold, specific, NOT generic",
         "scroll-stopping hook 2",
         "scroll-stopping hook 3"
       ],
-      "openingVisual": "describe the exact first image or visual moment that would appear — be specific",
-      "ugcCreatorType": "who should be on camera: age, look, energy, context — e.g. 'Stylish woman 24-29, minimal makeup, cozy apartment'",
+      "openingVisual": "describe the exact first image or visual moment — must show the product in its actual use context",
+      "ugcCreatorType": "who should be on camera: age, look, energy, context — e.g. 'Pet owner 25-35, casual home setting, their cat or dog visible'",
       "adStyle": "one of: Native UGC / Testimonial / Problem-Solution / Founder Story / Luxury / Humor / Comparison / Lifestyle"
     }
   ]
@@ -72,12 +78,36 @@ export async function POST(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const { url, productData } = await req.json();
+  const { url, productData: rawProductData } = await req.json();
   if (!url?.trim()) return NextResponse.json({ error: 'Product URL required' }, { status: 400 });
 
   const settings = getSettings();
   const apiKey = settings['claude_api_key'];
   if (!apiKey) return NextResponse.json({ error: 'Claude API key not set in Settings' }, { status: 400 });
+
+  // For URL mode (no productData): try to fetch public Shopify product JSON to get the real description
+  let productData = rawProductData;
+  if (!productData && url.includes('.myshopify.com/products/')) {
+    try {
+      const jsonUrl = url.replace(/\?.*$/, '') + '.json';
+      const shopRes = await fetch(jsonUrl, { headers: { 'Accept': 'application/json' }, signal: AbortSignal.timeout(5000) });
+      if (shopRes.ok) {
+        const shopData = await shopRes.json() as { product?: { title?: string; body_html?: string; images?: { src: string }[]; variants?: { price: string }[] } };
+        if (shopData.product) {
+          const p = shopData.product;
+          productData = {
+            title: p.title ?? '',
+            image: p.images?.[0]?.src ?? null,
+            price: p.variants?.[0]?.price ?? '0',
+            storeDomain: new URL(url).hostname,
+            description: p.body_html ?? null,
+          };
+        }
+      }
+    } catch {
+      // silently fall back to URL-only mode if fetch fails
+    }
+  }
 
   try {
     const res = await fetch('https://api.anthropic.com/v1/messages', {
@@ -91,7 +121,7 @@ export async function POST(req: NextRequest) {
         model: 'claude-sonnet-5',
         max_tokens: 2048,
         temperature: 1,
-        messages: [{ role: 'user', content: ANALYZE_PROMPT(url, productData) }],
+        messages: [{ role: 'user', content: ANALYZE_PROMPT(url, productData ?? null) }],
       }),
     });
 
