@@ -3,11 +3,12 @@ import { getSession } from '@/lib/auth';
 import db from '@/lib/db';
 import { bufferQuery, Q_ACCOUNT } from '@/lib/buffer';
 
-export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const account = db.prepare('SELECT id, name, api_key FROM buffer_accounts WHERE id = ?').get(params.id) as
+  const { id } = await params;
+  const account = db.prepare('SELECT id, name, api_key FROM buffer_accounts WHERE id = ?').get(id) as
     | { id: number; name: string; api_key: string }
     | undefined;
   if (!account) return NextResponse.json({ error: 'Not found' }, { status: 404 });
@@ -24,10 +25,11 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   }
 }
 
-export async function DELETE(_req: NextRequest, { params }: { params: { id: string } }) {
+export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  db.prepare('DELETE FROM buffer_accounts WHERE id = ?').run(params.id);
+  const { id } = await params;
+  db.prepare('DELETE FROM buffer_accounts WHERE id = ?').run(id);
   return NextResponse.json({ ok: true });
 }

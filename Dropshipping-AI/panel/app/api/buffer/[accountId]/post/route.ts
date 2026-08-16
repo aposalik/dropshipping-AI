@@ -3,13 +3,14 @@ import { getSession } from '@/lib/auth';
 import db from '@/lib/db';
 import { bufferQuery, M_CREATE_POST } from '@/lib/buffer';
 
-export async function POST(req: NextRequest, { params }: { params: { accountId: string } }) {
+export async function POST(req: NextRequest, { params }: { params: Promise<{ accountId: string }> }) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
+  const { accountId } = await params;
   const account = db
     .prepare('SELECT api_key FROM buffer_accounts WHERE id = ?')
-    .get(params.accountId) as { api_key: string } | undefined;
+    .get(accountId) as { api_key: string } | undefined;
   if (!account) return NextResponse.json({ error: 'Account not found' }, { status: 404 });
 
   const { channelIds, text, mediaUrl, scheduledAt } = await req.json();
