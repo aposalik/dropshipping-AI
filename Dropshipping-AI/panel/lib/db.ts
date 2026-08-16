@@ -38,6 +38,13 @@ db.exec(`
   );
 
   CREATE INDEX IF NOT EXISTS idx_api_usage_created ON api_usage(created_at);
+
+  CREATE TABLE IF NOT EXISTS buffer_accounts (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    name       TEXT NOT NULL,
+    api_key    TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
 `);
 
 export default db;
