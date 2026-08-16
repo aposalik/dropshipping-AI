@@ -1,4 +1,4 @@
-const BUFFER_API = 'https://api.bufferapp.com/graphql';
+const BUFFER_API = 'https://api.buffer.com';
 
 export async function bufferQuery<T = unknown>(
   apiKey: string,
