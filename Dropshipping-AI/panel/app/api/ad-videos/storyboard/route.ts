@@ -58,15 +58,16 @@ SCENE 4 — "Product-only Shot" (6s) | Clean product showcase
 - imagePrompt: "9:16 portrait — ${productName} on [surface], [staging], [lighting], clean product photography, no people"
 
 ━━━ HARD RULES ━━━
-1. AVATAR CONSISTENCY: Scenes 1, 2, 3 imagePrompts MUST start with the IDENTICAL avatar block. Same face, hair, outfit, location, lighting. No variation.
+1. AVATAR CONSISTENCY: Scenes 1, 2, 3 imagePrompts MUST start with the IDENTICAL avatar block. Same face, hair, outfit, location, lighting. No variation. Do NOT change the person between scenes.
 2. PRODUCT IN HAND: Scenes 1 and 2 = product physically held in hand. Scene 3 = product actively in use/demonstrated. Never "near" or "on table" for avatar scenes.
-3. imagePrompts: ultra-specific — actor details, exact hand/product position, camera angle, lighting, background, photography style. Start every prompt with "9:16 portrait —".
-4. SAFETY: End EVERY avatar imagePrompt with "fully clothed, SFW, commercial UGC photography, no nudity, no suggestive content". This is mandatory for every avatar scene.
-5. videoPrompts: Grok cinematography only — camera movement + subject action + mood. 1-2 sentences. Must feel achievable in 6 seconds.
-6. speechScript: write the exact words the avatar speaks — natural, conversational, first-person. This is the audio script for the clip.
-7. description: brief 1-sentence visual summary only. No script here — script goes in speechScript.
-8. Do NOT use generic product descriptions — always write "${productName}" by name.
-9. Hook must be specific to this angle — never generic.
+3. imagePrompts: ultra-specific — actor details, exact hand/product position, camera angle, lighting, background. Start every prompt with "9:16 portrait —".
+4. IMAGE STYLE — ANTI-AI: Every imagePrompt MUST include these exact style words: "shot on iPhone, UGC style, candid, authentic, slightly raw, natural light, real person not a model, not professional photography". The image must look like a real person filmed themselves — NOT like an AI render or studio photo.
+5. SAFETY: End EVERY avatar imagePrompt with "fully clothed, SFW, no nudity, no suggestive content".
+6. speechScript: MAXIMUM 15 WORDS. Grok clips are exactly 6 seconds — speaking pace is 2.5 words/sec. Write punchy, natural, conversational lines. No long sentences.
+7. videoPrompts: Grok cinematography only — camera movement + subject action + mood. 1-2 sentences. Must feel achievable in 6 seconds.
+8. description: brief 1-sentence visual summary only. NO script in description — script ONLY goes in speechScript.
+9. Do NOT use generic product descriptions — always write "${productName}" by name.
+10. Hook must be specific to this angle — never generic.
 
 Return ONLY a JSON object (no markdown, no explanation):
 {
@@ -80,7 +81,7 @@ Return ONLY a JSON object (no markdown, no explanation):
       "speech": true,
       "description": "one sentence: what visually happens in this shot",
       "speechScript": "exact words the avatar says in this clip — natural, first-person, conversational",
-      "imagePrompt": "9:16 portrait — [avatar block] holding [product name] in [hand position], [camera angle], [location], [lighting], [style], fully clothed, SFW, commercial UGC photography, no nudity, no suggestive content",
+      "imagePrompt": "9:16 portrait — [avatar block] holding [product name] in [hand position], [camera angle], [location], natural light, shot on iPhone, UGC style, candid, authentic, slightly raw, real person not a model, not professional photography, fully clothed, SFW, no nudity, no suggestive content",
       "videoPrompt": "Grok: [camera movement] + [avatar action with product] + [mood]. 6 seconds."
     },
     {
@@ -124,56 +125,77 @@ SELECTED MARKETING ANGLE:
 - Emotional Driver: ${angle.emotionalDriver}
 - Pain Point: ${angle.mainPainPoint}
 - Target Persona: ${angle.targetPersona}
-- Hook to use: ${angle.hookVariations[0]}
+- Hook: ${angle.hookVariations[0]}
 - Opening Visual: ${angle.openingVisual}
 
-ACTOR / SCENE SETUP:
+━━━ AVATAR BLOCK — copy this EXACTLY into BOTTOM HALF of every imagePrompt ━━━
 ${actorPrefs}
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-AD TYPE: Reaction Video — generate EXACTLY 2 scenes in this order:
+AD TYPE: Reaction Video — EXACTLY 3 scenes, each EXACTLY 6 seconds (Grok hard cap = 6s).
+Total duration = 18 seconds.
 
-FORMAT: Split-screen layout
-- TOP HALF: product / product in use
+FORMAT: Split-screen for ALL 3 scenes.
+- TOP HALF: ${productName} or ${productName} in use — product must be visible and clearly recognizable
 - BOTTOM HALF: avatar reacting and speaking to camera
 
-SCENE 1 — "Reaction Shot A" (10 seconds)
-- Split-screen: top = product, bottom = avatar speaking
-- HOOK in first 3–4 seconds — must stop the scroll immediately
-- Avatar speaks to camera — include spoken script in description
-- 9:16 portrait image (full split-screen layout)
+SCENE 1 — "Reaction Shot A" (6s) | Hook — first reaction
+- Hook must stop the scroll in the first 2 seconds
+- Avatar's face shows genuine surprise, delight, or disbelief
+- speechScript = the hook line spoken out loud (max 15 words)
 
-SCENE 2 — "Reaction Shot B" (8 seconds)
-- Same split-screen format, different camera angle or product usage variant
-- Avatar continues speaking — include script in description
-- 9:16 portrait image
+SCENE 2 — "Reaction Shot B" (6s) | Key benefit / before vs after
+- Avatar explains the main benefit or contrasts before/after
+- Different crop or slight angle change from Scene 1 (avatar stays the same person)
+- speechScript = the benefit or contrast statement (max 15 words)
 
-RULES:
-- Every imagePrompt must start with "9:16 portrait, split-screen —" and describe BOTH halves: what's in the top half and what's in the bottom half
-- videoPrompts are Grok cinematography instructions (1-2 sentences)
-- Both clips include speech
-- Total ~18 seconds
+SCENE 3 — "Reaction Shot C" (6s) | Verdict + CTA
+- Avatar gives the final verdict and call to action
+- Most energetic / conclusive moment
+- speechScript = verdict + CTA line (max 15 words)
 
-Return ONLY a JSON object (no markdown):
+━━━ HARD RULES ━━━
+1. DURATION: EXACTLY 6 seconds per scene. NO exceptions.
+2. SCRIPT LENGTH: speechScript MUST be MAX 15 WORDS. Speaking pace = 2.5 words/sec. Write short punchy lines. Count the words before writing.
+3. description: one sentence visual summary of what happens in the split-screen. NO script here — script ONLY in speechScript.
+4. speechScript: exact words the avatar speaks. MAX 15 WORDS. Natural, conversational, first-person.
+5. AVATAR CONSISTENCY: BOTTOM HALF of all 3 scenes must show the IDENTICAL person. Copy the exact same avatar block. Never change the person between scenes.
+6. IMAGE STYLE — ANTI-AI: Every imagePrompt MUST include: "shot on iPhone, UGC split-screen style, candid, authentic, real person not a model, natural light, not professional photography". Must look like genuine UGC, not an AI render.
+7. imagePrompt format: ALWAYS start with "9:16 vertical, split-screen — TOP HALF: [product description] | BOTTOM HALF: [avatar block + reaction], shot on iPhone, UGC style, candid, authentic, natural light, real person not a model, not professional photography, fully clothed, SFW"
+8. videoPrompts: Grok cinematography instructions. 1-2 sentences. Camera movement + subject action + mood.
+
+Return ONLY a JSON object (no markdown, no explanation):
 {
-  "hook": "the hook text — scroll-stopping, specific to this angle",
+  "hook": "scroll-stopping hook tied to this specific angle",
   "cta": "final call to action",
   "totalDuration": 18,
   "scenes": [
     {
       "label": "Reaction Shot A",
-      "duration": 10,
+      "duration": 6,
       "speech": true,
-      "description": "what happens in both halves + the spoken script the avatar delivers",
-      "imagePrompt": "9:16 portrait, split-screen — TOP HALF: [describe product/usage], BOTTOM HALF: [describe avatar reacting, location, lighting]",
-      "videoPrompt": "Grok: camera + reaction action + mood, 1-2 sentences"
+      "description": "one sentence: what visually happens in the split-screen",
+      "speechScript": "exact words — MAX 15 WORDS — hook line the avatar delivers",
+      "imagePrompt": "9:16 vertical, split-screen — TOP HALF: [${productName} description, what it looks like] | BOTTOM HALF: [avatar block] reacting with [specific expression], [location], natural light, shot on iPhone, UGC split-screen style, candid, authentic, real person not a model, not professional photography, fully clothed, SFW",
+      "videoPrompt": "Grok: [camera movement] + [avatar reaction action] + [mood]. 6 seconds."
     },
     {
       "label": "Reaction Shot B",
-      "duration": 8,
+      "duration": 6,
       "speech": true,
-      "description": "what happens + script",
-      "imagePrompt": "9:16 portrait, split-screen — TOP HALF: ..., BOTTOM HALF: ...",
-      "videoPrompt": "..."
+      "description": "one sentence: key benefit moment in the split-screen",
+      "speechScript": "exact words — MAX 15 WORDS — benefit or contrast statement",
+      "imagePrompt": "9:16 vertical, split-screen — TOP HALF: [${productName} in use or close detail] | BOTTOM HALF: [SAME avatar block] speaking, [slightly different angle/crop], natural light, shot on iPhone, UGC split-screen style, candid, authentic, real person not a model, not professional photography, fully clothed, SFW",
+      "videoPrompt": "Grok: [camera] + [avatar speaks while product shows above] + [mood]. 6 seconds."
+    },
+    {
+      "label": "Reaction Shot C",
+      "duration": 6,
+      "speech": true,
+      "description": "one sentence: verdict and CTA moment",
+      "speechScript": "exact words — MAX 15 WORDS — verdict + call to action",
+      "imagePrompt": "9:16 vertical, split-screen — TOP HALF: [${productName} hero shot or result] | BOTTOM HALF: [SAME avatar block] giving verdict with [energetic expression], natural light, shot on iPhone, UGC split-screen style, candid, authentic, real person not a model, not professional photography, fully clothed, SFW",
+      "videoPrompt": "Grok: [camera] + [avatar delivers verdict energetically] + [mood]. 6 seconds."
     }
   ]
 }`;
@@ -195,13 +217,16 @@ ACTOR / SCENE SETUP (if applicable):
 ${actorPrefs}
 
 RULES:
-- 30 seconds max, 4-6 scenes
+- 30 seconds max, 4-6 scenes, each scene EXACTLY 6 seconds
+- speechScript MAX 15 WORDS per scene (6s speaking pace = 2.5 words/sec)
 - Scene 1 is the hook — stops the scroll in 2 seconds
 - Vary shot types
 - CTA in final scene only
 - Every imagePrompt must specify 9:16 portrait orientation
-- imagePrompts must be ultra-specific for DALL-E
+- IMAGE STYLE: Include "shot on iPhone, UGC style, candid, authentic, natural light, real person not a model, not professional photography" in every imagePrompt with people
+- imagePrompts must be ultra-specific
 - videoPrompts are Grok cinematography instructions (1-2 sentences)
+- description: one sentence visual summary only — NO script in description
 
 Return ONLY a JSON object (no markdown):
 {

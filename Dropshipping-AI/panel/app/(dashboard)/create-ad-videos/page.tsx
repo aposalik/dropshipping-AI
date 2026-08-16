@@ -141,13 +141,14 @@ const DEMO_STORYBOARD: Storyboard = {
 // ---------- CONSTANTS ----------
 const AD_TYPES = [
   { id: 'ugc', label: 'Product in Hand', desc: 'Avatar holds and uses the product. 4 scenes. Best for fashion, accessories, home goods.', icon: '◎', scenes: 4 },
-  { id: 'reaction', label: 'Reaction Video', desc: 'Split-screen: product on top, avatar reacting on bottom. 2 scenes. High trust feel.', icon: '◑', scenes: 2 },
+  { id: 'reaction', label: 'Reaction Video', desc: 'Split-screen: product on top, avatar reacting on bottom. 3 scenes × 6s. High trust feel.', icon: '◑', scenes: 3 },
   { id: 'cinematic', label: 'Cinematic', desc: 'No actor. Pure product shots + environment + music. Best for premium products.', icon: '◈', scenes: null },
   { id: 'faceless', label: 'Faceless / B-Roll', desc: 'Product close-ups, text overlays, voiceover optional. Fast to produce.', icon: '◧', scenes: null },
 ];
 
 function GrokBlock({ videoPrompt, speechScript }: { videoPrompt: string; speechScript?: string }) {
   const [copied, setCopied] = useState(false);
+  const wordCount = speechScript ? speechScript.trim().split(/\s+/).length : 0;
   const combined = speechScript
     ? `${videoPrompt}\n\n[SCRIPT] "${speechScript}"`
     : videoPrompt;
@@ -167,7 +168,12 @@ function GrokBlock({ videoPrompt, speechScript }: { videoPrompt: string; speechS
         {speechScript && (
           <>
             <div style={{ borderTop: '1px dashed rgba(124,106,247,0.2)', margin: '8px 0' }} />
-            <span style={{ color: '#f59e0b', fontWeight: 600, fontSize: 11 }}>SCRIPT </span>
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
+              <span style={{ color: '#f59e0b', fontWeight: 600, fontSize: 11 }}>SCRIPT</span>
+              <span style={{ fontSize: 10, color: wordCount > 15 ? '#ef4444' : 'var(--text-muted)', fontWeight: 600 }}>
+                {wordCount}w {wordCount > 15 ? '— too long for 6s!' : ''}
+              </span>
+            </div>
             <span style={{ fontStyle: 'italic' }}>"{speechScript}"</span>
           </>
         )}
