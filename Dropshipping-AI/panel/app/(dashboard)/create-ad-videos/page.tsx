@@ -348,10 +348,18 @@ export default function CreateAdVideosPage() {
   async function generateImage(sceneIndex: number, prompt: string) {
     setGeneratingImages(prev => { const s = new Set(prev); s.add(sceneIndex); return s; });
     try {
+      const scene = storyboard?.scenes?.[sceneIndex];
+      const isAvatarScene = scene?.speech === true;
+      // For avatar scenes after the first, use Scene 0's generated image as reference to keep the same person
+      const avatarReferenceUrl = isAvatarScene && sceneIndex > 0 && imageUrls[0] ? imageUrls[0] : undefined;
       const res = await fetch('/api/ad-videos/generate-image', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt, productImageUrl: productImage }),
+        body: JSON.stringify({
+          prompt,
+          productImageUrl: avatarReferenceUrl ? undefined : productImage,
+          avatarReferenceUrl,
+        }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Image generation failed');
@@ -753,11 +761,17 @@ export default function CreateAdVideosPage() {
                           <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.07em' }}>
                             Image Prompt
                           </div>
-                          <button onClick={() => generateImage(i, scene.imagePrompt)} disabled={generatingImages.has(i)}
-                            style={{ padding: '5px 14px', borderRadius: 6, border: 'none', background: generatingImages.has(i) ? 'rgba(124,106,247,0.4)' : 'var(--accent)', color: '#fff', fontWeight: 600, fontSize: 11, cursor: generatingImages.has(i) ? 'wait' : 'pointer' }}>
+                          <button onClick={() => generateImage(i, scene.imagePrompt)} disabled={generatingImages.has(i) || (scene.speech && i > 0 && !imageUrls[0])}
+                            title={scene.speech && i > 0 && !imageUrls[0] ? 'Generate Scene 1 first — it locks the avatar for all other scenes' : undefined}
+                            style={{ padding: '5px 14px', borderRadius: 6, border: 'none', background: generatingImages.has(i) ? 'rgba(124,106,247,0.4)' : (scene.speech && i > 0 && !imageUrls[0]) ? 'rgba(156,163,175,0.3)' : 'var(--accent)', color: '#fff', fontWeight: 600, fontSize: 11, cursor: (generatingImages.has(i) || (scene.speech && i > 0 && !imageUrls[0])) ? 'not-allowed' : 'pointer' }}>
                             {generatingImages.has(i) ? 'Generating...' : imageUrls[i] ? 'Re-generate' : 'Generate Image'}
                           </button>
                         </div>
+                        {scene.speech && i > 0 && !imageUrls[0] && (
+                          <div style={{ fontSize: 11, color: '#f59e0b', marginBottom: 8, padding: '5px 8px', background: 'rgba(245,158,11,0.08)', borderRadius: 6, border: '1px solid rgba(245,158,11,0.2)' }}>
+                            Generate Scene 1 first — it locks the avatar so all scenes show the same person.
+                          </div>
+                        )}
                         <div style={{ fontSize: 12, lineHeight: 1.6, background: 'var(--bg)', borderRadius: 8, padding: '10px 12px', border: '1px solid var(--border)', color: 'var(--text-muted)' }}>
                           {scene.imagePrompt}
                         </div>
