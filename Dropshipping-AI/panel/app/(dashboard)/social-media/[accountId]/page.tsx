@@ -37,17 +37,165 @@ interface Analytics {
   totals: PostStats;
 }
 
-const SVC: Record<string, { icon: string; color: string; grad: string }> = {
-  tiktok:    { icon: '♫',  color: '#010101', grad: 'linear-gradient(135deg,#010101,#69c9d0)' },
-  instagram: { icon: '◎',  color: '#c13584', grad: 'linear-gradient(135deg,#f09433,#e6683c,#dc2743,#bc1888)' },
-  youtube:   { icon: '▶',  color: '#ff0000', grad: 'linear-gradient(135deg,#ff0000,#cc0000)' },
-  facebook:  { icon: 'f',  color: '#1877f2', grad: 'linear-gradient(135deg,#1877f2,#0052d4)' },
-  twitter:   { icon: 'X',  color: '#14171a', grad: 'linear-gradient(135deg,#14171a,#333)' },
-  linkedin:  { icon: 'in', color: '#0077b5', grad: 'linear-gradient(135deg,#0077b5,#005885)' },
-};
-const svc = (s: string) => SVC[s?.toLowerCase()] ?? { icon: '◉', color: '#555', grad: 'linear-gradient(135deg,#555,#333)' };
+interface ChannelData {
+  channel: Channel;
+  posts: Post[];
+}
 
-/* ── SVG Bar Chart ── */
+const SVC: Record<string, { icon: string; color: string; grad: string }> = {
+  tiktok:    { icon: '♫',  color: '#69c9d0', grad: 'linear-gradient(135deg,#010101,#69c9d0)' },
+  instagram: { icon: '◎',  color: '#c13584', grad: 'linear-gradient(135deg,#f09433,#e6683c,#dc2743,#bc1888)' },
+  youtube:   { icon: '▶',  color: '#ff4444', grad: 'linear-gradient(135deg,#ff0000,#cc0000)' },
+  facebook:  { icon: 'f',  color: '#4096ff', grad: 'linear-gradient(135deg,#1877f2,#0052d4)' },
+  twitter:   { icon: 'X',  color: '#aaa',    grad: 'linear-gradient(135deg,#14171a,#333)' },
+  linkedin:  { icon: 'in', color: '#0aa',    grad: 'linear-gradient(135deg,#0077b5,#005885)' },
+};
+const svc = (s: string) => SVC[s?.toLowerCase()] ?? { icon: '◉', color: '#7c6af7', grad: 'linear-gradient(135deg,#7c6af7,#5b4ed6)' };
+
+/* ────────────────────────────────────────────────
+   Multi-line "Views Over Time" chart
+   ──────────────────────────────────────────────── */
+function ViewsOverTimeChart({ data, loading }: { data: ChannelData[]; loading: boolean }) {
+  if (loading) {
+    return (
+      <div style={{ height: 180, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
+        Loading chart data...
+      </div>
+    );
+  }
+
+  const allPosts = data.flatMap(d =>
+    d.posts
+      .filter(p => p.scheduledAt)
+      .map(p => ({ ...p, channelId: d.channel.id }))
+  );
+
+  if (allPosts.length === 0) {
+    return (
+      <div style={{ height: 160, display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: 8, color: 'var(--text-muted)', fontSize: 13 }}>
+        <div style={{ fontSize: 28, opacity: 0.2 }}>◈</div>
+        No post data yet — impressions will appear here once posts are sent.
+      </div>
+    );
+  }
+
+  const BUCKETS = 10;
+  const dates = allPosts.map(p => new Date(p.scheduledAt).getTime());
+  const minDate = Math.min(...dates);
+  const maxDate = Math.max(...dates);
+  const span = maxDate - minDate || 7 * 86_400_000;
+  const bucketMs = span / BUCKETS;
+
+  const bucketLabels = Array.from({ length: BUCKETS }, (_, i) => {
+    const d = new Date(minDate + (i + 0.5) * bucketMs);
+    return d.toLocaleDateString('en', { month: 'short', day: 'numeric' });
+  });
+
+  const channelLines = data
+    .filter(d => d.posts.some(p => p.scheduledAt))
+    .map(d => {
+      const buckets = Array<number>(BUCKETS).fill(0);
+      d.posts.filter(p => p.scheduledAt).forEach(p => {
+        const bi = Math.min(BUCKETS - 1, Math.floor((new Date(p.scheduledAt).getTime() - minDate) / bucketMs));
+        buckets[bi] += p.statistics?.impressions ?? 0;
+      });
+      return { channel: d.channel, buckets };
+    });
+
+  const maxVal = Math.max(...channelLines.flatMap(c => c.buckets), 1);
+
+  const W = 600, H = 155;
+  const padL = 40, padB = 22, padT = 12, padR = 20;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+
+  const gx = (i: number) => padL + (i / (BUCKETS - 1)) * plotW;
+  const gy = (v: number) => padT + plotH - (v / maxVal) * plotH;
+
+  return (
+    <div>
+      {/* Legend */}
+      <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', marginBottom: 14 }}>
+        {channelLines.map(cl => {
+          const s = svc(cl.channel.service);
+          return (
+            <div key={cl.channel.id} style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12 }}>
+              <div style={{ width: 22, height: 3, borderRadius: 2, background: s.color, flexShrink: 0 }} />
+              <span style={{ color: 'var(--text-muted)' }}>{cl.channel.name}</span>
+            </div>
+          );
+        })}
+      </div>
+
+      <svg width="100%" viewBox={`0 0 ${W} ${H}`} style={{ display: 'block', overflow: 'visible' }}>
+        <defs>
+          {channelLines.map((cl, ci) => {
+            const s = svc(cl.channel.service);
+            return (
+              <linearGradient key={cl.channel.id} id={`vg${ci}`} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={s.color} stopOpacity="0.28" />
+                <stop offset="100%" stopColor={s.color} stopOpacity="0.01" />
+              </linearGradient>
+            );
+          })}
+        </defs>
+
+        {/* Grid */}
+        {[0.25, 0.5, 0.75, 1].map(pct => (
+          <line key={pct}
+            x1={padL} y1={padT + plotH - pct * plotH}
+            x2={W - padR} y2={padT + plotH - pct * plotH}
+            stroke="rgba(255,255,255,0.055)" strokeWidth={1}
+          />
+        ))}
+
+        {/* Y labels */}
+        {[0.5, 1].map(pct => {
+          const v = maxVal * pct;
+          const lbl = v >= 1_000_000 ? `${(v / 1_000_000).toFixed(1)}M` : v >= 1000 ? `${(v / 1000).toFixed(0)}k` : Math.round(v).toString();
+          return (
+            <text key={pct} x={padL - 6} y={gy(v) + 4}
+              fontSize={9} fill="rgba(255,255,255,0.28)" textAnchor="end">{lbl}</text>
+          );
+        })}
+
+        {/* X labels */}
+        {bucketLabels.map((lbl, i) => (
+          <text key={i} x={gx(i)} y={H - 4}
+            fontSize={8.5} fill="rgba(255,255,255,0.28)" textAnchor="middle">{lbl}</text>
+        ))}
+
+        {/* Baseline */}
+        <line x1={padL} y1={padT + plotH} x2={W - padR} y2={padT + plotH}
+          stroke="rgba(255,255,255,0.1)" strokeWidth={1} />
+
+        {/* Area + line per channel */}
+        {channelLines.map((cl, ci) => {
+          const s = svc(cl.channel.service);
+          const pts = cl.buckets.map((v, i) => ({ x: gx(i), y: gy(v) }));
+          const line = pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
+          const area = `${line} L ${gx(BUCKETS - 1).toFixed(1)} ${(padT + plotH).toFixed(1)} L ${gx(0).toFixed(1)} ${(padT + plotH).toFixed(1)} Z`;
+          return (
+            <g key={cl.channel.id}>
+              <path d={area} fill={`url(#vg${ci})`} />
+              <path d={line} fill="none" stroke={s.color} strokeWidth={2.2}
+                strokeLinejoin="round" strokeLinecap="round" />
+              {pts.map((p, i) => (
+                <circle key={i} cx={p.x} cy={p.y} r={cl.buckets[i] > 0 ? 3.5 : 2}
+                  fill={cl.buckets[i] > 0 ? s.color : 'transparent'}
+                  stroke={s.color} strokeWidth={1.5} />
+              ))}
+            </g>
+          );
+        })}
+      </svg>
+    </div>
+  );
+}
+
+/* ────────────────────────────────────────────────
+   SVG Bar Chart (per-channel analytics tab)
+   ──────────────────────────────────────────────── */
 function BarChart({ posts }: { posts: Post[] }) {
   if (!posts.length) return (
     <div style={{ fontSize: 13, color: 'var(--text-muted)', textAlign: 'center', padding: '32px 0' }}>
@@ -60,14 +208,13 @@ function BarChart({ posts }: { posts: Post[] }) {
   const svgW = data.length * (bW + gap);
 
   return (
-    <svg width="100%" viewBox={`0 0 ${svgW} ${chartH + 26}`} preserveAspectRatio="none" style={{ display: 'block', overflow: 'visible' }}>
+    <svg width="100%" viewBox={`0 0 ${svgW} ${chartH + 28}`} preserveAspectRatio="none" style={{ display: 'block', overflow: 'visible' }}>
       <defs>
         <linearGradient id="bg0" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stopColor="#7c6af7" stopOpacity="1" />
-          <stop offset="100%" stopColor="#7c6af7" stopOpacity="0.25" />
+          <stop offset="100%" stopColor="#7c6af7" stopOpacity="0.2" />
         </linearGradient>
       </defs>
-      {/* Horizontal gridlines */}
       {[0.25, 0.5, 0.75, 1].map(pct => (
         <line key={pct} x1={0} y1={chartH - pct * chartH} x2={svgW} y2={chartH - pct * chartH}
           stroke="rgba(255,255,255,0.05)" strokeWidth={1} />
@@ -82,9 +229,9 @@ function BarChart({ posts }: { posts: Post[] }) {
         return (
           <g key={post.id}>
             <rect x={x} y={chartH - bH} width={bW} height={bH} rx={5} fill="url(#bg0)" />
-            <text x={x + bW / 2} y={chartH + 16} fontSize={8} fill="rgba(255,255,255,0.35)" textAnchor="middle">{label}</text>
+            <text x={x + bW / 2} y={chartH + 16} fontSize={8} fill="rgba(255,255,255,0.3)" textAnchor="middle">{label}</text>
             {val > 0 && (
-              <text x={x + bW / 2} y={chartH - bH - 4} fontSize={8} fill="rgba(255,255,255,0.5)" textAnchor="middle">
+              <text x={x + bW / 2} y={chartH - bH - 5} fontSize={8} fill="rgba(255,255,255,0.45)" textAnchor="middle">
                 {val >= 1000 ? `${(val / 1000).toFixed(1)}k` : val}
               </text>
             )}
@@ -95,7 +242,9 @@ function BarChart({ posts }: { posts: Post[] }) {
   );
 }
 
-/* ── SVG Donut Chart ── */
+/* ────────────────────────────────────────────────
+   Donut chart
+   ──────────────────────────────────────────────── */
 function DonutChart({ segs }: { segs: { label: string; value: number; color: string }[] }) {
   const total = Math.max(segs.reduce((s, x) => s + x.value, 0), 1);
   const r = 34, cx = 48, cy = 48, sw = 11;
@@ -128,7 +277,7 @@ function DonutChart({ segs }: { segs: { label: string; value: number; color: str
         {segs.map((s, i) => (
           <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12 }}>
             <div style={{ width: 9, height: 9, borderRadius: 3, background: s.color, flexShrink: 0 }} />
-            <span style={{ color: 'var(--text-muted)', minWidth: 72 }}>{s.label}</span>
+            <span style={{ color: 'var(--text-muted)', minWidth: 70 }}>{s.label}</span>
             <span style={{ fontWeight: 700 }}>{s.value.toLocaleString()}</span>
           </div>
         ))}
@@ -137,7 +286,9 @@ function DonutChart({ segs }: { segs: { label: string; value: number; color: str
   );
 }
 
-/* ── Stat Tile ── */
+/* ────────────────────────────────────────────────
+   Stat tile
+   ──────────────────────────────────────────────── */
 function StatTile({ label, value, color }: { label: string; value: number; color: string }) {
   const display = value >= 1_000_000
     ? `${(value / 1_000_000).toFixed(1)}M`
@@ -152,35 +303,32 @@ function StatTile({ label, value, color }: { label: string; value: number; color
   );
 }
 
-/* ── Main Page ── */
+/* ════════════════════════════════════════════════
+   Main page
+   ════════════════════════════════════════════════ */
 export default function AccountDashboardPage({ params }: { params: Promise<{ accountId: string }> }) {
   const { accountId } = use(params);
   const router = useRouter();
 
-  const [tab, setTab] = useState<'overview' | 'analytics' | 'compose'>('overview');
+  const [tab, setTab] = useState<'overview' | 'analytics'>('overview');
   const [accountName, setAccountName] = useState('');
   const [bufferEmail, setBufferEmail] = useState('');
   const [channels, setChannels] = useState<Channel[]>([]);
   const [loadingChannels, setLoadingChannels] = useState(true);
+  const [loadingOverview, setLoadingOverview] = useState(true);
   const [channelError, setChannelError] = useState('');
+  const [allChannelData, setAllChannelData] = useState<ChannelData[]>([]);
 
   const [selectedCh, setSelectedCh] = useState<Channel | null>(null);
   const [analytics, setAnalytics] = useState<Analytics | null>(null);
   const [loadingA, setLoadingA] = useState(false);
   const [errorA, setErrorA] = useState('');
 
-  const [caption, setCaption] = useState('');
-  const [mediaUrl, setMediaUrl] = useState('');
-  const [composerChs, setComposerChs] = useState<string[]>([]);
-  const [scheduleMode, setScheduleMode] = useState<'now' | 'schedule'>('now');
-  const [scheduledAt, setScheduledAt] = useState('');
-  const [posting, setPosting] = useState(false);
-  const [postResult, setPostResult] = useState<{ results: unknown[]; errors: string[] } | null>(null);
-
   useEffect(() => { load(); }, [accountId]);
 
   async function load() {
     setLoadingChannels(true);
+    setLoadingOverview(true);
     setChannelError('');
     try {
       const [aR, cR] = await Promise.all([
@@ -193,11 +341,24 @@ export default function AccountDashboardPage({ params }: { params: Promise<{ acc
       setBufferEmail(aD.bufferAccount?.email ?? '');
       const cD = await cR.json();
       if (!cR.ok) throw new Error(cD.error);
-      setChannels(cD.channels ?? []);
+      const chs: Channel[] = cD.channels ?? [];
+      setChannels(chs);
+      setLoadingChannels(false);
+
+      // Load analytics for every channel in parallel (for the overview chart)
+      const results = await Promise.all(
+        chs.map(ch =>
+          fetch(`/api/buffer/${accountId}/analytics?channelId=${ch.id}`)
+            .then(r => r.json())
+            .catch(() => ({ posts: [] }))
+        )
+      );
+      setAllChannelData(chs.map((ch, i) => ({ channel: ch, posts: results[i]?.posts ?? [] })));
     } catch (e: unknown) {
       setChannelError(e instanceof Error ? e.message : 'Failed to load');
-    } finally {
       setLoadingChannels(false);
+    } finally {
+      setLoadingOverview(false);
     }
   }
 
@@ -218,31 +379,6 @@ export default function AccountDashboardPage({ params }: { params: Promise<{ acc
     }
   }
 
-  function toggleComposerCh(id: string) {
-    setComposerChs(prev => prev.includes(id) ? prev.filter(c => c !== id) : [...prev, id]);
-  }
-
-  async function submitPost() {
-    if (!composerChs.length || (!caption.trim() && !mediaUrl.trim())) return;
-    setPosting(true);
-    setPostResult(null);
-    try {
-      const body: Record<string, unknown> = { channelIds: composerChs, text: caption, mediaUrl: mediaUrl || undefined };
-      if (scheduleMode === 'schedule' && scheduledAt) body.scheduledAt = new Date(scheduledAt).toISOString();
-      const res = await fetch(`/api/buffer/${accountId}/post`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-      const data = await res.json();
-      setPostResult(data);
-      if (!data.errors?.length) { setCaption(''); setMediaUrl(''); setComposerChs([]); }
-    } finally {
-      setPosting(false);
-    }
-  }
-
-  const activeChannels = channels.filter(c => !c.isDisconnected && !c.isLocked);
   const initials = accountName ? accountName.charAt(0).toUpperCase() : 'B';
 
   return (
@@ -273,12 +409,12 @@ export default function AccountDashboardPage({ params }: { params: Promise<{ acc
         </div>
       </div>
 
-      {/* ── Tab bar ── */}
+      {/* ── Tabs ── */}
       <div style={{ display: 'flex', gap: 2, marginBottom: 28, background: 'var(--surface)', borderRadius: 12, padding: 4, width: 'fit-content', border: '1px solid var(--border)' }}>
-        {(['overview', 'analytics', 'compose'] as const).map(t => (
+        {(['overview', 'analytics'] as const).map(t => (
           <button key={t} onClick={() => setTab(t)}
-            style={{ padding: '9px 22px', borderRadius: 9, border: 'none', background: tab === t ? 'var(--accent)' : 'transparent', color: tab === t ? '#fff' : 'var(--text-muted)', fontWeight: tab === t ? 700 : 500, fontSize: 13, cursor: 'pointer', textTransform: 'capitalize', transition: 'all 0.15s' }}>
-            {t === 'overview' ? '◧ Overview' : t === 'analytics' ? '◈ Analytics' : '✦ Compose'}
+            style={{ padding: '9px 24px', borderRadius: 9, border: 'none', background: tab === t ? 'var(--accent)' : 'transparent', color: tab === t ? '#fff' : 'var(--text-muted)', fontWeight: tab === t ? 700 : 500, fontSize: 13, cursor: 'pointer', transition: 'all 0.15s' }}>
+            {t === 'overview' ? '◧ Overview' : '◈ Analytics'}
           </button>
         ))}
       </div>
@@ -289,7 +425,7 @@ export default function AccountDashboardPage({ params }: { params: Promise<{ acc
         </div>
       )}
 
-      {/* ════════════════ OVERVIEW TAB ════════════════ */}
+      {/* ════════ OVERVIEW ════════ */}
       {tab === 'overview' && (
         <div>
           {loadingChannels ? (
@@ -299,11 +435,11 @@ export default function AccountDashboardPage({ params }: { params: Promise<{ acc
               <div style={{ fontSize: 40, opacity: 0.2, marginBottom: 12 }}>◑</div>
               <div style={{ fontWeight: 700, marginBottom: 6 }}>No channels connected</div>
               <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>
-                Go to <strong>publish.buffer.com</strong> → Connect channels, then click Refresh above.
+                Go to <strong>publish.buffer.com</strong> → Connect channels, then click Refresh.
               </div>
             </div>
           ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(290px, 1fr))', gap: 16, marginBottom: 36 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(290px, 1fr))', gap: 16, marginBottom: 32 }}>
               {channels.map(ch => {
                 const s = svc(ch.service);
                 return (
@@ -333,22 +469,16 @@ export default function AccountDashboardPage({ params }: { params: Promise<{ acc
                           : <span style={{ fontSize: 10, fontWeight: 700, padding: '3px 9px', borderRadius: 20, background: 'rgba(16,185,129,0.12)', color: '#10b981' }}>● Active</span>
                         }
                         {ch.timezone && (
-                          <span style={{ fontSize: 10, fontWeight: 600, padding: '3px 9px', borderRadius: 20, background: 'var(--bg)', color: 'var(--text-muted)', maxWidth: 140, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          <span style={{ fontSize: 10, fontWeight: 600, padding: '3px 9px', borderRadius: 20, background: 'var(--bg)', color: 'var(--text-muted)' }}>
                             {ch.timezone.replace(/_/g, ' ')}
                           </span>
                         )}
                       </div>
 
-                      <div style={{ display: 'flex', gap: 8 }}>
-                        <button onClick={() => { setTab('analytics'); loadAnalytics(ch); }}
-                          style={{ flex: 1, padding: '9px 0', borderRadius: 8, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-muted)', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
-                          Analytics
-                        </button>
-                        <button onClick={() => { setTab('compose'); if (!composerChs.includes(ch.id)) toggleComposerCh(ch.id); }}
-                          style={{ flex: 1, padding: '9px 0', borderRadius: 8, border: 'none', background: s.grad, color: '#fff', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>
-                          Post Here
-                        </button>
-                      </div>
+                      <button onClick={() => { setTab('analytics'); loadAnalytics(ch); }}
+                        style={{ width: '100%', padding: '9px 0', borderRadius: 8, border: 'none', background: s.grad, color: '#fff', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>
+                        View Analytics
+                      </button>
                     </div>
                   </div>
                 );
@@ -356,36 +486,20 @@ export default function AccountDashboardPage({ params }: { params: Promise<{ acc
             </div>
           )}
 
-          {/* Feature grid */}
-          <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', letterSpacing: '0.08em', textTransform: 'uppercase', marginBottom: 14 }}>
-            What you can do
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 10 }}>
-            {[
-              { ok: true,  icon: '◑', title: 'Post to multiple channels',   desc: 'TikTok, Instagram, YouTube at once' },
-              { ok: true,  icon: '⏰', title: 'Schedule posts',              desc: 'Pick exact date and time' },
-              { ok: true,  icon: '↗', title: 'Add to Buffer queue',         desc: 'Auto time slots in your schedule' },
-              { ok: true,  icon: '◈', title: 'Analytics per channel',       desc: 'Views, likes, comments, shares' },
-              { ok: true,  icon: '▤', title: 'Recent post history',         desc: 'Last 20 sent posts with stats' },
-              { ok: true,  icon: '⊕', title: 'Multiple brand accounts',     desc: 'Add as many accounts as you need' },
-              { ok: false, icon: '⊗', title: 'Direct video upload',         desc: 'Must use a public hosted URL' },
-              { ok: false, icon: '⊗', title: 'Follower count / stats',      desc: 'Not exposed by Buffer API' },
-              { ok: false, icon: '⊗', title: 'Comments / DM inbox',         desc: 'Buffer is publish-only' },
-              { ok: false, icon: '⊗', title: 'Geographic breakdown',        desc: 'View in TikTok/Instagram Studio' },
-            ].map((f, i) => (
-              <div key={i} style={{ background: 'var(--surface)', border: `1px solid ${f.ok ? 'var(--border)' : 'rgba(239,68,68,0.15)'}`, borderRadius: 10, padding: '12px 14px', display: 'flex', gap: 10, alignItems: 'flex-start' }}>
-                <div style={{ fontSize: 16, color: f.ok ? '#10b981' : '#ef4444', flexShrink: 0, marginTop: 1 }}>{f.icon}</div>
-                <div>
-                  <div style={{ fontSize: 13, fontWeight: 600 }}>{f.title}</div>
-                  <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>{f.desc}</div>
-                </div>
+          {/* Views Over Time chart */}
+          {!loadingChannels && channels.length > 0 && (
+            <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, padding: '22px 26px' }}>
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, marginBottom: 6 }}>
+                <div style={{ fontSize: 15, fontWeight: 700 }}>Views Over Time</div>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>impressions across all channels</div>
               </div>
-            ))}
-          </div>
+              <ViewsOverTimeChart data={allChannelData} loading={loadingOverview} />
+            </div>
+          )}
         </div>
       )}
 
-      {/* ════════════════ ANALYTICS TAB ════════════════ */}
+      {/* ════════ ANALYTICS ════════ */}
       {tab === 'analytics' && (
         <div>
           {/* Channel pills */}
@@ -396,7 +510,7 @@ export default function AccountDashboardPage({ params }: { params: Promise<{ acc
                 const isSel = selectedCh?.id === ch.id;
                 return (
                   <button key={ch.id} onClick={() => loadAnalytics(ch)}
-                    style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 18px', borderRadius: 24, border: `2px solid ${isSel ? s.color : 'var(--border)'}`, background: isSel ? `${s.color}1a` : 'transparent', color: isSel ? s.color : 'var(--text-muted)', fontSize: 13, fontWeight: 600, cursor: 'pointer', transition: 'all 0.12s' }}>
+                    style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '9px 20px', borderRadius: 24, border: `2px solid ${isSel ? s.color : 'var(--border)'}`, background: isSel ? `${s.color}1a` : 'transparent', color: isSel ? s.color : 'var(--text-muted)', fontSize: 13, fontWeight: 600, cursor: 'pointer', transition: 'all 0.12s' }}>
                     <span>{s.icon}</span> {ch.name}
                   </button>
                 );
@@ -412,35 +526,28 @@ export default function AccountDashboardPage({ params }: { params: Promise<{ acc
 
           {analytics && selectedCh && (() => {
             const t = analytics.totals;
-            const engagementRate = t.impressions > 0
-              ? ((t.engagements / t.impressions) * 100).toFixed(2)
-              : '0.00';
+            const engRate = t.impressions > 0 ? ((t.engagements / t.impressions) * 100).toFixed(2) : '0.00';
             return (
               <>
-                {/* Stat tiles */}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 10, marginBottom: 20 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 10, marginBottom: 18 }}>
                   <StatTile label="Impressions" value={t.impressions} color="#7c6af7" />
                   <StatTile label="Engagements" value={t.engagements} color="#00c2a8" />
-                  <StatTile label="Likes" value={t.likes} color="#e91e8c" />
-                  <StatTile label="Comments" value={t.comments} color="#f59e0b" />
-                  <StatTile label="Shares" value={t.shares} color="#10b981" />
-                  <StatTile label="Clicks" value={t.clicks} color="#3b82f6" />
+                  <StatTile label="Likes"        value={t.likes}       color="#e91e8c" />
+                  <StatTile label="Comments"     value={t.comments}    color="#f59e0b" />
+                  <StatTile label="Shares"       value={t.shares}      color="#10b981" />
+                  <StatTile label="Clicks"       value={t.clicks}      color="#3b82f6" />
                 </div>
 
-                {/* Engagement rate badge */}
                 <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '8px 16px', borderRadius: 24, background: 'rgba(124,106,247,0.1)', border: '1px solid rgba(124,106,247,0.25)', fontSize: 13, fontWeight: 700, color: 'var(--accent)', marginBottom: 20 }}>
-                  ◈ Engagement rate: {engagementRate}%
+                  ◈ Engagement rate: {engRate}%
                   <span style={{ fontWeight: 400, color: 'var(--text-muted)', fontSize: 11 }}>across {analytics.posts.length} posts</span>
                 </div>
 
-                {/* Charts row */}
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 260px', gap: 16, marginBottom: 20 }}>
                   <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, padding: '20px 22px' }}>
                     <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 6 }}>
                       Impressions per Post
-                      <span style={{ fontWeight: 400, color: 'var(--text-muted)', fontSize: 11, marginLeft: 8 }}>
-                        last {Math.min(analytics.posts.length, 14)} posts
-                      </span>
+                      <span style={{ fontWeight: 400, color: 'var(--text-muted)', fontSize: 11, marginLeft: 8 }}>last {Math.min(analytics.posts.length, 14)}</span>
                     </div>
                     <BarChart posts={analytics.posts} />
                   </div>
@@ -456,15 +563,13 @@ export default function AccountDashboardPage({ params }: { params: Promise<{ acc
                   </div>
                 </div>
 
-                {/* Limitation note */}
                 <div style={{ fontSize: 12, color: 'var(--text-muted)', padding: '10px 14px', background: 'rgba(124,106,247,0.05)', borderRadius: 8, border: '1px solid rgba(124,106,247,0.12)', marginBottom: 22 }}>
-                  Geographic breakdown, story views, and saves are not available through Buffer's API — view them in TikTok Studio / Instagram Insights / YouTube Studio.
+                  Geographic breakdown, story views, and saves → view directly in TikTok Studio / Instagram Insights / YouTube Studio.
                 </div>
 
-                {/* Recent posts table */}
                 <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', letterSpacing: '0.08em', textTransform: 'uppercase', marginBottom: 12 }}>Recent Posts</div>
                 {analytics.posts.length === 0 ? (
-                  <div style={{ fontSize: 13, color: 'var(--text-muted)', textAlign: 'center', padding: '32px 0' }}>No sent posts found for this channel yet.</div>
+                  <div style={{ fontSize: 13, color: 'var(--text-muted)', textAlign: 'center', padding: '32px 0' }}>No sent posts found yet.</div>
                 ) : (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                     {analytics.posts.slice(0, 10).map(post => {
@@ -501,109 +606,11 @@ export default function AccountDashboardPage({ params }: { params: Promise<{ acc
             );
           })()}
 
-          {!selectedCh && !loadingA && !errorA && (
+          {!selectedCh && !loadingA && (
             <div style={{ background: 'var(--surface)', border: '1px dashed var(--border)', borderRadius: 12, padding: '48px 24px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
               Select a channel above to see its analytics.
             </div>
           )}
-        </div>
-      )}
-
-      {/* ════════════════ COMPOSE TAB ════════════════ */}
-      {tab === 'compose' && (
-        <div style={{ maxWidth: 640 }}>
-          <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 16, padding: 30 }}>
-
-            {/* Channel toggles */}
-            <div style={{ marginBottom: 24 }}>
-              <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', marginBottom: 10, letterSpacing: '0.08em' }}>POST TO</div>
-              {activeChannels.length === 0 ? (
-                <div style={{ fontSize: 13, color: '#ef4444', padding: '10px 14px', background: 'rgba(239,68,68,0.06)', borderRadius: 8, border: '1px solid rgba(239,68,68,0.15)' }}>
-                  No active channels. Connect channels in Buffer at publish.buffer.com first.
-                </div>
-              ) : (
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  {activeChannels.map(ch => {
-                    const s = svc(ch.service);
-                    const selected = composerChs.includes(ch.id);
-                    return (
-                      <button key={ch.id} onClick={() => toggleComposerCh(ch.id)}
-                        style={{ display: 'flex', alignItems: 'center', gap: 7, padding: '9px 16px', borderRadius: 24, border: `2px solid ${selected ? s.color : 'var(--border)'}`, background: selected ? `${s.color}1a` : 'transparent', color: selected ? s.color : 'var(--text-muted)', fontSize: 13, fontWeight: 600, cursor: 'pointer', transition: 'all 0.12s' }}>
-                        <span>{s.icon}</span> {ch.name}
-                        {selected && <span style={{ fontSize: 11 }}>✓</span>}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            {/* Caption */}
-            <div style={{ marginBottom: 16 }}>
-              <label style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', display: 'block', marginBottom: 8, letterSpacing: '0.08em' }}>CAPTION</label>
-              <textarea
-                value={caption}
-                onChange={e => setCaption(e.target.value)}
-                placeholder="Write your caption here..."
-                rows={5}
-                style={{ width: '100%', padding: '13px 15px', borderRadius: 10, border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--text)', fontSize: 14, resize: 'vertical', outline: 'none', boxSizing: 'border-box', lineHeight: 1.65, fontFamily: 'inherit' }}
-              />
-              <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4, textAlign: 'right' }}>{caption.length} chars</div>
-            </div>
-
-            {/* Media URL */}
-            <div style={{ marginBottom: 22 }}>
-              <label style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', display: 'block', marginBottom: 8, letterSpacing: '0.08em' }}>
-                MEDIA URL <span style={{ fontWeight: 400, textTransform: 'none' }}>(optional)</span>
-              </label>
-              <input
-                value={mediaUrl}
-                onChange={e => setMediaUrl(e.target.value)}
-                placeholder="https://... paste a public video or image URL"
-                style={{ width: '100%', padding: '12px 15px', borderRadius: 10, border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--text)', fontSize: 14, boxSizing: 'border-box', outline: 'none', fontFamily: 'inherit' }}
-              />
-              <p style={{ fontSize: 11, color: 'var(--text-muted)', margin: '6px 0 0' }}>
-                Video or image must be at a publicly accessible URL — not a local file path.
-              </p>
-            </div>
-
-            {/* Timing */}
-            <div style={{ marginBottom: 24 }}>
-              <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', marginBottom: 10, letterSpacing: '0.08em' }}>TIMING</div>
-              <div style={{ display: 'flex', gap: 8 }}>
-                {(['now', 'schedule'] as const).map(mode => (
-                  <button key={mode} onClick={() => setScheduleMode(mode)}
-                    style={{ padding: '10px 20px', borderRadius: 10, border: `1px solid ${scheduleMode === mode ? 'var(--accent)' : 'var(--border)'}`, background: scheduleMode === mode ? 'rgba(124,106,247,0.12)' : 'transparent', color: scheduleMode === mode ? 'var(--accent)' : 'var(--text-muted)', fontSize: 13, fontWeight: 600, cursor: 'pointer', transition: 'all 0.12s' }}>
-                    {mode === 'now' ? '↗ Add to Queue' : '⏰ Schedule for later'}
-                  </button>
-                ))}
-              </div>
-              {scheduleMode === 'schedule' && (
-                <input type="datetime-local" value={scheduledAt} onChange={e => setScheduledAt(e.target.value)}
-                  style={{ marginTop: 12, padding: '11px 14px', borderRadius: 10, border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--text)', fontSize: 14, outline: 'none', fontFamily: 'inherit' }} />
-              )}
-            </div>
-
-            {/* Result */}
-            {postResult && (
-              <div style={{ marginBottom: 18 }}>
-                {postResult.results.length > 0 && (
-                  <div style={{ fontSize: 13, color: '#10b981', padding: '11px 15px', background: 'rgba(16,185,129,0.08)', borderRadius: 8, marginBottom: 6, fontWeight: 600, border: '1px solid rgba(16,185,129,0.2)' }}>
-                    Posted to {postResult.results.length} channel{postResult.results.length > 1 ? 's' : ''} successfully.
-                  </div>
-                )}
-                {postResult.errors.map((err, i) => (
-                  <div key={i} style={{ fontSize: 13, color: '#ef4444', padding: '11px 15px', background: 'rgba(239,68,68,0.08)', borderRadius: 8, marginBottom: 4 }}>{err}</div>
-                ))}
-              </div>
-            )}
-
-            <button onClick={submitPost}
-              disabled={posting || !composerChs.length || (!caption.trim() && !mediaUrl.trim())}
-              style={{ width: '100%', padding: '13px 0', borderRadius: 10, border: 'none', background: 'linear-gradient(135deg,var(--accent),#00c2a8)', color: '#fff', fontWeight: 700, fontSize: 15, cursor: posting ? 'wait' : 'pointer', opacity: (posting || !composerChs.length || (!caption.trim() && !mediaUrl.trim())) ? 0.45 : 1, transition: 'opacity 0.15s' }}>
-              {posting ? 'Posting...' : scheduleMode === 'schedule' ? '⏰ Schedule Post' : '↗ Add to Queue'}
-            </button>
-          </div>
         </div>
       )}
     </div>
