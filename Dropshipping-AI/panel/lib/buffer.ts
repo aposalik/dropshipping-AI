@@ -60,9 +60,10 @@ export const Q_CHANNELS = `
   }
 `;
 
+// Correct Buffer schema: metrics is [{type, value}], first is top-level, organizationId required
 export const Q_POSTS = `
-  query GetPosts($input: PostsInput!) {
-    posts(input: $input) {
+  query GetPosts($input: PostsInput!, $first: Int) {
+    posts(input: $input, first: $first) {
       edges {
         node {
           id
@@ -70,14 +71,9 @@ export const Q_POSTS = `
           status
           scheduledAt
           sentAt
-          statistics {
-            impressions
-            engagements
-            clicks
-            reach
-            likes
-            comments
-            shares
+          metrics {
+            type
+            value
           }
         }
       }
