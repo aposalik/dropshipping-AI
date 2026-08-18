@@ -1,0 +1,164 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { getSession } from '@/lib/auth';
+import db from '@/lib/db';
+import { cacheGet, cacheSet } from '@/lib/buffer-cache';
+
+const CJ_BASE = 'https://developers.cjdropshipping.com/api2.0';
+
+const NICHE_KEYWORDS: Record<string, string> = {
+  all: 'trending gadget',
+  pet: 'pet',
+  home: 'home decor',
+  cosmetics: 'beauty skincare',
+  gym: 'fitness workout',
+  tech: 'phone gadget wireless',
+  kids: 'baby toy kids',
+  outdoor: 'outdoor camping',
+};
+
+interface CJProduct {
+  pid: string;
+  productNameEn: string;
+  categoryId: string;
+  categoryName: string;
+  sellPrice: string;
+  productWeight: string;
+  productImage: string;
+  remark?: string;
+}
+
+interface CJTokenCache {
+  token: string;
+  expiry: number;
+}
+
+async function getCJToken(email: string, password: string): Promise<string | null> {
+  const cacheKey = 'cj_token';
+  const cached = cacheGet<CJTokenCache>(cacheKey);
+  if (cached && cached.expiry > Date.now() + 60_000) return cached.token;
+
+  const res = await fetch(`${CJ_BASE}/v1/authentication/getAccessToken`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password }),
+  });
+
+  if (!res.ok) return null;
+  const data = await res.json();
+  if (String(data.code) !== '200') return null;
+
+  const token: string = data.data?.accessToken;
+  const expiry = new Date(data.data?.tokenExpiryDate ?? 0).getTime();
+  if (token) cacheSet(cacheKey, { token, expiry });
+  return token ?? null;
+}
+
+const FRAGILE = ['glass', 'ceramic', 'fragile', 'porcelain'];
+const BATTERY = ['battery', 'lithium', 'li-ion', 'lipo'];
+const BRANDED = ['nike', 'adidas', 'apple', 'samsung', 'gucci', 'louis vuitton', 'rolex', 'chanel', 'prada', 'versace'];
+const LIQUID = ['liquid', 'gel', 'serum', 'aerosol', 'spray'];
+
+function scoreProduct(p: CJProduct): { score: number; redFlags: string[]; margin: number; sellPrice: number } {
+  let score = 50;
+  const redFlags: string[] = [];
+
+  const cost = parseFloat(p.sellPrice ?? '0');
+  if (isNaN(cost) || cost <= 0) return { score: 20, redFlags: ['Invalid price'], margin: 0, sellPrice: 0 };
+
+  const sellPrice = parseFloat((cost * 3).toFixed(2));
+  const margin = Math.round(((sellPrice - cost) / sellPrice) * 100);
+
+  // Margin scoring
+  if (margin >= 65) score += 20;
+  else if (margin >= 50) score += 10;
+  else if (margin < 35) { score -= 15; redFlags.push('Low margin'); }
+
+  // Price point scoring (sell price)
+  if (sellPrice >= 10 && sellPrice <= 50) score += 10;
+  else if (sellPrice >= 5 && sellPrice < 10) score += 3;
+  else if (sellPrice > 80) score -= 5;
+  else if (sellPrice < 5) { score -= 10; redFlags.push('Too cheap'); }
+
+  // Weight scoring
+  const weight = parseFloat(p.productWeight ?? '0');
+  if (weight > 2) { score -= 10; redFlags.push('Heavy (>2kg)'); }
+  else if (weight > 1) score -= 5;
+  else if (weight < 0.3) score += 5;
+
+  // Red flag keywords
+  const title = (p.productNameEn ?? '').toLowerCase();
+  if (FRAGILE.some(f => title.includes(f))) { score -= 10; redFlags.push('Fragile material'); }
+  if (BATTERY.some(b => title.includes(b))) { score -= 10; redFlags.push('Battery (customs risk)'); }
+  if (BRANDED.some(b => title.includes(b))) { score -= 30; redFlags.push('Trademark risk'); }
+  if (LIQUID.some(l => title.includes(l))) { score -= 5; redFlags.push('Liquid (shipping risk)'); }
+
+  score = Math.max(0, Math.min(100, Math.round(score)));
+  return { score, redFlags, margin, sellPrice };
+}
+
+export async function GET(req: NextRequest) {
+  const session = await getSession();
+  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+  const { searchParams } = new URL(req.url);
+  const niche = searchParams.get('niche') ?? 'all';
+  const q = searchParams.get('q') ?? NICHE_KEYWORDS[niche] ?? 'trending';
+  const page = parseInt(searchParams.get('page') ?? '1');
+
+  const cacheKey = `cj:products:${niche}:${q}:${page}`;
+  const cached = cacheGet<unknown[]>(cacheKey);
+  if (cached) return NextResponse.json({ products: cached, _cached: true });
+
+  // Get CJ credentials from settings
+  const emailRow = db.prepare("SELECT value FROM settings WHERE key = 'cj_email'").get() as { value: string } | undefined;
+  const passRow = db.prepare("SELECT value FROM settings WHERE key = 'cj_password'").get() as { value: string } | undefined;
+
+  if (!emailRow || !passRow) {
+    return NextResponse.json({ error: 'CJ API not configured. Add cj_email and cj_password in Settings.', products: [] });
+  }
+
+  try {
+    const token = await getCJToken(emailRow.value, passRow.value);
+    if (!token) return NextResponse.json({ error: 'CJ authentication failed', products: [] });
+
+    const params = new URLSearchParams({
+      productName: q,
+      pageNum: String(page),
+      pageSize: '20',
+    });
+
+    const res = await fetch(`${CJ_BASE}/v1/product/list?${params}`, {
+      headers: { 'CJ-Access-Token': token },
+    });
+
+    if (!res.ok) throw new Error(`CJ API ${res.status}`);
+    const data = await res.json();
+
+    if (String(data.code) !== '200') throw new Error(data.message ?? 'CJ error');
+
+    const rawList: CJProduct[] = data.data?.list ?? [];
+
+    const products = rawList.map(p => {
+      const { score, redFlags, margin, sellPrice } = scoreProduct(p);
+      return {
+        id: p.pid,
+        title: p.productNameEn,
+        category: p.categoryName ?? '',
+        cjPrice: parseFloat(p.sellPrice ?? '0'),
+        sellPrice,
+        margin,
+        weight: parseFloat(p.productWeight ?? '0'),
+        image: p.productImage ?? '',
+        url: `https://cjdropshipping.com/product/-p-${p.pid}.html`,
+        score,
+        redFlags,
+        niche,
+      };
+    }).sort((a, b) => b.score - a.score);
+
+    cacheSet(cacheKey, products);
+    return NextResponse.json({ products });
+  } catch (e: unknown) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : 'CJ fetch failed', products: [] });
+  }
+}

@@ -21,6 +21,8 @@ interface Settings {
   shopify_client_secret?: string;
   meta_account_id?: string;
   meta_system_user_token?: string;
+  cj_email?: string;
+  cj_password?: string;
 }
 
 function SettingsInner() {
@@ -383,6 +385,19 @@ function SettingsInner() {
             }}>
               From Partners Dashboard &rarr; your app &rarr; Settings &rarr; Credentials
             </div>
+          </Section>
+
+          <Section title="CJ Dropshipping API">
+            <div style={{
+              fontSize: 11, color: 'var(--text-muted)', marginBottom: 16,
+              padding: '8px 10px', background: 'rgba(52,211,153,0.06)',
+              border: '1px solid rgba(52,211,153,0.15)', borderRadius: 6, lineHeight: 1.7,
+            }}>
+              Get your credentials at <strong style={{ color: 'var(--text)' }}>developers.cjdropshipping.com</strong>.
+              Used by the Viral Product Tracker to search niche products.
+            </div>
+            {field('CJ Email', 'cj_email', 'your@email.com', 'text')}
+            {field('CJ Password', 'cj_password', '••••••••')}
           </Section>
 
           <Section title="AI API Keys">
