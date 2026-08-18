@@ -1,9 +1,12 @@
 const BUFFER_API = 'https://api.buffer.com/graphql';
 
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+
 export async function bufferQuery<T = unknown>(
   apiKey: string,
   query: string,
   variables?: Record<string, unknown>,
+  _retry = 0,
 ): Promise<{ data?: T; errors?: { message: string }[] }> {
   const res = await fetch(BUFFER_API, {
     method: 'POST',
@@ -13,6 +16,14 @@ export async function bufferQuery<T = unknown>(
     },
     body: JSON.stringify({ query, variables: variables ?? {} }),
   });
+
+  if (res.status === 429 && _retry < 4) {
+    const retryAfter = Number(res.headers.get('Retry-After') ?? 0);
+    const wait = retryAfter > 0 ? retryAfter * 1000 : Math.min(1000 * 2 ** _retry, 16000);
+    await sleep(wait);
+    return bufferQuery<T>(apiKey, query, variables, _retry + 1);
+  }
+
   if (!res.ok) throw new Error(`Buffer API ${res.status}`);
   return res.json();
 }

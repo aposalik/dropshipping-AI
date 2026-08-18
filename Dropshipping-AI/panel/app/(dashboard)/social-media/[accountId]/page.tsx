@@ -349,14 +349,21 @@ export default function AccountDashboardPage({ params }: { params: Promise<{ acc
       setChannels(chs);
       setLoadingChannels(false);
 
-      // Load analytics for every channel in parallel (for the overview chart)
-      const results = await Promise.all(
-        chs.map(ch =>
-          fetch(`/api/buffer/${accountId}/analytics?channelId=${ch.id}`)
-            .then(r => r.json())
-            .catch(() => ({ posts: [] }))
-        )
-      );
+      // Load analytics per channel, two at a time, to avoid 429 from Buffer
+      const BATCH = 2;
+      const results: { posts: Post[] }[] = [];
+      for (let i = 0; i < chs.length; i += BATCH) {
+        const batch = chs.slice(i, i + BATCH);
+        const batchResults = await Promise.all(
+          batch.map(ch =>
+            fetch(`/api/buffer/${accountId}/analytics?channelId=${ch.id}`)
+              .then(r => r.json())
+              .catch(() => ({ posts: [] }))
+          )
+        );
+        results.push(...batchResults);
+        if (i + BATCH < chs.length) await new Promise(r => setTimeout(r, 500));
+      }
       setAllChannelData(chs.map((ch, i) => ({ channel: ch, posts: results[i]?.posts ?? [] })));
     } catch (e: unknown) {
       setChannelError(e instanceof Error ? e.message : 'Failed to load');
