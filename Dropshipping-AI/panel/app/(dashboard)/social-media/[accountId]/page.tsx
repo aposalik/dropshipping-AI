@@ -28,7 +28,8 @@ interface Post {
   id: string;
   text: string;
   status: string;
-  scheduledAt: string;
+  scheduledAt: string | null;
+  sentAt: string | null;
   statistics: PostStats;
 }
 
@@ -64,9 +65,11 @@ function ViewsOverTimeChart({ data, loading }: { data: ChannelData[]; loading: b
     );
   }
 
+  const postDate = (p: Post) => p.sentAt ?? p.scheduledAt;
+
   const allPosts = data.flatMap(d =>
     d.posts
-      .filter(p => p.scheduledAt)
+      .filter(p => postDate(p))
       .map(p => ({ ...p, channelId: d.channel.id }))
   );
 
@@ -80,7 +83,7 @@ function ViewsOverTimeChart({ data, loading }: { data: ChannelData[]; loading: b
   }
 
   const BUCKETS = 10;
-  const dates = allPosts.map(p => new Date(p.scheduledAt).getTime());
+  const dates = allPosts.map(p => new Date(postDate(p)!).getTime());
   const minDate = Math.min(...dates);
   const maxDate = Math.max(...dates);
   const span = maxDate - minDate || 7 * 86_400_000;
@@ -92,11 +95,11 @@ function ViewsOverTimeChart({ data, loading }: { data: ChannelData[]; loading: b
   });
 
   const channelLines = data
-    .filter(d => d.posts.some(p => p.scheduledAt))
+    .filter(d => d.posts.some(p => postDate(p)))
     .map(d => {
       const buckets = Array<number>(BUCKETS).fill(0);
-      d.posts.filter(p => p.scheduledAt).forEach(p => {
-        const bi = Math.min(BUCKETS - 1, Math.floor((new Date(p.scheduledAt).getTime() - minDate) / bucketMs));
+      d.posts.filter(p => postDate(p)).forEach(p => {
+        const bi = Math.min(BUCKETS - 1, Math.floor((new Date(postDate(p)!).getTime() - minDate) / bucketMs));
         buckets[bi] += p.statistics?.impressions ?? 0;
       });
       return { channel: d.channel, buckets };
@@ -223,8 +226,9 @@ function BarChart({ posts }: { posts: Post[] }) {
         const val = post.statistics?.impressions ?? 0;
         const bH = Math.max(3, (val / max) * chartH);
         const x = i * (bW + gap);
-        const label = post.scheduledAt
-          ? new Date(post.scheduledAt).toLocaleDateString('en', { month: 'short', day: 'numeric' })
+        const postDateStr = post.sentAt ?? post.scheduledAt;
+        const label = postDateStr
+          ? new Date(postDateStr).toLocaleDateString('en', { month: 'short', day: 'numeric' })
           : `#${i + 1}`;
         return (
           <g key={post.id}>
@@ -581,7 +585,9 @@ export default function AccountDashboardPage({ params }: { params: Promise<{ acc
                               {post.text || <em style={{ opacity: 0.4 }}>No caption</em>}
                             </div>
                             <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                              {post.scheduledAt ? new Date(post.scheduledAt).toLocaleDateString('en', { dateStyle: 'medium' }) : post.status}
+                              {(post.sentAt ?? post.scheduledAt)
+                                ? new Date((post.sentAt ?? post.scheduledAt)!).toLocaleDateString('en', { dateStyle: 'medium' })
+                                : post.status}
                             </div>
                           </div>
                           <div style={{ display: 'flex', gap: 20, flexShrink: 0 }}>

@@ -1,4 +1,4 @@
-const BUFFER_API = 'https://api.buffer.com';
+const BUFFER_API = 'https://api.buffer.com/graphql';
 
 export async function bufferQuery<T = unknown>(
   apiKey: string,
@@ -58,6 +58,7 @@ export const Q_POSTS = `
           text
           status
           scheduledAt
+          sentAt
           statistics {
             impressions
             engagements

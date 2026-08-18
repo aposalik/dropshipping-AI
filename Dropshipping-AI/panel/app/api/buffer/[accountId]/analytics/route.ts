@@ -12,6 +12,7 @@ const Q_CHANNEL_ANALYTICS = `
           text
           status
           scheduledAt
+          sentAt
           statistics {
             impressions
             engagements
@@ -49,7 +50,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ acco
             id: string;
             text: string;
             status: string;
-            scheduledAt: string;
+            scheduledAt: string | null;
+            sentAt: string | null;
             statistics: {
               impressions: number;
               engagements: number;
