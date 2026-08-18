@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import db from '@/lib/db';
 import { bufferQuery, Q_ACCOUNT } from '@/lib/buffer';
+import { cacheGet, cacheSet } from '@/lib/buffer-cache';
 
 // Correct Buffer GraphQL schema:
 // - posts() takes organizationId inside PostsInput, channelIds inside filter
@@ -51,13 +52,23 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ acco
   const channelId = searchParams.get('channelId');
   if (!channelId) return NextResponse.json({ error: 'channelId required' }, { status: 400 });
 
-  try {
-    // Step 1 — get org ID (required by PostsInput)
-    const accResult = await bufferQuery<{
-      account: { organizations: { id: string }[] };
-    }>(account.api_key, Q_ACCOUNT);
+  const cacheKey = `analytics:${accountId}:${channelId}`;
+  const cached = cacheGet<{ posts: unknown[]; totals: ReturnType<typeof emptyTotals> }>(cacheKey);
+  if (cached) return NextResponse.json({ ...cached, _cached: true });
 
-    const orgId = accResult.data?.account?.organizations?.[0]?.id;
+  try {
+    // Step 1 — get org ID (reuse cached value if available)
+    const orgCacheKey = `orgid:${accountId}`;
+    let orgId = cacheGet<string>(orgCacheKey);
+
+    if (!orgId) {
+      const accResult = await bufferQuery<{
+        account: { organizations: { id: string }[] };
+      }>(account.api_key, Q_ACCOUNT);
+      orgId = accResult.data?.account?.organizations?.[0]?.id ?? null;
+      if (orgId) cacheSet(orgCacheKey, orgId);
+    }
+
     if (!orgId) return NextResponse.json({ posts: [], totals: emptyTotals() });
 
     // Step 2 — fetch posts with correct schema
@@ -121,7 +132,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ acco
       emptyTotals(),
     );
 
-    return NextResponse.json({ posts, totals });
+    const response = { posts, totals };
+    cacheSet(cacheKey, response);
+    return NextResponse.json(response);
   } catch (e: unknown) {
     return NextResponse.json({ error: e instanceof Error ? e.message : 'Failed' }, { status: 500 });
   }

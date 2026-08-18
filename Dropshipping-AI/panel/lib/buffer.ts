@@ -17,9 +17,10 @@ export async function bufferQuery<T = unknown>(
     body: JSON.stringify({ query, variables: variables ?? {} }),
   });
 
-  if (res.status === 429 && _retry < 4) {
+  // Only retry once — retrying a daily cap burns quota for nothing
+  if (res.status === 429 && _retry < 1) {
     const retryAfter = Number(res.headers.get('Retry-After') ?? 0);
-    const wait = retryAfter > 0 ? retryAfter * 1000 : Math.min(1000 * 2 ** _retry, 16000);
+    const wait = retryAfter > 0 ? retryAfter * 1000 : 2000;
     await sleep(wait);
     return bufferQuery<T>(apiKey, query, variables, _retry + 1);
   }

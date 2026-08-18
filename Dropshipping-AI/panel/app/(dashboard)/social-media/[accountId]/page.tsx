@@ -328,16 +328,17 @@ export default function AccountDashboardPage({ params }: { params: Promise<{ acc
   const [loadingA, setLoadingA] = useState(false);
   const [errorA, setErrorA] = useState('');
 
-  useEffect(() => { load(); }, [accountId]);
+  useEffect(() => { load(false); }, [accountId]);
 
-  async function load() {
+  async function load(bust = false) {
     setLoadingChannels(true);
     setLoadingOverview(true);
     setChannelError('');
+    const bustParam = bust ? '?bust=1' : '';
     try {
       const [aR, cR] = await Promise.all([
         fetch(`/api/buffer/accounts/${accountId}`),
-        fetch(`/api/buffer/${accountId}/channels`),
+        fetch(`/api/buffer/${accountId}/channels${bustParam}`),
       ]);
       const aD = await aR.json();
       if (!aR.ok) throw new Error(aD.error);
@@ -413,7 +414,7 @@ export default function AccountDashboardPage({ params }: { params: Promise<{ acc
             <span style={{ color: '#10b981', fontSize: 9 }}>●</span>
             {channels.length} channel{channels.length !== 1 ? 's' : ''} connected
           </div>
-          <button onClick={load}
+          <button onClick={() => load(true)}
             style={{ fontSize: 12, color: 'var(--text-muted)', padding: '6px 14px', borderRadius: 20, border: '1px solid var(--border)', background: 'transparent', cursor: 'pointer' }}>
             ↺ Refresh
           </button>

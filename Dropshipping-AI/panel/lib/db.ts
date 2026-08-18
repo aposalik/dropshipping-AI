@@ -66,6 +66,12 @@ db.exec(`
   );
 
   CREATE INDEX IF NOT EXISTS idx_ad_alerts_resolved ON ad_alerts(resolved);
+
+  CREATE TABLE IF NOT EXISTS buffer_cache (
+    cache_key  TEXT PRIMARY KEY,
+    payload    TEXT NOT NULL,
+    cached_at  INTEGER NOT NULL
+  );
 `);
 
 export default db;

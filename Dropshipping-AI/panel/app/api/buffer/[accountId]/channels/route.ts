@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import db from '@/lib/db';
 import { bufferQuery, Q_ACCOUNT, Q_CHANNELS } from '@/lib/buffer';
+import { cacheGet, cacheSet, cacheInvalidate } from '@/lib/buffer-cache';
 
-export async function GET(_req: NextRequest, { params }: { params: Promise<{ accountId: string }> }) {
+export async function GET(req: NextRequest, { params }: { params: Promise<{ accountId: string }> }) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
@@ -13,13 +14,30 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ acc
     .get(accountId) as { api_key: string } | undefined;
   if (!account) return NextResponse.json({ error: 'Account not found' }, { status: 404 });
 
-  try {
-    // Get org ID first
-    const accResult = await bufferQuery<{
-      account: { organizations: { id: string; name: string }[] };
-    }>(account.api_key, Q_ACCOUNT);
+  const bust = new URL(req.url).searchParams.get('bust') === '1';
+  const cacheKey = `channels:${accountId}`;
 
-    const orgId = accResult.data?.account?.organizations?.[0]?.id;
+  if (bust) {
+    cacheInvalidate(`channels:${accountId}%`);
+    cacheInvalidate(`analytics:${accountId}:%`);
+  } else {
+    const cached = cacheGet<{ channels: unknown[] }>(cacheKey);
+    if (cached) return NextResponse.json({ ...cached, _cached: true });
+  }
+
+  try {
+    // Get org ID first (also cached separately so analytics route can reuse)
+    const orgCacheKey = `orgid:${accountId}`;
+    let orgId = cacheGet<string>(orgCacheKey);
+
+    if (!orgId) {
+      const accResult = await bufferQuery<{
+        account: { organizations: { id: string; name: string }[] };
+      }>(account.api_key, Q_ACCOUNT);
+      orgId = accResult.data?.account?.organizations?.[0]?.id ?? null;
+      if (orgId) cacheSet(orgCacheKey, orgId);
+    }
+
     if (!orgId) return NextResponse.json({ channels: [] });
 
     const chResult = await bufferQuery<{
@@ -37,7 +55,9 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ acc
       }[];
     }>(account.api_key, Q_CHANNELS, { input: { organizationId: orgId } });
 
-    return NextResponse.json({ channels: chResult.data?.channels ?? [] });
+    const response = { channels: chResult.data?.channels ?? [] };
+    cacheSet(cacheKey, response);
+    return NextResponse.json(response);
   } catch (e: unknown) {
     return NextResponse.json({ error: e instanceof Error ? e.message : 'Failed' }, { status: 500 });
   }
