@@ -36,6 +36,8 @@ function SettingsInner() {
   const [testResult, setTestResult] = useState<Record<number, string>>({});
   const [metaTestResult, setMetaTestResult] = useState<{ ok: boolean; message: string } | null>(null);
   const [metaTesting, setMetaTesting] = useState(false);
+  const [cjTestResult, setCjTestResult] = useState<{ ok: boolean; message: string } | null>(null);
+  const [cjTesting, setCjTesting] = useState(false);
 
   // OAuth connect form
   const [shopDomain, setShopDomain] = useState('');
@@ -52,6 +54,25 @@ function SettingsInner() {
     fetch('/api/shopify/stores').then(r => r.json()).then(d => setStores(Array.isArray(d) ? d : []));
     fetch('/api/settings').then(r => r.json()).then(d => setSettings(d || {}));
   }, [successMsg]); // re-fetch on redirect back from Shopify
+
+  async function testCjConnection() {
+    setCjTesting(true);
+    setCjTestResult(null);
+    // Save current CJ fields first
+    await fetch('/api/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cj_email: settings.cj_email, cj_password: settings.cj_password }),
+    });
+    const res = await fetch('/api/cj/test');
+    const data = await res.json();
+    if (data.ok) {
+      setCjTestResult({ ok: true, message: `Connected as ${data.email} — ${data.searchTest?.total ?? 0} products found` });
+    } else {
+      setCjTestResult({ ok: false, message: `[${data.step}] ${data.error ?? data.message ?? 'Failed'} (HTTP ${data.httpStatus ?? '?'})` });
+    }
+    setCjTesting(false);
+  }
 
   async function testMetaConnection() {
     setMetaTesting(true);
@@ -393,11 +414,35 @@ function SettingsInner() {
               padding: '8px 10px', background: 'rgba(52,211,153,0.06)',
               border: '1px solid rgba(52,211,153,0.15)', borderRadius: 6, lineHeight: 1.7,
             }}>
-              Get your credentials at <strong style={{ color: 'var(--text)' }}>developers.cjdropshipping.com</strong>.
-              Used by the Viral Product Tracker to search niche products.
+              Register at <strong style={{ color: 'var(--text)' }}>developers.cjdropshipping.com</strong> (free developer account — separate from your CJ shopping account).
+              Use your developer portal email + password here.
             </div>
-            {field('CJ Email', 'cj_email', 'your@email.com', 'text')}
-            {field('CJ Password', 'cj_password', '••••••••')}
+            {field('CJ Developer Email', 'cj_email', 'your@email.com', 'text')}
+            {field('CJ Developer Password', 'cj_password', '••••••••')}
+            {cjTestResult && (
+              <div style={{
+                marginBottom: 12, padding: '8px 12px', borderRadius: 8, fontSize: 12,
+                background: cjTestResult.ok ? 'rgba(52,211,153,0.08)' : 'rgba(248,113,113,0.08)',
+                border: `1px solid ${cjTestResult.ok ? 'rgba(52,211,153,0.25)' : 'rgba(248,113,113,0.25)'}`,
+                color: cjTestResult.ok ? 'var(--success)' : 'var(--danger)',
+                wordBreak: 'break-word',
+              }}>
+                {cjTestResult.message}
+              </div>
+            )}
+            <button
+              onClick={testCjConnection}
+              disabled={cjTesting || !settings.cj_email || !settings.cj_password}
+              style={{
+                width: '100%', padding: '10px',
+                background: 'rgba(52,211,153,0.1)', color: 'var(--success)',
+                border: '1px solid rgba(52,211,153,0.25)', borderRadius: 8,
+                fontSize: 13, fontWeight: 600, cursor: 'pointer',
+                opacity: (!settings.cj_email || !settings.cj_password) ? 0.5 : 1,
+              }}
+            >
+              {cjTesting ? 'Testing...' : 'Save & Test CJ Connection'}
+            </button>
           </Section>
 
           <Section title="AI API Keys">
