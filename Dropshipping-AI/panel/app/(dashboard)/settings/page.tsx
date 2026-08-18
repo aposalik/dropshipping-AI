@@ -19,6 +19,8 @@ interface Settings {
   default_ai_vendor?: string;
   shopify_client_id?: string;
   shopify_client_secret?: string;
+  meta_account_id?: string;
+  meta_system_user_token?: string;
 }
 
 function SettingsInner() {
@@ -30,6 +32,8 @@ function SettingsInner() {
   const [settings, setSettings] = useState<Settings>({});
   const [saved, setSaved] = useState(false);
   const [testResult, setTestResult] = useState<Record<number, string>>({});
+  const [metaTestResult, setMetaTestResult] = useState<{ ok: boolean; message: string } | null>(null);
+  const [metaTesting, setMetaTesting] = useState(false);
 
   // OAuth connect form
   const [shopDomain, setShopDomain] = useState('');
@@ -46,6 +50,27 @@ function SettingsInner() {
     fetch('/api/shopify/stores').then(r => r.json()).then(d => setStores(Array.isArray(d) ? d : []));
     fetch('/api/settings').then(r => r.json()).then(d => setSettings(d || {}));
   }, [successMsg]); // re-fetch on redirect back from Shopify
+
+  async function testMetaConnection() {
+    setMetaTesting(true);
+    setMetaTestResult(null);
+    await fetch('/api/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        meta_account_id: settings.meta_account_id,
+        meta_system_user_token: settings.meta_system_user_token,
+      }),
+    });
+    const res = await fetch('/api/meta/campaigns?date_preset=last_7d');
+    const data = await res.json();
+    if (res.ok) {
+      setMetaTestResult({ ok: true, message: `Connected — ${(data.campaigns as unknown[]).length} campaigns found` });
+    } else {
+      setMetaTestResult({ ok: false, message: data.error || 'Connection failed' });
+    }
+    setMetaTesting(false);
+  }
 
   async function saveSettings() {
     await fetch('/api/settings', {
@@ -294,6 +319,60 @@ function SettingsInner() {
 
         {/* API Keys */}
         <div>
+          <Section title="Meta Ads (Facebook & Instagram)">
+            <div style={{
+              fontSize: 11, color: 'var(--text-muted)', marginBottom: 16,
+              padding: '8px 10px', background: 'rgba(91,154,245,0.06)',
+              border: '1px solid rgba(91,154,245,0.15)', borderRadius: 6, lineHeight: 1.7,
+            }}>
+              Get these from <strong style={{ color: 'var(--text)' }}>Business Manager</strong> &rarr; System Users &rarr; Generate Token
+              (scopes: <code style={{ fontSize: 10 }}>ads_management, ads_read</code>)
+            </div>
+            <div style={{ marginBottom: 16 }}>
+              <label style={labelStyle}>Ad Account ID</label>
+              <input
+                type="text"
+                value={settings.meta_account_id || ''}
+                onChange={e => setSettings(prev => ({ ...prev, meta_account_id: e.target.value }))}
+                placeholder="act_123456789"
+                style={inputStyle}
+              />
+            </div>
+            <div style={{ marginBottom: 16 }}>
+              <label style={labelStyle}>System User Token</label>
+              <input
+                type="password"
+                value={settings.meta_system_user_token || ''}
+                onChange={e => setSettings(prev => ({ ...prev, meta_system_user_token: e.target.value }))}
+                placeholder="EAAxxxxxxxxxxxxxxx"
+                style={inputStyle}
+              />
+            </div>
+            {metaTestResult && (
+              <div style={{
+                marginBottom: 12, padding: '8px 12px', borderRadius: 8, fontSize: 12,
+                background: metaTestResult.ok ? 'rgba(52,211,153,0.08)' : 'rgba(248,113,113,0.08)',
+                border: `1px solid ${metaTestResult.ok ? 'rgba(52,211,153,0.25)' : 'rgba(248,113,113,0.25)'}`,
+                color: metaTestResult.ok ? 'var(--success)' : 'var(--danger)',
+              }}>
+                {metaTestResult.message}
+              </div>
+            )}
+            <button
+              onClick={testMetaConnection}
+              disabled={metaTesting || !settings.meta_account_id || !settings.meta_system_user_token}
+              style={{
+                width: '100%', padding: '10px',
+                background: 'rgba(91,154,245,0.1)', color: '#5b9af5',
+                border: '1px solid rgba(91,154,245,0.25)', borderRadius: 8,
+                fontSize: 13, fontWeight: 600, cursor: 'pointer',
+                opacity: (!settings.meta_account_id || !settings.meta_system_user_token) ? 0.5 : 1,
+              }}
+            >
+              {metaTesting ? 'Testing...' : 'Save & Test Connection'}
+            </button>
+          </Section>
+
           <Section title="Shopify App Credentials">
             {field('Client ID', 'shopify_client_id', '0f89cad51340e6debcca0f03c131fb07', 'text')}
             {field('Client Secret', 'shopify_client_secret', 'shpss_...')}

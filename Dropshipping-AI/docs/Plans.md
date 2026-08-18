@@ -238,3 +238,143 @@ Once we have a winning product:
 | 2 | | | | | Cut/Scale |
 | 3 | | | | | Optimize |
 | 4 | | | | | Automate |
+
+---
+
+## PANEL FEATURE: Meta Ads AI Manager
+
+> **Status: PENDING — Start after green light**
+> Platform scope: Facebook + Instagram only (no TikTok)
+> Fits into existing Next.js panel, no new frameworks needed
+
+---
+
+### Pre-Work (Your Side — Do Before Coding Starts)
+
+1. Go to **developers.facebook.com** → Create App → Business type → Add "Marketing API" product
+2. Go to **Business Manager** → System Users → Create System User → Grant Admin on your Ad Account → Generate Token with scopes: `ads_management`, `ads_read`, `business_management`
+3. Copy your **Ad Account ID** (format: `act_123456789`) and the **System User Token** (never expires — store it safely)
+4. Submit **Business Verification** — takes 3-7 days, start it early so it doesn't block coding
+
+---
+
+### Phase 1 — Connect + Read Dashboard (Day 1-2)
+
+**Goal:** See all your campaigns and their real metrics inside the panel.
+
+**What gets built:**
+
+- `lib/db.ts` — 2 new tables: `meta_accounts` (token + account ID) and `ad_alerts` (rule-triggered and AI alerts)
+- `lib/meta-ads.ts` — Meta Graph API wrapper (same pattern as existing `lib/buffer.ts`)
+- **Settings page** — new "Meta Ads" section: Ad Account ID field + System User Token field + Test Connection button
+- `GET /api/meta/campaigns` — pulls all campaigns with metrics: spend, impressions, CTR, CPC, ROAS, frequency
+- **Sidebar** — new "Ad Manager" nav item
+- `/ad-manager` page:
+  - Top row stat tiles: Total Spend / Active Campaigns / Average ROAS / Open Alerts
+  - Campaign cards: name, status badge, spend, CTR, ROAS, frequency, Pause/Resume button
+  - Date range selector: Today / Last 7 Days / Last 30 Days
+
+**Meta API calls used:**
+```
+GET /act_{ACCOUNT_ID}/campaigns
+    ?fields=id,name,status,daily_budget,
+            insights.date_preset(last_7d){
+              spend,impressions,clicks,ctr,cpc,frequency,reach,
+              actions,action_values
+            }
+```
+
+---
+
+### Phase 2 — Controls + Drill-Down (Day 3)
+
+**Goal:** Pause/resume anything, and drill into ad sets and individual ads.
+
+**What gets built:**
+
+- `POST /api/meta/campaigns/[id]/toggle` — pause or resume a campaign, ad set, or ad
+- `GET /api/meta/campaigns/[id]/adsets` — ad sets inside a campaign with their own metrics + targeting summary (country, age, interests)
+- Expandable **Ad Sets section** per campaign card: each ad set shows metrics + targeting + Pause/Resume
+- Individual ad count shown per ad set
+
+---
+
+### Phase 3 — AI Brain (Day 4-6)
+
+**Goal:** AI tells you what's wrong, what's working, and what to do next — without you having to think about it manually.
+
+**Rule Engine** (`POST /api/meta/rules/run` — runs on demand or on a schedule):
+
+| Rule | Trigger | What Happens |
+|------|---------|--------------|
+| ROAS Floor | 3-day trailing ROAS < 1.5 | Critical alert, one-click auto-pause option |
+| Creative Fatigue | Frequency > 3.0 AND CTR dropped >20% vs prior 7 days | Warning alert |
+| Budget Pacing | >65% of daily budget spent before noon | Warning alert (delivery issue) |
+| Zero Delivery | Campaign active but 0 impressions in 24h | Critical alert |
+
+**Claude Analysis** (`POST /api/meta/analyze`):
+- Sends last 7 days of all campaign + ad set metrics to Claude
+- Claude returns: account health (good/warning/critical), best performer, worst performer + action, audience suggestions, one thing to test next week
+- Rendered as an **AI Insights card** above the campaign grid with action buttons ("Pause this", "Increase that")
+
+**Alerts panel** (`GET /api/meta/alerts`):
+- Lists all open alerts newest-first
+- Each alert has a Resolve button
+- Alert count badge shows in sidebar next to "Ad Manager"
+
+---
+
+### Phase 4 — Campaign Creation Wizard (Day 7-8)
+
+**Goal:** Create new Facebook/Instagram campaigns directly from the panel without going to Meta Ads Manager.
+
+**What gets built:**
+
+A 4-step wizard (same pattern as existing Ad Video Creator):
+
+- **Step 1** — Campaign: name, objective (Sales), daily budget
+- **Step 2** — Audience: country (US default), age range, interests, placements (Feed / Reels / Stories)
+- **Step 3** — Creative: pick image from Shopify products (reuses existing product picker) or upload, write ad copy, pick CTA button
+- **Step 4** — Review + Launch (always starts as PAUSED — you manually activate after review)
+
+Meta requires 3 chained API calls to create a campaign: Campaign → Ad Set → Ad (each gives you an ID for the next).
+
+---
+
+### Files Created / Modified Summary
+
+```
+panel/
+├── lib/
+│   ├── db.ts                               MODIFY (2 new tables)
+│   └── meta-ads.ts                         CREATE
+├── app/
+│   ├── (dashboard)/
+│   │   ├── ad-manager/page.tsx             CREATE
+│   │   └── settings/page.tsx              MODIFY (Meta Ads section)
+│   └── api/
+│       └── meta/
+│           ├── campaigns/route.ts          CREATE
+│           ├── campaigns/[id]/
+│           │   ├── adsets/route.ts         CREATE
+│           │   └── toggle/route.ts         CREATE
+│           ├── analyze/route.ts            CREATE
+│           ├── rules/run/route.ts          CREATE
+│           └── alerts/route.ts             CREATE
+└── components/
+    └── Sidebar.tsx                         MODIFY (new nav item)
+```
+
+---
+
+### Build Order
+
+| Day | Deliverable | What You Can Do After |
+|-----|-------------|----------------------|
+| 1 | DB + lib/meta-ads.ts + Settings section | Save token, test connection |
+| 2 | /api/meta/campaigns + Sidebar + /ad-manager page | See all campaigns + metrics live |
+| 3 | Toggle route + Pause/Resume buttons + Ad Sets drill-down | Control campaigns from dashboard |
+| 4 | Rule engine + Alerts route + Alerts panel | Automated warnings firing |
+| 5 | Claude analyze route + AI Insights card | Plain-English AI analysis live |
+| 6 | Polish: date range selector, loading states, error handling | Production-ready |
+| 7-8 | Campaign creation wizard (Phase 4) | Create campaigns without Meta Ads Manager |

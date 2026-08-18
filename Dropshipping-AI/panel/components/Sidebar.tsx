@@ -1,6 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
+import { useState, useEffect } from 'react';
 
 const NAV = [
   { href: '/dashboard', label: 'Dashboard', icon: '▦' },
@@ -8,12 +9,21 @@ const NAV = [
   { href: '/products', label: 'Viral Tracker', icon: '◈' },
   { href: '/website-builder', label: 'AI Theme Builder', icon: '◧' },
   { href: '/create-ad-videos', label: 'Create Ad Videos', icon: '◑' },
+  { href: '/ad-manager', label: 'Ad Manager', icon: '◎' },
   { href: '/social-media', label: 'Social Media', icon: '◈' },
 ];
 
 export default function Sidebar() {
   const pathname = usePathname();
   const router = useRouter();
+  const [alertCount, setAlertCount] = useState(0);
+
+  useEffect(() => {
+    fetch('/api/meta/alerts?count=true')
+      .then(r => r.json())
+      .then(d => setAlertCount(d.count ?? 0))
+      .catch(() => {});
+  }, [pathname]);
 
   async function logout() {
     await fetch('/api/auth/logout', { method: 'POST' });
@@ -81,6 +91,22 @@ export default function Sidebar() {
             }}>
               <span style={{ fontSize: 16 }}>{item.icon}</span>
               {item.label}
+              {item.href === '/ad-manager' && alertCount > 0 && (
+                <span style={{
+                  marginLeft: 'auto',
+                  background: 'var(--danger)',
+                  color: '#fff',
+                  borderRadius: 20,
+                  fontSize: 9,
+                  fontWeight: 700,
+                  padding: '1px 6px',
+                  lineHeight: 1.6,
+                  minWidth: 16,
+                  textAlign: 'center',
+                }}>
+                  {alertCount}
+                </span>
+              )}
             </Link>
           );
         })}

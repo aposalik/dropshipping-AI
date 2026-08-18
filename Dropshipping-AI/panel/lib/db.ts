@@ -45,6 +45,27 @@ db.exec(`
     api_key    TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
+
+  CREATE TABLE IF NOT EXISTS meta_accounts (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id TEXT NOT NULL UNIQUE,
+    token      TEXT NOT NULL,
+    name       TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
+  CREATE TABLE IF NOT EXISTS ad_alerts (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    type        TEXT NOT NULL,
+    level       TEXT NOT NULL DEFAULT 'warning',
+    campaign_id TEXT,
+    adset_id    TEXT,
+    message     TEXT NOT NULL,
+    resolved    INTEGER NOT NULL DEFAULT 0,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_ad_alerts_resolved ON ad_alerts(resolved);
 `);
 
 export default db;
