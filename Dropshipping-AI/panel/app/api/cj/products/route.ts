@@ -32,7 +32,21 @@ interface CJTokenCache {
   expiry: number;
 }
 
-async function getCJToken(email: string, password: string): Promise<string | null> {
+function getSetting(key: string): string | null {
+  const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key) as { value: string } | undefined;
+  return row?.value?.trim() || null;
+}
+
+async function getAccessToken(): Promise<string | null> {
+  // Option 1: direct API key (format: CJxxxxxxx@api@xxxxxx)
+  const apiKey = getSetting('cj_api_key');
+  if (apiKey) return apiKey;
+
+  // Option 2: email + password → auth endpoint
+  const email = getSetting('cj_email');
+  const password = getSetting('cj_password');
+  if (!email || !password) return null;
+
   const cacheKey = 'cj_token';
   const cached = cacheGet<CJTokenCache>(cacheKey);
   if (cached && cached.expiry > Date.now() + 60_000) return cached.token;
@@ -68,24 +82,20 @@ function scoreProduct(p: CJProduct): { score: number; redFlags: string[]; margin
   const sellPrice = parseFloat((cost * 3).toFixed(2));
   const margin = Math.round(((sellPrice - cost) / sellPrice) * 100);
 
-  // Margin scoring
   if (margin >= 65) score += 20;
   else if (margin >= 50) score += 10;
   else if (margin < 35) { score -= 15; redFlags.push('Low margin'); }
 
-  // Price point scoring (sell price)
   if (sellPrice >= 10 && sellPrice <= 50) score += 10;
   else if (sellPrice >= 5 && sellPrice < 10) score += 3;
   else if (sellPrice > 80) score -= 5;
   else if (sellPrice < 5) { score -= 10; redFlags.push('Too cheap'); }
 
-  // Weight scoring
   const weight = parseFloat(p.productWeight ?? '0');
   if (weight > 2) { score -= 10; redFlags.push('Heavy (>2kg)'); }
   else if (weight > 1) score -= 5;
   else if (weight < 0.3) score += 5;
 
-  // Red flag keywords
   const title = (p.productNameEn ?? '').toLowerCase();
   if (FRAGILE.some(f => title.includes(f))) { score -= 10; redFlags.push('Fragile material'); }
   if (BATTERY.some(b => title.includes(b))) { score -= 10; redFlags.push('Battery (customs risk)'); }
@@ -109,32 +119,26 @@ export async function GET(req: NextRequest) {
   const cached = cacheGet<unknown[]>(cacheKey);
   if (cached) return NextResponse.json({ products: cached, _cached: true });
 
-  // Get CJ credentials from settings
-  const emailRow = db.prepare("SELECT value FROM settings WHERE key = 'cj_email'").get() as { value: string } | undefined;
-  const passRow = db.prepare("SELECT value FROM settings WHERE key = 'cj_password'").get() as { value: string } | undefined;
-
-  if (!emailRow || !passRow) {
-    return NextResponse.json({ error: 'CJ API not configured. Add cj_email and cj_password in Settings.', products: [] });
+  const noConfig = !getSetting('cj_api_key') && (!getSetting('cj_email') || !getSetting('cj_password'));
+  if (noConfig) {
+    return NextResponse.json({
+      error: 'CJ API not configured. Add your CJ API Key (or email + password) in Settings.',
+      products: [],
+    });
   }
 
   try {
-    const token = await getCJToken(emailRow.value, passRow.value);
-    if (!token) return NextResponse.json({ error: 'CJ authentication failed', products: [] });
+    const token = await getAccessToken();
+    if (!token) return NextResponse.json({ error: 'CJ authentication failed. Check credentials in Settings.', products: [] });
 
-    const params = new URLSearchParams({
-      productName: q,
-      pageNum: String(page),
-      pageSize: '20',
-    });
-
+    const params = new URLSearchParams({ productName: q, pageNum: String(page), pageSize: '20' });
     const res = await fetch(`${CJ_BASE}/v1/product/list?${params}`, {
       headers: { 'CJ-Access-Token': token },
     });
 
     if (!res.ok) throw new Error(`CJ API ${res.status}`);
     const data = await res.json();
-
-    if (String(data.code) !== '200') throw new Error(data.message ?? 'CJ error');
+    if (String(data.code) !== '200') throw new Error(data.message ?? `CJ error code ${data.code}`);
 
     const rawList: CJProduct[] = data.data?.list ?? [];
 

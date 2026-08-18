@@ -21,6 +21,7 @@ interface Settings {
   shopify_client_secret?: string;
   meta_account_id?: string;
   meta_system_user_token?: string;
+  cj_api_key?: string;
   cj_email?: string;
   cj_password?: string;
 }
@@ -62,7 +63,7 @@ function SettingsInner() {
     await fetch('/api/settings', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ cj_email: settings.cj_email, cj_password: settings.cj_password }),
+      body: JSON.stringify({ cj_api_key: settings.cj_api_key, cj_email: settings.cj_email, cj_password: settings.cj_password }),
     });
     const res = await fetch('/api/cj/test');
     const data = await res.json();
@@ -414,8 +415,12 @@ function SettingsInner() {
               padding: '8px 10px', background: 'rgba(52,211,153,0.06)',
               border: '1px solid rgba(52,211,153,0.15)', borderRadius: 6, lineHeight: 1.7,
             }}>
-              Register at <strong style={{ color: 'var(--text)' }}>developers.cjdropshipping.com</strong> (free developer account — separate from your CJ shopping account).
-              Use your developer portal email + password here.
+              Get your API key from <strong style={{ color: 'var(--text)' }}>developers.cjdropshipping.com</strong> &rarr; API Access.<br />
+              Format: <code style={{ fontSize: 10, background: 'rgba(0,0,0,0.2)', padding: '1px 4px', borderRadius: 3 }}>CJxxxxxxx@api@xxxxxxxxxxxxxxxx</code>
+            </div>
+            {field('CJ API Key', 'cj_api_key', 'CJxxxxxxx@api@xxxxxxxxxxxxxxxx', 'password')}
+            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 12, marginTop: -8 }}>
+              Or use email + password if you don&apos;t have an API key:
             </div>
             {field('CJ Developer Email', 'cj_email', 'your@email.com', 'text')}
             {field('CJ Developer Password', 'cj_password', '••••••••')}
@@ -432,7 +437,7 @@ function SettingsInner() {
             )}
             <button
               onClick={testCjConnection}
-              disabled={cjTesting || !settings.cj_email || !settings.cj_password}
+              disabled={cjTesting || (!settings.cj_api_key && !settings.cj_email && !settings.cj_password)}
               style={{
                 width: '100%', padding: '10px',
                 background: 'rgba(52,211,153,0.1)', color: 'var(--success)',
