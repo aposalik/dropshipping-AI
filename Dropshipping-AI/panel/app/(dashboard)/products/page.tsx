@@ -3,14 +3,15 @@ import { useState, useCallback, useRef } from 'react';
 import { LineChart, Line, ResponsiveContainer, Tooltip } from 'recharts';
 
 const NICHES = [
-  { id: 'all',       label: 'All',          icon: '◈' },
-  { id: 'pet',       label: 'Pet',          icon: '🐾' },
-  { id: 'home',      label: 'Home',         icon: '⌂' },
-  { id: 'cosmetics', label: 'Cosmetics',    icon: '✦' },
-  { id: 'gym',       label: 'Gym',          icon: '◉' },
-  { id: 'tech',      label: 'Tech',         icon: '◧' },
-  { id: 'kids',      label: 'Kids',         icon: '◑' },
-  { id: 'outdoor',   label: 'Outdoor',      icon: '◎' },
+  { id: 'recommended', label: 'Recommended', icon: '★' },
+  { id: 'all',         label: 'All',          icon: '◈' },
+  { id: 'pet',         label: 'Pet',          icon: '🐾' },
+  { id: 'home',        label: 'Home',         icon: '⌂' },
+  { id: 'cosmetics',   label: 'Cosmetics',    icon: '✦' },
+  { id: 'gym',         label: 'Gym',          icon: '◉' },
+  { id: 'tech',        label: 'Tech',         icon: '◧' },
+  { id: 'kids',        label: 'Kids',         icon: '◑' },
+  { id: 'outdoor',     label: 'Outdoor',      icon: '◎' },
 ];
 
 interface TrendData {
@@ -338,11 +339,17 @@ export default function ProductsPage() {
     setError('');
 
     try {
-      const params = new URLSearchParams({ niche: n, page: String(p) });
-      if (q.trim()) params.set('q', q.trim());
-      if (refresh) params.set('refresh', '1');
+      let url: string;
+      if (n === 'recommended') {
+        url = `/api/cj/recommended${refresh ? '?refresh=1' : ''}`;
+      } else {
+        const params = new URLSearchParams({ niche: n, page: String(p) });
+        if (q.trim()) params.set('q', q.trim());
+        if (refresh) params.set('refresh', '1');
+        url = `/api/cj/products?${params}`;
+      }
 
-      const res = await fetch(`/api/cj/products?${params}`, { signal: abortRef.current.signal });
+      const res = await fetch(url, { signal: abortRef.current.signal });
       const data = await res.json();
 
       if (data.error && !data.products?.length) {
@@ -351,8 +358,9 @@ export default function ProductsPage() {
         setHasMore(false);
       } else {
         const incoming: Product[] = data.products ?? [];
-        setProducts(p === 1 ? incoming : prev => [...prev, ...incoming]);
-        setHasMore(data.hasMore ?? incoming.length >= 50);
+        // recommended endpoint returns all at once — no pagination
+        setProducts(p === 1 || n === 'recommended' ? incoming : prev => [...prev, ...incoming]);
+        setHasMore(n === 'recommended' ? false : (data.hasMore ?? incoming.length >= 50));
       }
     } catch (e: unknown) {
       if ((e as Error).name !== 'AbortError') setError('Failed to fetch products.');

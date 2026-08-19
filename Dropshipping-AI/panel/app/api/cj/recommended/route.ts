@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import db from '@/lib/db';
 import { cacheGet, cacheSet } from '@/lib/buffer-cache';
@@ -143,13 +143,16 @@ function scoreProduct(p: CJProduct): number {
   return Math.max(0, Math.min(100, Math.round(score)));
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
+  const { searchParams } = new URL(req.url);
+  const refresh = searchParams.get('refresh') === '1';
+
   const cacheKey = 'cj:recommended:v1';
   const cached = cacheGet<unknown[]>(cacheKey);
-  if (cached) return NextResponse.json({ products: cached, _cached: true });
+  if (cached && !refresh) return NextResponse.json({ products: cached, _cached: true });
 
   const noConfig = !getSetting('cj_api_key') && (!getSetting('cj_email') || !getSetting('cj_password'));
   if (noConfig) return NextResponse.json({ products: [] });
