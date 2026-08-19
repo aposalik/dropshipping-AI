@@ -223,36 +223,34 @@ function ProductCard({
           </span>
         </div>
 
-        {/* CJ Stats — only shown when the detail API provides this data */}
-        {(product.weeklyOrders > 0 || product.reviewCount > 0 || product.reviewStar > 0) && (
-          <div style={{
-            background: 'var(--surface-2)', borderRadius: 8,
-            padding: '8px 10px', display: 'grid',
-            gridTemplateColumns: '1fr 1fr 1fr', gap: 6,
-          }}>
-            <div style={{ textAlign: 'center' }}>
-              <div style={{ fontSize: 9, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 3 }}>Weekly Orders</div>
-              {product.weeklyOrders > 0 ? (() => {
-                const hot = product.weeklyOrders >= 100;
-                const good = product.weeklyOrders >= 20;
-                const color = hot ? 'var(--success)' : good ? 'var(--warning)' : 'var(--text-muted)';
-                return <div style={{ fontSize: 13, fontWeight: 700, color }}>{hot ? '↑ ' : good ? '→ ' : '↓ '}{product.weeklyOrders}</div>;
-              })() : <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>—</div>}
-            </div>
-            <div style={{ textAlign: 'center' }}>
-              <div style={{ fontSize: 9, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 3 }}>Reviews</div>
-              {product.reviewCount > 0
-                ? <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)' }}>{product.reviewCount.toLocaleString()}</div>
-                : <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>—</div>}
-            </div>
-            <div style={{ textAlign: 'center' }}>
-              <div style={{ fontSize: 9, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 3 }}>Rating</div>
-              {product.reviewStar > 0
-                ? <div style={{ fontSize: 13, fontWeight: 700, color: product.reviewStar >= 4.5 ? 'var(--success)' : product.reviewStar >= 3.5 ? 'var(--warning)' : 'var(--danger)' }}>{product.reviewStar.toFixed(1)} ★</div>
-                : <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>—</div>}
-            </div>
+        {/* CJ Stats — populated from product detail API */}
+        <div style={{
+          background: 'var(--surface-2)', borderRadius: 8,
+          padding: '8px 10px', display: 'grid',
+          gridTemplateColumns: '1fr 1fr 1fr', gap: 6,
+        }}>
+          <div style={{ textAlign: 'center' }}>
+            <div style={{ fontSize: 9, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 3 }}>Weekly Orders</div>
+            {product.weeklyOrders > 0 ? (() => {
+              const hot = product.weeklyOrders >= 100;
+              const good = product.weeklyOrders >= 20;
+              const color = hot ? 'var(--success)' : good ? 'var(--warning)' : 'var(--text-muted)';
+              return <div style={{ fontSize: 13, fontWeight: 700, color }}>{hot ? '↑ ' : good ? '→ ' : '↓ '}{product.weeklyOrders}</div>;
+            })() : <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>—</div>}
           </div>
-        )}
+          <div style={{ textAlign: 'center' }}>
+            <div style={{ fontSize: 9, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 3 }}>Reviews</div>
+            {product.reviewCount > 0
+              ? <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)' }}>{product.reviewCount.toLocaleString()}</div>
+              : <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>—</div>}
+          </div>
+          <div style={{ textAlign: 'center' }}>
+            <div style={{ fontSize: 9, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 3 }}>Rating</div>
+            {product.reviewStar > 0
+              ? <div style={{ fontSize: 13, fontWeight: 700, color: product.reviewStar >= 4.5 ? 'var(--success)' : product.reviewStar >= 3.5 ? 'var(--warning)' : 'var(--danger)' }}>{product.reviewStar.toFixed(1)} ★</div>
+              : <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>—</div>}
+          </div>
+        </div>
 
         {/* Weight */}
         <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
