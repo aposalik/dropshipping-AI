@@ -24,7 +24,6 @@ interface CJProduct {
   sellPrice: string;
   productWeight: string;
   productImage: string;
-  remark?: string;
 }
 
 interface CJTokenCache {
@@ -38,31 +37,42 @@ function getSetting(key: string): string | null {
 }
 
 async function getAccessToken(): Promise<string | null> {
-  // Option 1: direct API key (format: CJxxxxxxx@api@xxxxxx)
-  const apiKey = getSetting('cj_api_key');
-  if (apiKey) return apiKey;
+  const cacheKey = 'cj_access_token';
+  const cached = cacheGet<CJTokenCache>(cacheKey);
+  if (cached && cached.expiry > Date.now() + 60_000) return cached.token;
 
-  // Option 2: email + password → auth endpoint
+  // Option 1: apiKey field (format: CJxxxxxxx@api@xxx)
+  const apiKey = getSetting('cj_api_key');
+  if (apiKey) {
+    const res = await fetch(`${CJ_BASE}/v1/authentication/getAccessToken`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ apiKey }),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (data.code !== 200 && String(data.code) !== '200') return null;
+    const token: string = data.data?.accessToken;
+    const expiry = new Date(data.data?.accessTokenExpiryDate ?? 0).getTime();
+    if (token) cacheSet(cacheKey, { token, expiry });
+    return token ?? null;
+  }
+
+  // Option 2: email + password
   const email = getSetting('cj_email');
   const password = getSetting('cj_password');
   if (!email || !password) return null;
-
-  const cacheKey = 'cj_token';
-  const cached = cacheGet<CJTokenCache>(cacheKey);
-  if (cached && cached.expiry > Date.now() + 60_000) return cached.token;
 
   const res = await fetch(`${CJ_BASE}/v1/authentication/getAccessToken`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email, password }),
   });
-
   if (!res.ok) return null;
   const data = await res.json();
-  if (String(data.code) !== '200') return null;
-
+  if (data.code !== 200 && String(data.code) !== '200') return null;
   const token: string = data.data?.accessToken;
-  const expiry = new Date(data.data?.tokenExpiryDate ?? 0).getTime();
+  const expiry = new Date(data.data?.accessTokenExpiryDate ?? data.data?.tokenExpiryDate ?? 0).getTime();
   if (token) cacheSet(cacheKey, { token, expiry });
   return token ?? null;
 }
@@ -122,14 +132,14 @@ export async function GET(req: NextRequest) {
   const noConfig = !getSetting('cj_api_key') && (!getSetting('cj_email') || !getSetting('cj_password'));
   if (noConfig) {
     return NextResponse.json({
-      error: 'CJ API not configured. Add your CJ API Key (or email + password) in Settings.',
+      error: 'CJ API not configured. Add your CJ API Key in Settings.',
       products: [],
     });
   }
 
   try {
     const token = await getAccessToken();
-    if (!token) return NextResponse.json({ error: 'CJ authentication failed. Check credentials in Settings.', products: [] });
+    if (!token) return NextResponse.json({ error: 'CJ authentication failed. Check your API key in Settings.', products: [] });
 
     const params = new URLSearchParams({ productName: q, pageNum: String(page), pageSize: '20' });
     const res = await fetch(`${CJ_BASE}/v1/product/list?${params}`, {
@@ -138,7 +148,7 @@ export async function GET(req: NextRequest) {
 
     if (!res.ok) throw new Error(`CJ API ${res.status}`);
     const data = await res.json();
-    if (String(data.code) !== '200') throw new Error(data.message ?? `CJ error code ${data.code}`);
+    if (data.code !== 200 && String(data.code) !== '200') throw new Error(data.message ?? `CJ error code ${data.code}`);
 
     const rawList: CJProduct[] = data.data?.list ?? [];
 

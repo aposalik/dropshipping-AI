@@ -18,62 +18,54 @@ export async function GET() {
   const password = getSetting('cj_password');
 
   if (!apiKey && (!email || !password)) {
-    return NextResponse.json({
-      ok: false,
-      step: 'settings',
-      error: 'No CJ credentials in DB. Save your API Key (or email + password) in Settings first.',
-    });
+    return NextResponse.json({ ok: false, step: 'settings', error: 'No CJ credentials found in DB. Save your API Key in Settings first.' });
   }
 
-  let token: string | null = null;
-  let authMethod = '';
+  // Clear cached token to force a fresh auth
+  db.prepare("DELETE FROM buffer_cache WHERE cache_key = 'cj_access_token'").run();
 
-  // Try API key first
-  if (apiKey) {
-    authMethod = 'api_key';
-    token = apiKey;
-  } else {
-    // Try email+password auth
-    authMethod = 'email_password';
-    db.prepare("DELETE FROM buffer_cache WHERE cache_key = 'cj_token'").run();
+  // Build auth body
+  const authBody = apiKey ? { apiKey } : { email, password };
+  const authMethod = apiKey ? 'apiKey' : 'email+password';
 
-    const authRes = await fetch(`${CJ_BASE}/v1/authentication/getAccessToken`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password }),
-    });
-    const authText = await authRes.text();
-    let authData: Record<string, unknown>;
-    try { authData = JSON.parse(authText); } catch {
-      return NextResponse.json({ ok: false, step: 'auth_parse', httpStatus: authRes.status, raw: authText.slice(0, 300) });
-    }
-    if (!authRes.ok || String(authData.code) !== '200') {
-      return NextResponse.json({ ok: false, step: 'auth', httpStatus: authRes.status, code: authData.code, message: authData.message });
-    }
-    token = (authData.data as Record<string, string>)?.accessToken ?? null;
-    if (!token) return NextResponse.json({ ok: false, step: 'auth_token', error: 'No accessToken in response', raw: authData });
+  const authRes = await fetch(`${CJ_BASE}/v1/authentication/getAccessToken`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(authBody),
+  });
+
+  const authText = await authRes.text();
+  let authData: Record<string, unknown>;
+  try { authData = JSON.parse(authText); } catch {
+    return NextResponse.json({ ok: false, step: 'auth_parse', httpStatus: authRes.status, raw: authText.slice(0, 400) });
   }
+
+  if (!authRes.ok || (authData.code !== 200 && String(authData.code) !== '200')) {
+    return NextResponse.json({ ok: false, step: 'auth', authMethod, httpStatus: authRes.status, code: authData.code, message: authData.message });
+  }
+
+  const tokenData = authData.data as Record<string, string>;
+  const token = tokenData?.accessToken;
+  const expiry = tokenData?.accessTokenExpiryDate;
+
+  if (!token) return NextResponse.json({ ok: false, step: 'token_missing', authData });
 
   // Test product search
   const searchRes = await fetch(`${CJ_BASE}/v1/product/list?productName=pet&pageNum=1&pageSize=3`, {
     headers: { 'CJ-Access-Token': token },
   });
-  const searchText = await searchRes.text();
-  let searchData: Record<string, unknown>;
-  try { searchData = JSON.parse(searchText); } catch {
-    return NextResponse.json({ ok: false, step: 'search_parse', authMethod, httpStatus: searchRes.status, raw: searchText.slice(0, 300) });
-  }
+  const searchData = await searchRes.json();
 
-  if (!searchRes.ok || String(searchData.code) !== '200') {
+  if (!searchRes.ok || (searchData.code !== 200 && String(searchData.code) !== '200')) {
     return NextResponse.json({ ok: false, step: 'search', authMethod, httpStatus: searchRes.status, code: searchData.code, message: searchData.message });
   }
 
-  const list = (searchData.data as Record<string, unknown>)?.list as { productNameEn: string; sellPrice: string }[] ?? [];
+  const list = (searchData.data?.list ?? []) as { productNameEn: string; sellPrice: string }[];
   return NextResponse.json({
     ok: true,
     authMethod,
-    tokenPreview: token.slice(0, 20) + '...',
-    searchTotal: (searchData.data as Record<string, number>)?.total ?? 0,
-    sample: list.slice(0, 2).map(p => ({ name: p.productNameEn?.slice(0, 50), price: p.sellPrice })),
+    tokenExpiry: expiry,
+    searchTotal: searchData.data?.total ?? 0,
+    sample: list.slice(0, 3).map((p) => ({ name: p.productNameEn?.slice(0, 50), price: `$${p.sellPrice}` })),
   });
 }
