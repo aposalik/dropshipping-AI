@@ -288,9 +288,9 @@ function ProductCard({
         </div>
 
         {/* Red flags */}
-        {product.redFlags.length > 0 && (
+        {(product.redFlags?.length ?? 0) > 0 && (
           <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-            {product.redFlags.map(f => (
+            {(product.redFlags ?? []).map(f => (
               <span key={f} style={{
                 background: 'rgba(248,113,113,0.1)', color: 'var(--danger)',
                 border: '1px solid rgba(248,113,113,0.25)', borderRadius: 99,

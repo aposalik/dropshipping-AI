@@ -113,20 +113,21 @@ const BATTERY = ['battery', 'lithium', 'li-ion', 'lipo'];
 const BRANDED = ['nike', 'adidas', 'apple', 'samsung', 'gucci', 'louis vuitton', 'rolex', 'chanel', 'prada', 'versace'];
 const LIQUID = ['liquid', 'gel', 'serum', 'aerosol', 'spray'];
 
-function scoreProduct(p: CJProduct): number {
+function scoreProduct(p: CJProduct): { score: number; redFlags: string[] } {
   let score = 50;
+  const redFlags: string[] = [];
   const cost = parseFloat(p.sellPrice ?? '0');
-  if (isNaN(cost) || cost <= 0) return 10;
+  if (isNaN(cost) || cost <= 0) return { score: 10, redFlags: ['Invalid price'] };
   const sellPrice = cost * 3;
   const margin = ((sellPrice - cost) / sellPrice) * 100;
   if (margin >= 65) score += 20;
   else if (margin >= 50) score += 10;
-  else if (margin < 35) score -= 15;
+  else if (margin < 35) { score -= 15; redFlags.push('Low margin'); }
   if (sellPrice >= 10 && sellPrice <= 50) score += 10;
-  else if (sellPrice < 5) score -= 10;
+  else if (sellPrice < 5) { score -= 10; redFlags.push('Too cheap'); }
   const rawWeight = parseFloat(p.productWeight ?? '0');
   const weight = rawWeight > 20 ? rawWeight / 1000 : rawWeight;
-  if (weight > 2) score -= 10;
+  if (weight > 2) { score -= 10; redFlags.push('Heavy (>2kg)'); }
   else if (weight < 0.3) score += 5;
   const weekly = p.weeklyOrderAmount ?? 0;
   if (weekly >= 100) score += 15;
@@ -136,11 +137,11 @@ function scoreProduct(p: CJProduct): number {
   if (star >= 4.5) score += 5;
   else if (star > 0 && star < 3.5) score -= 5;
   const title = (p.productNameEn ?? '').toLowerCase();
-  if (FRAGILE.some(f => title.includes(f))) score -= 10;
-  if (BATTERY.some(b => title.includes(b))) score -= 10;
-  if (BRANDED.some(b => title.includes(b))) score -= 30;
-  if (LIQUID.some(l => title.includes(l))) score -= 5;
-  return Math.max(0, Math.min(100, Math.round(score)));
+  if (FRAGILE.some(f => title.includes(f))) { score -= 10; redFlags.push('Fragile material'); }
+  if (BATTERY.some(b => title.includes(b))) { score -= 10; redFlags.push('Battery (customs risk)'); }
+  if (BRANDED.some(b => title.includes(b))) { score -= 30; redFlags.push('Trademark risk'); }
+  if (LIQUID.some(l => title.includes(l))) { score -= 5; redFlags.push('Liquid (shipping risk)'); }
+  return { score: Math.max(0, Math.min(100, Math.round(score))), redFlags };
 }
 
 export async function GET(req: NextRequest) {
@@ -186,7 +187,7 @@ export async function GET(req: NextRequest) {
 
     // Score with list data first, take top 24, enrich with detail API
     const preScored = raw
-      .map(p => ({ p, score: scoreProduct(p) }))
+      .map(p => ({ p, score: scoreProduct(p).score }))
       .sort((a, b) => b.score - a.score)
       .slice(0, 24)
       .map(x => x.p);
@@ -209,6 +210,7 @@ export async function GET(req: NextRequest) {
       const cost = parseFloat(p.sellPrice ?? '0');
       const sellPrice = parseFloat((cost * 3).toFixed(2));
       const margin = Math.round(((sellPrice - cost) / sellPrice) * 100);
+      const { score, redFlags } = scoreProduct(enriched);
       return {
         id: p.pid,
         title: p.productNameEn,
@@ -219,7 +221,8 @@ export async function GET(req: NextRequest) {
         weight: weightKg,
         image: p.productImage ?? '',
         url: `https://cjdropshipping.com/product/-p-${p.pid}.html`,
-        score: scoreProduct(enriched),
+        score,
+        redFlags,
         weeklyOrders: enriched.weeklyOrderAmount ?? 0,
         reviewCount: enriched.productReviewCount ?? 0,
         reviewStar: enriched.productReviewStar ?? 0,
