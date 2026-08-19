@@ -322,6 +322,7 @@ function ProductCard({
 }
 
 export default function ProductsPage() {
+  const [source, setSource] = useState<'cj' | 'zendrop'>('cj');
   const [niche, setNiche] = useState('all');
   const [search, setSearch] = useState('');
   const [products, setProducts] = useState<Product[]>([]);
@@ -331,7 +332,7 @@ export default function ProductsPage() {
   const [hasMore, setHasMore] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
 
-  const fetchProducts = useCallback(async (n: string, q: string, p: number, refresh = false) => {
+  const fetchProducts = useCallback(async (n: string, q: string, p: number, refresh = false, src?: 'cj' | 'zendrop') => {
     if (abortRef.current) abortRef.current.abort();
     abortRef.current = new AbortController();
 
@@ -340,7 +341,13 @@ export default function ProductsPage() {
 
     try {
       let url: string;
-      if (n === 'recommended') {
+      const activeSrc = src ?? source;
+      if (activeSrc === 'zendrop') {
+        const params = new URLSearchParams({ page: String(p) });
+        if (q.trim()) params.set('q', q.trim());
+        if (refresh) params.set('refresh', '1');
+        url = `/api/zendrop/products?${params}`;
+      } else if (n === 'recommended') {
         url = `/api/cj/recommended${refresh ? '?refresh=1' : ''}`;
       } else {
         const params = new URLSearchParams({ niche: n, page: String(p) });
@@ -358,7 +365,6 @@ export default function ProductsPage() {
         setHasMore(false);
       } else {
         const incoming: Product[] = data.products ?? [];
-        // recommended endpoint returns all at once — no pagination
         setProducts(p === 1 || n === 'recommended' ? incoming : prev => [...prev, ...incoming]);
         setHasMore(n === 'recommended' ? false : (data.hasMore ?? incoming.length >= 50));
       }
@@ -367,7 +373,7 @@ export default function ProductsPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [source]);
 
   const handleSearch = () => {
     setPage(1);
@@ -420,12 +426,44 @@ export default function ProductsPage() {
     <div>
       {/* Header */}
       <div style={{ marginBottom: 24 }}>
-        <h1 style={{ fontSize: 22, fontWeight: 700, margin: '0 0 4px' }}>Viral Product Tracker</h1>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-          <p style={{ color: 'var(--text-muted)', fontSize: 14, margin: 0 }}>
-            Find niche products from CJ Dropshipping. Scored by margin, weight, and risk.
-          </p>
-          <ScoreInfoTooltip />
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+          <div>
+            <h1 style={{ fontSize: 22, fontWeight: 700, margin: '0 0 4px' }}>Viral Product Tracker</h1>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+              <p style={{ color: 'var(--text-muted)', fontSize: 14, margin: 0 }}>
+                Find niche products. Scored by margin, weight, and risk.
+              </p>
+              <ScoreInfoTooltip />
+            </div>
+          </div>
+
+          {/* Source toggle */}
+          <div style={{ display: 'flex', gap: 4, background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 10, padding: 4 }}>
+            {([
+              { id: 'cj', label: 'CJ Dropshipping' },
+              { id: 'zendrop', label: 'Zendrop' },
+            ] as const).map(s => (
+              <button
+                key={s.id}
+                onClick={() => {
+                  setSource(s.id);
+                  setProducts([]);
+                  setPage(1);
+                  setNiche('all');
+                  setSearch('');
+                  fetchProducts('all', '', 1, false, s.id);
+                }}
+                style={{
+                  padding: '6px 14px', borderRadius: 7, border: 'none',
+                  background: source === s.id ? 'var(--accent)' : 'transparent',
+                  color: source === s.id ? '#fff' : 'var(--text-muted)',
+                  fontSize: 12, fontWeight: source === s.id ? 600 : 400, cursor: 'pointer',
+                }}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -445,8 +483,8 @@ export default function ProductsPage() {
         </div>
       )}
 
-      {/* Niche tabs */}
-      <div style={{ display: 'flex', gap: 6, marginBottom: 16, flexWrap: 'wrap' }}>
+      {/* Niche tabs — CJ only */}
+      {source === 'cj' && <div style={{ display: 'flex', gap: 6, marginBottom: 16, flexWrap: 'wrap' }}>
         {NICHES.map(n => (
           <button
             key={n.id}
@@ -463,7 +501,7 @@ export default function ProductsPage() {
             <span>{n.icon}</span> {n.label}
           </button>
         ))}
-      </div>
+      </div>}
 
       {/* Search bar */}
       <div style={{ display: 'flex', gap: 8, marginBottom: 24 }}>
@@ -487,7 +525,7 @@ export default function ProductsPage() {
             cursor: loading ? 'not-allowed' : 'pointer', opacity: loading ? 0.6 : 1,
           }}
         >
-          {loading ? 'Fetching...' : 'Search CJ'}
+          {loading ? 'Fetching...' : source === 'zendrop' ? 'Search Zendrop' : 'Search CJ'}
         </button>
         {products.length > 0 && (
           <button

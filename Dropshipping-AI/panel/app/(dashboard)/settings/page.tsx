@@ -24,6 +24,9 @@ interface Settings {
   cj_api_key?: string;
   cj_email?: string;
   cj_password?: string;
+  serpapi_key?: string;
+  ebay_app_id?: string;
+  zendrop_api_key?: string;
 }
 
 function SettingsInner() {
@@ -39,6 +42,8 @@ function SettingsInner() {
   const [metaTesting, setMetaTesting] = useState(false);
   const [cjTestResult, setCjTestResult] = useState<{ ok: boolean; message: string } | null>(null);
   const [cjTesting, setCjTesting] = useState(false);
+  const [zendropTestResult, setZendropTestResult] = useState<{ ok: boolean; message: string } | null>(null);
+  const [zendropTesting, setZendropTesting] = useState(false);
 
   // OAuth connect form
   const [shopDomain, setShopDomain] = useState('');
@@ -73,6 +78,23 @@ function SettingsInner() {
       setCjTestResult({ ok: false, message: `[${data.step}] ${data.error ?? data.message ?? 'Failed'} (HTTP ${data.httpStatus ?? '?'})` });
     }
     setCjTesting(false);
+  }
+
+  async function testZendropConnection() {
+    setZendropTesting(true);
+    setZendropTestResult(null);
+    await fetch('/api/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ zendrop_api_key: settings.zendrop_api_key }),
+    });
+    const res = await fetch('/api/zendrop/test');
+    const data = await res.json();
+    setZendropTestResult(data.ok
+      ? { ok: true, message: data.message ?? 'Connected successfully' }
+      : { ok: false, message: data.error ?? 'Connection failed' }
+    );
+    setZendropTesting(false);
   }
 
   async function testMetaConnection() {
@@ -448,6 +470,56 @@ function SettingsInner() {
             >
               {cjTesting ? 'Testing...' : 'Save & Test CJ Connection'}
             </button>
+          </Section>
+
+          <Section title="Zendrop">
+            <div style={{
+              fontSize: 11, color: 'var(--text-muted)', marginBottom: 16,
+              padding: '8px 10px', background: 'rgba(124,106,247,0.06)',
+              border: '1px solid rgba(124,106,247,0.15)', borderRadius: 6, lineHeight: 1.7,
+            }}>
+              Generate a token at <strong style={{ color: 'var(--text)' }}>app.zendrop.com</strong> &rarr; Settings &rarr; API &rarr; Create Token.<br />
+              Select all scopes: <code style={{ fontSize: 10 }}>catalog:read, my_products, orders, stores, billing</code>
+            </div>
+            {field('Zendrop API Token', 'zendrop_api_key', 'zdp_...')}
+            {zendropTestResult && (
+              <div style={{
+                marginBottom: 12, padding: '8px 12px', borderRadius: 8, fontSize: 12,
+                background: zendropTestResult.ok ? 'rgba(52,211,153,0.08)' : 'rgba(248,113,113,0.08)',
+                border: `1px solid ${zendropTestResult.ok ? 'rgba(52,211,153,0.25)' : 'rgba(248,113,113,0.25)'}`,
+                color: zendropTestResult.ok ? 'var(--success)' : 'var(--danger)',
+              }}>
+                {zendropTestResult.message}
+              </div>
+            )}
+            <button
+              onClick={testZendropConnection}
+              disabled={zendropTesting || !settings.zendrop_api_key}
+              style={{
+                width: '100%', padding: '10px',
+                background: 'rgba(124,106,247,0.1)', color: '#7c6af7',
+                border: '1px solid rgba(124,106,247,0.25)', borderRadius: 8,
+                fontSize: 13, fontWeight: 600, cursor: 'pointer',
+                opacity: !settings.zendrop_api_key ? 0.5 : 1,
+              }}
+            >
+              {zendropTesting ? 'Testing...' : 'Save & Test Zendrop Connection'}
+            </button>
+          </Section>
+
+          <Section title="Product Trends API">
+            <div style={{
+              fontSize: 11, color: 'var(--text-muted)', marginBottom: 16,
+              padding: '8px 10px', background: 'rgba(251,191,36,0.06)',
+              border: '1px solid rgba(251,191,36,0.2)', borderRadius: 6, lineHeight: 1.7,
+            }}>
+              <strong style={{ color: 'var(--text)' }}>SerpAPI</strong> — Real Google Trends data. Free tier: 250 searches/month.<br />
+              Sign up free at <strong style={{ color: 'var(--text)' }}>serpapi.com</strong> — no credit card needed.<br />
+              <strong style={{ color: 'var(--text)' }}>eBay App ID</strong> — Listing count as demand proxy. Completely free.<br />
+              Sign up at <strong style={{ color: 'var(--text)' }}>developer.ebay.com</strong> — instant approval.
+            </div>
+            {field('SerpAPI Key', 'serpapi_key', 'Get free at serpapi.com — 250 searches/month')}
+            {field('eBay App ID (Client ID)', 'ebay_app_id', 'Get free at developer.ebay.com', 'text')}
           </Section>
 
           <Section title="AI API Keys">
