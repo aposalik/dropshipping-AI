@@ -340,14 +340,43 @@ export default function ProductsPage() {
     setError('');
 
     try {
-      let url: string;
       const activeSrc = src ?? source;
+
       if (activeSrc === 'zendrop') {
-        const params = new URLSearchParams({ page: String(p) });
-        if (q.trim()) params.set('q', q.trim());
-        if (refresh) params.set('refresh', '1');
-        url = `/api/zendrop/products?${params}`;
-      } else if (n === 'recommended') {
+        // Zendrop's API is Cloudflare-protected and only works from the browser.
+        // We fetch the token from our server, then call Zendrop directly.
+        const tokenRes = await fetch('/api/zendrop/token', { signal: abortRef.current.signal });
+        if (!tokenRes.ok) {
+          const d = await tokenRes.json().catch(() => ({}));
+          setError((d as { error?: string }).error ?? 'Zendrop token not configured');
+          setProducts([]); setHasMore(false); return;
+        }
+        const { token, base } = await tokenRes.json() as { token: string; base: string };
+        const params = new URLSearchParams({ limit: '30', page: String(p) });
+        if (q.trim()) params.set('query', q.trim());
+        const zdRes = await fetch(`${base}/catalog?${params}`, {
+          headers: { 'Authorization': `Bearer ${token}`, 'Accept': 'application/json' },
+          signal: abortRef.current.signal,
+        });
+        const ct = zdRes.headers.get('content-type') ?? '';
+        if (!ct.includes('application/json')) {
+          setError('Zendrop API returned HTML — check your API base URL in Settings.');
+          setProducts([]); setHasMore(false); return;
+        }
+        const data = await zdRes.json();
+        if (!zdRes.ok) {
+          setError((data as { message?: string }).message ?? `Zendrop error ${zdRes.status}`);
+          setProducts([]); setHasMore(false); return;
+        }
+        const raw = ((data as Record<string, unknown>)?.data ?? (data as Record<string, unknown>)?.products ?? (data as Record<string, unknown>)?.items ?? []) as Product[];
+        const total = Number((data as Record<string, unknown>)?.total ?? raw.length);
+        setProducts(p === 1 ? raw : prev => [...prev, ...raw]);
+        setHasMore(p * 30 < total);
+        return;
+      }
+
+      let url: string;
+      if (n === 'recommended') {
         url = `/api/cj/recommended${refresh ? '?refresh=1' : ''}`;
       } else {
         const params = new URLSearchParams({ niche: n, page: String(p) });
@@ -359,14 +388,14 @@ export default function ProductsPage() {
       const res = await fetch(url, { signal: abortRef.current.signal });
       const data = await res.json();
 
-      if (data.error && !data.products?.length) {
-        setError(data.error);
+      if ((data as { error?: string }).error && !((data as { products?: Product[] }).products?.length)) {
+        setError((data as { error: string }).error);
         setProducts([]);
         setHasMore(false);
       } else {
-        const incoming: Product[] = data.products ?? [];
+        const incoming: Product[] = (data as { products?: Product[] }).products ?? [];
         setProducts(p === 1 || n === 'recommended' ? incoming : prev => [...prev, ...incoming]);
-        setHasMore(n === 'recommended' ? false : (data.hasMore ?? incoming.length >= 50));
+        setHasMore(n === 'recommended' ? false : ((data as { hasMore?: boolean }).hasMore ?? incoming.length >= 50));
       }
     } catch (e: unknown) {
       if ((e as Error).name !== 'AbortError') setError('Failed to fetch products.');
