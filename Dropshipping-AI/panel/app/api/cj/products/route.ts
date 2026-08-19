@@ -141,16 +141,28 @@ async function fetchDetail(pid: string, token: string): Promise<CJProductDetail>
       headers: { 'CJ-Access-Token': token },
       signal: AbortSignal.timeout(8000),
     });
-    if (!res.ok) return {};
+    if (!res.ok) {
+      console.error(`[CJ detail] HTTP ${res.status} for pid=${pid}`);
+      return {};
+    }
     const data = await res.json();
-    if (data.code !== 200 && String(data.code) !== '200') return {};
+    if (data.code !== 200 && String(data.code) !== '200') {
+      console.error(`[CJ detail] code=${data.code} msg=${data.message} pid=${pid}`);
+      return {};
+    }
+    // CJ query wraps product in data.data; log keys on first call for debugging
     const d = data.data ?? {};
+    if (pid && typeof d === 'object') {
+      console.log(`[CJ detail] pid=${pid} keys=${Object.keys(d).join(',')}`);
+      console.log(`[CJ detail] weekly=${d.weeklyOrderAmount} reviews=${d.productReviewCount} star=${d.productReviewStar}`);
+    }
     return {
-      weeklyOrderAmount: d.weeklyOrderAmount ?? undefined,
-      productReviewCount: d.productReviewCount ?? undefined,
-      productReviewStar: d.productReviewStar ?? undefined,
+      weeklyOrderAmount: typeof d.weeklyOrderAmount === 'number' ? d.weeklyOrderAmount : (parseInt(d.weeklyOrderAmount) || undefined),
+      productReviewCount: typeof d.productReviewCount === 'number' ? d.productReviewCount : (parseInt(d.productReviewCount) || undefined),
+      productReviewStar: typeof d.productReviewStar === 'number' ? d.productReviewStar : (parseFloat(d.productReviewStar) || undefined),
     };
-  } catch {
+  } catch (e) {
+    console.error(`[CJ detail] fetch threw for pid=${pid}:`, e);
     return {};
   }
 }
