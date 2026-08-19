@@ -18,6 +18,7 @@ interface TrendData {
   direction: 'rising' | 'stable' | 'declining' | 'unknown';
   data: number[];
   peak: number;
+  failed?: boolean;
 }
 
 interface Product {
@@ -33,8 +34,80 @@ interface Product {
   score: number;
   redFlags: string[];
   niche: string;
+  weeklyOrders: number;
+  reviewCount: number;
+  reviewStar: number;
   trend?: TrendData;
   trendLoading?: boolean;
+}
+
+function ScoreInfoTooltip() {
+  const [visible, setVisible] = useState(false);
+  const rows = [
+    { label: 'High profit margin (≥65%)', points: '+20', good: true },
+    { label: 'Good profit margin (50–64%)', points: '+10', good: true },
+    { label: 'Price in sweet spot ($10–$50)', points: '+10', good: true },
+    { label: 'Lightweight product (<300g)', points: '+5', good: true },
+    { label: 'Low margin (<35%)', points: '−15', good: false },
+    { label: 'Too cheap to sell (<$5)', points: '−10', good: false },
+    { label: 'Heavy to ship (>2kg)', points: '−10', good: false },
+    { label: 'Fragile material (glass, ceramic)', points: '−10', good: false },
+    { label: 'Contains battery (customs risk)', points: '−10', good: false },
+    { label: 'Liquid or spray product', points: '−5', good: false },
+    { label: 'Brand name detected (legal risk)', points: '−30', good: false },
+  ];
+  return (
+    <div style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', flexShrink: 0 }}>
+      <div
+        onMouseEnter={() => setVisible(true)}
+        onMouseLeave={() => setVisible(false)}
+        style={{
+          width: 17, height: 17, borderRadius: '50%',
+          border: '1px solid var(--border)',
+          background: 'var(--surface-2)',
+          color: 'var(--text-muted)',
+          fontSize: 10, fontWeight: 700,
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+          cursor: 'help', userSelect: 'none',
+        }}
+      >?</div>
+      {visible && (
+        <div style={{
+          position: 'absolute', bottom: 'calc(100% + 8px)', left: '50%',
+          transform: 'translateX(-50%)',
+          width: 270, background: 'var(--surface)',
+          border: '1px solid var(--border)', borderRadius: 10,
+          padding: '14px 16px', zIndex: 200,
+          boxShadow: '0 8px 32px rgba(0,0,0,0.35)',
+          pointerEvents: 'none',
+        }}>
+          <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text)', marginBottom: 6 }}>
+            How Products Are Scored
+          </div>
+          <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 10, lineHeight: 1.5 }}>
+            Every product starts at <strong style={{ color: 'var(--text)' }}>50 pts</strong>. Points are added or removed based on profitability, weight, and risk.
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+            {rows.map(r => (
+              <div key={r.label} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+                <span style={{ fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.3 }}>{r.label}</span>
+                <span style={{
+                  fontSize: 11, fontWeight: 700, whiteSpace: 'nowrap',
+                  color: r.good ? 'var(--success)' : 'var(--danger)',
+                }}>{r.points}</span>
+              </div>
+            ))}
+          </div>
+          <div style={{
+            marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--border)',
+            fontSize: 10, color: 'var(--text-muted)', lineHeight: 1.4,
+          }}>
+            Sell price = CJ cost × 3 (3× markup). Margin = profit / sell price.
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 
 function ScoreBadge({ score }: { score: number }) {
@@ -150,16 +223,47 @@ function ProductCard({
           </span>
         </div>
 
+        {/* CJ Stats — only shown when the detail API provides this data */}
+        {(product.weeklyOrders > 0 || product.reviewCount > 0 || product.reviewStar > 0) && (
+          <div style={{
+            background: 'var(--surface-2)', borderRadius: 8,
+            padding: '8px 10px', display: 'grid',
+            gridTemplateColumns: '1fr 1fr 1fr', gap: 6,
+          }}>
+            <div style={{ textAlign: 'center' }}>
+              <div style={{ fontSize: 9, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 3 }}>Weekly Orders</div>
+              {product.weeklyOrders > 0 ? (() => {
+                const hot = product.weeklyOrders >= 100;
+                const good = product.weeklyOrders >= 20;
+                const color = hot ? 'var(--success)' : good ? 'var(--warning)' : 'var(--text-muted)';
+                return <div style={{ fontSize: 13, fontWeight: 700, color }}>{hot ? '↑ ' : good ? '→ ' : '↓ '}{product.weeklyOrders}</div>;
+              })() : <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>—</div>}
+            </div>
+            <div style={{ textAlign: 'center' }}>
+              <div style={{ fontSize: 9, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 3 }}>Reviews</div>
+              {product.reviewCount > 0
+                ? <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)' }}>{product.reviewCount.toLocaleString()}</div>
+                : <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>—</div>}
+            </div>
+            <div style={{ textAlign: 'center' }}>
+              <div style={{ fontSize: 9, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 3 }}>Rating</div>
+              {product.reviewStar > 0
+                ? <div style={{ fontSize: 13, fontWeight: 700, color: product.reviewStar >= 4.5 ? 'var(--success)' : product.reviewStar >= 3.5 ? 'var(--warning)' : 'var(--danger)' }}>{product.reviewStar.toFixed(1)} ★</div>
+                : <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>—</div>}
+            </div>
+          </div>
+        )}
+
         {/* Weight */}
         <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-          Weight: {product.weight > 0 ? `${product.weight}kg` : 'unknown'}
+          Weight: {product.weight > 0 ? `${product.weight < 1 ? `${Math.round(product.weight * 1000)}g` : `${product.weight.toFixed(2)}kg`}` : 'unknown'}
         </div>
 
-        {/* Trend */}
+        {/* Trends row */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           {product.trendLoading ? (
             <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>Checking trends...</div>
-          ) : product.trend ? (
+          ) : product.trend && !product.trend.failed ? (
             <>
               <TrendBadge trend={product.trend} />
               {product.trend.data.length > 0 && (
@@ -172,12 +276,14 @@ function ProductCard({
             <button
               onClick={() => onCheckTrend(product.id, product.title.split(' ').slice(0, 3).join(' '))}
               style={{
-                background: 'transparent', border: '1px solid var(--border)',
-                color: 'var(--text-muted)', borderRadius: 6, padding: '3px 8px',
+                background: 'transparent',
+                border: `1px solid ${product.trend?.failed ? 'rgba(248,113,113,0.4)' : 'var(--border)'}`,
+                color: product.trend?.failed ? 'var(--danger)' : 'var(--text-muted)',
+                borderRadius: 6, padding: '3px 8px',
                 fontSize: 10, cursor: 'pointer', fontWeight: 600,
               }}
             >
-              Check Trends
+              {product.trend?.failed ? 'Trends unavailable — configure SerpAPI' : 'Check Trends'}
             </button>
           )}
         </div>
@@ -223,9 +329,10 @@ export default function ProductsPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
 
-  const fetchProducts = useCallback(async (n: string, q: string, p: number) => {
+  const fetchProducts = useCallback(async (n: string, q: string, p: number, refresh = false) => {
     if (abortRef.current) abortRef.current.abort();
     abortRef.current = new AbortController();
 
@@ -235,6 +342,7 @@ export default function ProductsPage() {
     try {
       const params = new URLSearchParams({ niche: n, page: String(p) });
       if (q.trim()) params.set('q', q.trim());
+      if (refresh) params.set('refresh', '1');
 
       const res = await fetch(`/api/cj/products?${params}`, { signal: abortRef.current.signal });
       const data = await res.json();
@@ -242,8 +350,11 @@ export default function ProductsPage() {
       if (data.error && !data.products?.length) {
         setError(data.error);
         setProducts([]);
+        setHasMore(false);
       } else {
-        setProducts(p === 1 ? (data.products ?? []) : prev => [...prev, ...(data.products ?? [])]);
+        const incoming: Product[] = data.products ?? [];
+        setProducts(p === 1 ? incoming : prev => [...prev, ...incoming]);
+        setHasMore(data.hasMore ?? incoming.length >= 50);
       }
     } catch (e: unknown) {
       if ((e as Error).name !== 'AbortError') setError('Failed to fetch products.');
@@ -255,6 +366,12 @@ export default function ProductsPage() {
   const handleSearch = () => {
     setPage(1);
     fetchProducts(niche, search, 1);
+  };
+
+  const handleRefresh = () => {
+    setPage(1);
+    setProducts([]);
+    fetchProducts(niche, search, 1, true);
   };
 
   const handleNiche = (n: string) => {
@@ -271,7 +388,7 @@ export default function ProductsPage() {
   };
 
   const checkTrend = async (id: string, keyword: string) => {
-    setProducts(prev => prev.map(p => p.id === id ? { ...p, trendLoading: true } : p));
+    setProducts(prev => prev.map(p => p.id === id ? { ...p, trendLoading: true, trend: undefined } : p));
     try {
       const res = await fetch(`/api/trends?q=${encodeURIComponent(keyword)}`);
       const trend = await res.json();
@@ -298,9 +415,12 @@ export default function ProductsPage() {
       {/* Header */}
       <div style={{ marginBottom: 24 }}>
         <h1 style={{ fontSize: 22, fontWeight: 700, margin: '0 0 4px' }}>Viral Product Tracker</h1>
-        <p style={{ color: 'var(--text-muted)', fontSize: 14, margin: 0 }}>
-          Find niche products from CJ Dropshipping. Scored by margin, weight, and risk.
-        </p>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+          <p style={{ color: 'var(--text-muted)', fontSize: 14, margin: 0 }}>
+            Find niche products from CJ Dropshipping. Scored by margin, weight, and risk.
+          </p>
+          <ScoreInfoTooltip />
+        </div>
       </div>
 
       {/* Stats row (shown when products loaded) */}
@@ -316,17 +436,6 @@ export default function ProductsPage() {
               <div style={{ fontSize: 18, fontWeight: 700, color: s.color ?? 'var(--text)' }}>{s.value}</div>
             </div>
           ))}
-          <button
-            onClick={checkAllTrends}
-            style={{
-              padding: '10px 16px', background: 'rgba(91,154,245,0.1)',
-              border: '1px solid rgba(91,154,245,0.3)', borderRadius: 10,
-              color: 'var(--accent-2)', fontSize: 13, cursor: 'pointer', fontWeight: 600,
-              alignSelf: 'center',
-            }}
-          >
-            Check Trends (Top 6)
-          </button>
         </div>
       )}
 
@@ -374,6 +483,21 @@ export default function ProductsPage() {
         >
           {loading ? 'Fetching...' : 'Search CJ'}
         </button>
+        {products.length > 0 && (
+          <button
+            onClick={handleRefresh}
+            disabled={loading}
+            title="Bypass cache and fetch fresh results from CJ"
+            style={{
+              padding: '9px 14px', background: 'var(--surface)',
+              border: '1px solid var(--border)', borderRadius: 8,
+              color: 'var(--text-muted)', fontSize: 13, fontWeight: 600,
+              cursor: loading ? 'not-allowed' : 'pointer', opacity: loading ? 0.6 : 1,
+            }}
+          >
+            Refresh
+          </button>
+        )}
       </div>
 
       {/* Error */}
@@ -410,17 +534,23 @@ export default function ProductsPage() {
             ))}
           </div>
           <div style={{ textAlign: 'center', marginTop: 24 }}>
-            <button
-              onClick={handleLoadMore}
-              disabled={loading}
-              style={{
-                padding: '10px 28px', background: 'var(--surface)',
-                border: '1px solid var(--border)', borderRadius: 8,
-                color: 'var(--text-muted)', fontSize: 13, cursor: loading ? 'not-allowed' : 'pointer',
-              }}
-            >
-              {loading ? 'Loading...' : 'Load More'}
-            </button>
+            {hasMore ? (
+              <button
+                onClick={handleLoadMore}
+                disabled={loading}
+                style={{
+                  padding: '10px 28px', background: 'var(--surface)',
+                  border: '1px solid var(--border)', borderRadius: 8,
+                  color: 'var(--text-muted)', fontSize: 13, cursor: loading ? 'not-allowed' : 'pointer',
+                }}
+              >
+                {loading ? 'Loading...' : 'Load More'}
+              </button>
+            ) : (
+              <div style={{ fontSize: 12, color: 'var(--text-muted)', padding: '10px 0' }}>
+                All {products.length} products shown — try a different keyword for more results
+              </div>
+            )}
           </div>
         </>
       ) : !loading && !error ? (
@@ -433,13 +563,8 @@ export default function ProductsPage() {
           <div style={{ color: 'var(--text-muted)', fontSize: 14, marginBottom: 20 }}>
             Select a niche tab or type a keyword, then click Search CJ to find scored products.
           </div>
-          <div style={{ fontSize: 12, color: 'var(--text-muted)', background: 'var(--surface-2)', borderRadius: 8, padding: '12px 16px', display: 'inline-block', textAlign: 'left' }}>
-            <div style={{ fontWeight: 600, marginBottom: 6 }}>Score Algorithm:</div>
-            <div>Start: 50 pts</div>
-            <div>Margin &ge;65%: +20 pts</div>
-            <div>Sell price $10–$50: +10 pts</div>
-            <div>Weight &lt;300g: +5 pts</div>
-            <div>Red flags (fragile/battery/branded): -5 to -30 pts</div>
+          <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+            Hover the <strong style={{ color: 'var(--text)' }}>?</strong> next to the page title to see how products are scored.
           </div>
         </div>
       ) : loading && products.length === 0 ? (
