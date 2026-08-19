@@ -27,6 +27,7 @@ interface Settings {
   serpapi_key?: string;
   ebay_app_id?: string;
   zendrop_api_key?: string;
+  zendrop_api_base?: string;
 }
 
 function SettingsInner() {
@@ -86,14 +87,23 @@ function SettingsInner() {
     await fetch('/api/settings', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ zendrop_api_key: settings.zendrop_api_key }),
+      body: JSON.stringify({
+        zendrop_api_key: settings.zendrop_api_key,
+        zendrop_api_base: settings.zendrop_api_base || null,
+      }),
     });
     const res = await fetch('/api/zendrop/test');
     const data = await res.json();
-    setZendropTestResult(data.ok
-      ? { ok: true, message: data.message ?? 'Connected successfully' }
-      : { ok: false, message: data.error ?? 'Connection failed' }
-    );
+    let message = data.ok
+      ? (data.message ?? 'Connected successfully')
+      : (data.error ?? 'Connection failed');
+    if (!data.ok && data.probeResults) {
+      const statuses = (data.probeResults as { base: string; status: number | null }[])
+        .map(r => `${r.base.replace('https://', '')}: ${r.status ?? 'err'}`)
+        .join(' | ');
+      message += ` [${statuses}]`;
+    }
+    setZendropTestResult({ ok: !!data.ok, message });
     setZendropTesting(false);
   }
 
@@ -482,6 +492,7 @@ function SettingsInner() {
               Select all scopes: <code style={{ fontSize: 10 }}>catalog:read, my_products, orders, stores, billing</code>
             </div>
             {field('Zendrop API Token', 'zendrop_api_key', 'zdp_...')}
+            {field('Zendrop API Base URL (optional)', 'zendrop_api_base', 'https://api.zendrop.com/v1')}
             {zendropTestResult && (
               <div style={{
                 marginBottom: 12, padding: '8px 12px', borderRadius: 8, fontSize: 12,

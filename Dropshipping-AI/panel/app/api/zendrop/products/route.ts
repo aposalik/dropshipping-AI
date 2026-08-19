@@ -3,11 +3,15 @@ import { getSession } from '@/lib/auth';
 import db from '@/lib/db';
 import { cacheGet, cacheSet, cacheInvalidate } from '@/lib/buffer-cache';
 
-const ZENDROP_BASE = 'https://api.zendrop.com/v1';
+const ZENDROP_BASE_DEFAULT = 'https://api.zendrop.com/v1';
 
 function getSetting(key: string): string | null {
   const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key) as { value: string } | undefined;
   return row?.value?.trim() || null;
+}
+
+function getZendropBase(): string {
+  return getSetting('zendrop_api_base') || ZENDROP_BASE_DEFAULT;
 }
 
 interface ZendropProduct {
@@ -90,6 +94,7 @@ export async function GET(req: NextRequest) {
     const params = new URLSearchParams({ limit: '30', page: String(page) });
     if (q) params.set('query', q);
 
+    const ZENDROP_BASE = getZendropBase();
     const res = await fetch(`${ZENDROP_BASE}/catalog?${params}`, {
       headers: {
         'Authorization': `Bearer ${token}`,
@@ -98,6 +103,15 @@ export async function GET(req: NextRequest) {
       },
       signal: AbortSignal.timeout(12000),
     });
+
+    const ct = res.headers.get('content-type') ?? '';
+    if (!ct.includes('application/json')) {
+      const snippet = (await res.text()).slice(0, 80).replace(/\s+/g, ' ');
+      throw new Error(
+        `Zendrop endpoint returned HTML (status ${res.status}). ` +
+        `Set the correct API base URL in Settings → Zendrop. Snippet: ${snippet}`
+      );
+    }
 
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
