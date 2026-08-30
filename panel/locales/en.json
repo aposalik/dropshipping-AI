@@ -1,0 +1,199 @@
+{
+  "app": {
+    "name": "Sellora",
+    "tagline": "AI Commerce Platform"
+  },
+  "apiConnections": {
+    "title": "API Connections",
+    "subtitle": "Manage your connected API keys and track spend"
+  },
+  "nav": {
+    "menu": "Menu",
+    "dashboard": "Dashboard",
+    "myProducts": "My Products",
+    "viralTracker": "Viral Tracker",
+    "apiConnections": "API Keys",
+    "nicheScraper": "Niche Scraper",
+    "storeBuilder": "Store Builder",
+    "themeBuilder": "AI Theme Builder",
+    "createAdVideos": "Create Ad Videos",
+    "adManager": "Ad Manager",
+    "socialMedia": "Social Media",
+    "settings": "Settings",
+    "logout": "Logout",
+    "admin": "Admin",
+    "users": "User Management",
+    "preplarge": "PrepLarge",
+    "preplargeVideo": "Video Generator"
+  },
+  "auth": {
+    "signIn": "Sign In",
+    "signInSubtitle": "Sign in to your account",
+    "email": "Email",
+    "password": "Password",
+    "emailPlaceholder": "you@example.com",
+    "passwordPlaceholder": "Enter your password",
+    "signingIn": "Signing in...",
+    "invalidCredentials": "Invalid email or password",
+    "logoutSuccess": "Logged out successfully"
+  },
+  "common": {
+    "save": "Save",
+    "cancel": "Cancel",
+    "delete": "Delete",
+    "edit": "Edit",
+    "create": "Create",
+    "search": "Search",
+    "loading": "Loading...",
+    "noResults": "No results found",
+    "error": "Error",
+    "success": "Success",
+    "confirm": "Confirm",
+    "back": "Back",
+    "next": "Next",
+    "close": "Close",
+    "actions": "Actions",
+    "status": "Status",
+    "active": "Active",
+    "inactive": "Inactive",
+    "enabled": "Enabled",
+    "disabled": "Disabled",
+    "name": "Name",
+    "role": "Role",
+    "date": "Date",
+    "all": "All",
+    "filter": "Filter",
+    "export": "Export",
+    "import": "Import",
+    "refresh": "Refresh"
+  },
+  "theme": {
+    "light": "Light",
+    "dark": "Dark",
+    "toggle": "Toggle theme"
+  },
+  "language": {
+    "en": "English",
+    "tr": "Türkçe",
+    "switch": "Language"
+  },
+  "admin": {
+    "title": "User Management",
+    "subtitle": "Manage users and their permissions",
+    "createUser": "Create User",
+    "editUser": "Edit User",
+    "deleteUser": "Delete User",
+    "deleteConfirm": "Are you sure you want to deactivate this user?",
+    "userName": "Full Name",
+    "userEmail": "Email Address",
+    "userPassword": "Password",
+    "userRole": "Role",
+    "userLanguage": "Language",
+    "userTheme": "Theme Preference",
+    "roleAdmin": "Admin",
+    "roleCustomer": "Customer",
+    "permissions": "Permissions",
+    "permissionsSubtitle": "Control which sections this user can access",
+    "allSections": "All Sections",
+    "noUsers": "No users found",
+    "userCreated": "User created successfully",
+    "userUpdated": "User updated successfully",
+    "userDeactivated": "User deactivated"
+  },
+  "dashboard": {
+    "title": "Dashboard",
+    "welcome": "Welcome back",
+    "overview": "Overview",
+    "recentActivity": "Recent Activity",
+    "quickActions": "Quick Actions",
+    "totalProducts": "Total Products",
+    "totalStores": "Total Stores",
+    "apiUsage": "API Usage",
+    "monthlySpend": "Monthly Spend"
+  },
+  "products": {
+    "title": "My Products",
+    "subtitle": "Manage your Shopify products",
+    "addProduct": "Add Product",
+    "productName": "Product Name",
+    "price": "Price",
+    "inventory": "Inventory",
+    "status": "Status"
+  },
+  "viralTracker": {
+    "title": "Viral Tracker",
+    "subtitle": "Track trending products across platforms"
+  },
+  "nicheScraper": {
+    "title": "Niche Scraper",
+    "subtitle": "Discover profitable niches"
+  },
+  "storeBuilder": {
+    "title": "Store Builder",
+    "subtitle": "Build your store in minutes"
+  },
+  "themeBuilder": {
+    "title": "AI Theme Builder",
+    "subtitle": "Generate custom Shopify themes"
+  },
+  "adVideos": {
+    "title": "Create Ad Videos",
+    "subtitle": "Generate product advertisement videos"
+  },
+  "adManager": {
+    "title": "Ad Manager",
+    "subtitle": "Manage your ad campaigns",
+    "alerts": "Alerts"
+  },
+  "socialMedia": {
+    "title": "Social Media",
+    "subtitle": "Manage your social media accounts"
+  },
+  "preplarge": {
+    "title": "Video Generator",
+    "subtitle": "Generate PrepLarge social media videos",
+    "promptPlaceholder": "Describe how you want the video to look... For example: A professional showcase video of warehouse operations, product packing process and fast shipping highlight",
+    "templates": "Templates",
+    "templateWarehouse": "Warehouse Tour",
+    "templateProduct": "Product Prep",
+    "templateShipping": "Fast Shipping",
+    "templateTeam": "Team Highlight",
+    "templateBehindScenes": "Behind the Scenes",
+    "format": "Video Format",
+    "formatInstagram": "Instagram Reels (9:16)",
+    "formatYoutube": "YouTube (16:9)",
+    "uploadMedia": "Upload Photos / Videos",
+    "uploadHint": "Add reference photos or videos (optional)",
+    "brandLibrary": "Brand Library",
+    "brandLibraryHint": "Select logos, banners and brand materials",
+    "costEstimate": "Estimated Cost",
+    "estimating": "Calculating...",
+    "approve": "Approve & Generate",
+    "generating": "Generating video...",
+    "generatingStep": "Step",
+    "stepAnalyze": "Creating scene plan",
+    "stepImages": "Generating images",
+    "stepVideo": "Creating video clips",
+    "stepCompose": "Composing final video",
+    "preview": "Preview",
+    "download": "Download",
+    "newVideo": "New Video",
+    "scenes": "scenes",
+    "duration": "Video Duration",
+    "durationHint": "Shorter video = lower cost. 10-15s for quick promos, 25-35s for detailed showcases.",
+    "prompt": "Description",
+    "noLibrary": "No brand materials uploaded yet",
+    "avatar": "Avatar / Presenter",
+    "avatarHint": "Upload the person to appear in the video. The selected avatar will be used consistently across all scenes.",
+    "avatarSelected": "Avatar selected",
+    "noAvatars": "No avatars uploaded yet"
+  },
+  "settings": {
+    "title": "Settings",
+    "subtitle": "Configure your account and integrations",
+    "general": "General",
+    "integrations": "Integrations",
+    "profile": "Profile",
+    "appearance": "Appearance"
+  }
+}

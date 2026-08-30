@@ -1,0 +1,350 @@
+{%- assign current_product = product -%}
+{%- if current_product == blank or current_product == nil -%}
+  {%- assign current_product = all_products[section.settings.product_handle] -%}
+{%- endif -%}
+{%- assign product = current_product -%}
+<div class="product-hero" data-section-id="{{ section.id }}" data-section-type="product-hero">
+  <div class="product-hero__inner">
+
+    {%- comment -%} ============================================================
+        LEFT COLUMN — Gallery
+    ============================================================ {%- endcomment -%}
+    <div class="product-hero__gallery">
+
+      {%- comment -%} Main image {%- endcomment -%}
+      <div class="product-hero__main-image-wrap">
+        <img
+          id="product-main-image"
+          class="product-hero__main-image"
+          src="{{ product.featured_image | img_url: '1000x1000' }}"
+          alt="{{ product.featured_image.alt | escape | default: product.title | escape }}"
+          width="1000"
+          height="1000"
+          loading="eager"
+        >
+      </div>
+
+      {%- comment -%} Thumbnail strip {%- endcomment -%}
+      {%- if product.images.size > 1 -%}
+        <div class="product-hero__thumbs" role="list" aria-label="Product image thumbnails">
+          {%- for image in product.images -%}
+            <button
+              class="product-hero__thumb{% if forloop.first %} active{% endif %}"
+              role="listitem"
+              data-src="{{ image | img_url: '1000x1000' }}"
+              data-index="{{ forloop.index0 }}"
+              aria-label="View image {{ forloop.index }}"
+              aria-pressed="{% if forloop.first %}true{% else %}false{% endif %}"
+              type="button"
+            >
+              <img
+                src="{{ image | img_url: '200x200' }}"
+                alt="{{ image.alt | escape | default: product.title | escape }}"
+                width="200"
+                height="200"
+                loading="lazy"
+              >
+            </button>
+          {%- endfor -%}
+        </div>
+      {%- endif -%}
+
+    </div>
+    {%- comment -%} /LEFT COLUMN {%- endcomment -%}
+
+    {%- comment -%} ============================================================
+        RIGHT COLUMN — Product info
+    ============================================================ {%- endcomment -%}
+    <div class="product-hero__info">
+
+      {%- comment -%} 1. Rating bar {%- endcomment -%}
+      <div class="product-hero__rating" aria-label="Rated 4.9 out of 5 — 2,847 reviews">
+        <span class="product-hero__stars" aria-hidden="true">★★★★★</span>
+        <span class="product-hero__rating-score">4.9</span>
+        <span class="product-hero__review-count">(2,847 reviews)</span>
+      </div>
+
+      {%- comment -%} 2. Product title {%- endcomment -%}
+      <h1 class="product-hero__title">{{ product.title }}</h1>
+
+      {%- comment -%} 3. Benefit bullets {%- endcomment -%}
+      <ul class="product-hero__bullets" aria-label="Key benefits">
+        {%- assign bullets = section.settings.bullet_1 | append: '||'
+                           | append: section.settings.bullet_2 | append: '||'
+                           | append: section.settings.bullet_3 | append: '||'
+                           | append: section.settings.bullet_4 | append: '||'
+                           | append: section.settings.bullet_5
+                           | split: '||' -%}
+        {%- for bullet in bullets -%}
+          {%- unless bullet == blank -%}
+            <li class="product-hero__bullet">{{ bullet }}</li>
+          {%- endunless -%}
+        {%- endfor -%}
+      </ul>
+
+      {%- comment -%} 4. Price block {%- endcomment -%}
+      {%- assign variant = product.selected_or_first_available_variant -%}
+      <div class="product-hero__price" id="product-price-block">
+        <span class="product-hero__price-current">
+          {{ variant.price | money }}
+        </span>
+        {%- if variant.compare_at_price > variant.price -%}
+          <s class="product-hero__price-compare">
+            {{ variant.compare_at_price | money }}
+          </s>
+          {%- assign savings_pct = variant.compare_at_price | minus: variant.price
+                                    | times: 100
+                                    | divided_by: variant.compare_at_price
+                                    | round -%}
+          <span class="product-hero__save-badge">Save {{ savings_pct }}%</span>
+        {%- endif -%}
+      </div>
+
+      {%- comment -%} 5. Bundle selector {%- endcomment -%}
+      {%- assign disc2 = section.settings.bundle_2_discount | default: 10 -%}
+      {%- assign disc3 = section.settings.bundle_3_discount | default: 20 -%}
+
+      {%- comment -%} Price math (Liquid integer arithmetic, cents) {%- endcomment -%}
+      {%- assign price_1x   = variant.price -%}
+      {%- assign mult2      = disc2 | times: -1 | plus: 100 -%}
+      {%- assign price_2x   = variant.price | times: 2 | times: mult2 | divided_by: 100 -%}
+      {%- assign mult3      = disc3 | times: -1 | plus: 100 -%}
+      {%- assign price_3x   = variant.price | times: 3 | times: mult3 | divided_by: 100 -%}
+
+      <div class="product-hero__bundles" role="group" aria-label="Bundle options">
+
+        <div class="bundle-option active"
+             data-qty="1"
+             data-discount="0"
+             data-price="{{ price_1x }}"
+             role="button"
+             tabindex="0"
+             aria-pressed="true">
+          <span class="bundle-option__label">Buy 1</span>
+          <span class="bundle-option__price">{{ price_1x | money }}</span>
+        </div>
+
+        <div class="bundle-option"
+             data-qty="2"
+             data-discount="{{ disc2 }}"
+             data-price="{{ price_2x }}"
+             role="button"
+             tabindex="0"
+             aria-pressed="false">
+          <span class="bundle-option__label">Buy 2 &mdash; Save {{ disc2 }}%</span>
+          <span class="bundle-option__price">{{ price_2x | money }}</span>
+          <span class="bundle-option__badge">-{{ disc2 }}%</span>
+        </div>
+
+        <div class="bundle-option"
+             data-qty="3"
+             data-discount="{{ disc3 }}"
+             data-price="{{ price_3x }}"
+             role="button"
+             tabindex="0"
+             aria-pressed="false">
+          <span class="bundle-option__label">Buy 3 &mdash; Save {{ disc3 }}%</span>
+          <span class="bundle-option__price">{{ price_3x | money }}</span>
+          <span class="bundle-option__badge">Best Value -{{ disc3 }}%</span>
+        </div>
+
+      </div>
+      {%- comment -%} /Bundle selector {%- endcomment -%}
+
+      {%- comment -%} 6. Quantity selector (accessibility, hidden visually when bundle active) {%- endcomment -%}
+      <div class="product-hero__qty" aria-label="Quantity">
+        <button class="qty-btn qty-btn--minus" type="button" aria-label="Decrease quantity">&#8722;</button>
+        <input
+          id="quantity-input"
+          class="qty-input"
+          type="number"
+          name="quantity"
+          value="1"
+          min="1"
+          aria-label="Product quantity"
+        >
+        <button class="qty-btn qty-btn--plus" type="button" aria-label="Increase quantity">&#43;</button>
+      </div>
+
+      {%- comment -%} 7. Countdown timer {%- endcomment -%}
+      {%- if section.settings.show_timer -%}
+        <div class="product-hero__countdown" role="timer" aria-live="polite" aria-atomic="true">
+          <span class="countdown__text">
+            &#9889; Hurry! Only a few left &mdash; offer ends in:
+          </span>
+          <span class="countdown__clock">
+            <span id="timer-minutes">14</span>:<span id="timer-seconds">59</span>
+          </span>
+        </div>
+      {%- endif -%}
+
+      {%- comment -%} 8 & 9. Add to Cart + Buy Now form {%- endcomment -%}
+      {% form 'product', product, id: 'product-hero-form', class: 'product-hero__form' %}
+
+        <input type="hidden" name="id" id="variant-id-input" value="{{ variant.id }}">
+        {%- comment -%} quantity is kept in sync by theme.js from #quantity-input {%- endcomment -%}
+        <input type="hidden" name="quantity" id="form-quantity-input" value="1">
+
+        <div class="product-hero__actions">
+          <button
+            type="submit"
+            name="add"
+            class="btn-cart"
+            id="btn-add-to-cart"
+            aria-label="Add {{ product.title | escape }} to cart"
+          >
+            {%- if variant.available -%}
+              Add to Cart
+            {%- else -%}
+              Sold Out
+            {%- endif -%}
+          </button>
+
+          <button
+            type="button"
+            class="btn-buy-now"
+            id="btn-buy-now"
+            aria-label="Buy {{ product.title | escape }} now"
+          >
+            Buy Now
+          </button>
+        </div>
+
+      {% endform %}
+
+      {%- comment -%} 10. Trust badges {%- endcomment -%}
+      <div class="product-hero__trust" aria-label="Shopping guarantees">
+        <div class="trust-badge">
+          <span class="trust-badge__icon" aria-hidden="true">&#128666;</span>
+          <span class="trust-badge__text">Free Shipping</span>
+        </div>
+        <div class="trust-badge">
+          <span class="trust-badge__icon" aria-hidden="true">&#128274;</span>
+          <span class="trust-badge__text">Secure Payment</span>
+        </div>
+        <div class="trust-badge">
+          <span class="trust-badge__icon" aria-hidden="true">&#8617;&#65039;</span>
+          <span class="trust-badge__text">30-Day Returns</span>
+        </div>
+      </div>
+
+    </div>
+    {%- comment -%} /RIGHT COLUMN {%- endcomment -%}
+
+  </div>
+  {%- comment -%} /product-hero__inner {%- endcomment -%}
+
+  {%- comment -%} ============================================================
+      FULL-WIDTH FEATURE TICKER
+  ============================================================ {%- endcomment -%}
+  {%- assign ticker_raw   = section.settings.ticker_items -%}
+  {%- assign ticker_items = ticker_raw | newline_to_br | split: '<br />' -%}
+
+  <div class="ticker" aria-hidden="true">
+    <div class="ticker-track">
+      {%- comment -%} Render twice for seamless infinite loop {%- endcomment -%}
+      {%- for _pass in (1..2) -%}
+        {%- for item in ticker_items -%}
+          {%- unless item == blank -%}
+            <span class="ticker-item">{{ item | strip }}</span>
+          {%- endunless -%}
+        {%- endfor -%}
+      {%- endfor -%}
+    </div>
+  </div>
+
+</div>
+{%- comment -%} /product-hero {%- endcomment -%}
+
+
+{% schema %}
+{
+  "name": "Product Hero",
+  "tag": "section",
+  "class": "section-product-hero",
+  "settings": [
+    {
+      "type": "text",
+      "id": "product_handle",
+      "label": "Product handle (for homepage use)",
+      "default": "golden-sandalwood-scalp-massager-with-five-teeth",
+      "info": "Copy the handle from the product URL. Required when this section is used on the homepage."
+    },
+    {
+      "type": "header",
+      "content": "Benefit Bullets"
+    },
+    {
+      "type": "text",
+      "id": "bullet_1",
+      "label": "Bullet 1",
+      "default": "🌿 100% Natural Sandalwood"
+    },
+    {
+      "type": "text",
+      "id": "bullet_2",
+      "label": "Bullet 2",
+      "default": "💆 Scalp Tension Relief"
+    },
+    {
+      "type": "text",
+      "id": "bullet_3",
+      "label": "Bullet 3",
+      "default": "🐾 Vet-Approved & Pet-Safe"
+    },
+    {
+      "type": "text",
+      "id": "bullet_4",
+      "label": "Bullet 4",
+      "default": "✨ Promotes Healthy Coat & Shine"
+    },
+    {
+      "type": "text",
+      "id": "bullet_5",
+      "label": "Bullet 5",
+      "default": "📦 Free Shipping on Orders $40+"
+    },
+    {
+      "type": "header",
+      "content": "Feature Ticker"
+    },
+    {
+      "type": "textarea",
+      "id": "ticker_items",
+      "label": "Ticker items (one per line)",
+      "default": "🌿 100% Natural\n💆 Scalp Relief\n🐾 Vet-Approved\n✨ Healthy Coat\n🚚 Free Shipping\n🔒 Secure Checkout\n↩️ 30-Day Returns"
+    },
+    {
+      "type": "header",
+      "content": "Countdown Timer"
+    },
+    {
+      "type": "checkbox",
+      "id": "show_timer",
+      "label": "Show countdown timer",
+      "default": true
+    },
+    {
+      "type": "header",
+      "content": "Bundle Discounts"
+    },
+    {
+      "type": "number",
+      "id": "bundle_2_discount",
+      "label": "Buy 2 discount (%)",
+      "default": 10
+    },
+    {
+      "type": "number",
+      "id": "bundle_3_discount",
+      "label": "Buy 3 discount (%)",
+      "default": 20
+    }
+  ],
+  "presets": [
+    {
+      "name": "Product Hero"
+    }
+  ]
+}
+{% endschema %}

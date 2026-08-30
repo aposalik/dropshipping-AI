@@ -1,0 +1,99 @@
+<footer class="site-footer" role="contentinfo">
+  <div class="site-footer__inner container">
+
+    <!-- Footer Top: Brand + Nav -->
+    <div class="site-footer__top">
+
+      <!-- Brand -->
+      <div class="site-footer__brand">
+        <a href="/" class="site-footer__logo-link" aria-label="Pawsy Market - Home">
+          <span class="site-footer__logo-text">Pawsy Market</span>
+        </a>
+        <p class="site-footer__tagline">Sandalwood scalp massager for mindful self-care.</p>
+      </div>
+
+      <!-- Footer Nav -->
+      <nav class="site-footer__nav" aria-label="Footer navigation">
+        <ul class="site-footer__nav-list">
+          <li>
+            <a href="/pages/privacy-policy" class="site-footer__nav-link">Privacy Policy</a>
+          </li>
+          <li>
+            <a href="/pages/terms-of-service" class="site-footer__nav-link">Terms of Service</a>
+          </li>
+          <li>
+            <a href="/pages/contact" class="site-footer__nav-link">Contact</a>
+          </li>
+          <li>
+            <a href="/pages/track-order" class="site-footer__nav-link">Track Order</a>
+          </li>
+        </ul>
+      </nav>
+
+    </div>
+
+    <!-- Footer Bottom: Copyright + Payments -->
+    <div class="site-footer__bottom">
+
+      <p class="site-footer__copyright">
+        &copy; {{ 'now' | date: '%Y' }} Pawsy Market. All rights reserved.
+      </p>
+
+      <!-- Payment Icons -->
+      <div class="site-footer__payments" aria-label="Accepted payment methods">
+        <!-- Visa -->
+        <span class="payment-icon" aria-label="Visa" title="Visa">
+          <svg xmlns="http://www.w3.org/2000/svg" width="38" height="24" viewBox="0 0 38 24" role="img" aria-labelledby="visa-title">
+            <title id="visa-title">Visa</title>
+            <rect width="38" height="24" rx="4" fill="#1A1F71"/>
+            <text x="6" y="17" font-family="Arial, sans-serif" font-size="11" font-weight="bold" fill="#FFFFFF" letter-spacing="1">VISA</text>
+          </svg>
+        </span>
+        <!-- Mastercard -->
+        <span class="payment-icon" aria-label="Mastercard" title="Mastercard">
+          <svg xmlns="http://www.w3.org/2000/svg" width="38" height="24" viewBox="0 0 38 24" role="img" aria-labelledby="mc-title">
+            <title id="mc-title">Mastercard</title>
+            <rect width="38" height="24" rx="4" fill="#252525"/>
+            <circle cx="14" cy="12" r="7" fill="#EB001B"/>
+            <circle cx="24" cy="12" r="7" fill="#F79E1B"/>
+            <path d="M19 6.8a7 7 0 0 1 0 10.4A7 7 0 0 1 19 6.8z" fill="#FF5F00"/>
+          </svg>
+        </span>
+        <!-- PayPal -->
+        <span class="payment-icon" aria-label="PayPal" title="PayPal">
+          <svg xmlns="http://www.w3.org/2000/svg" width="38" height="24" viewBox="0 0 38 24" role="img" aria-labelledby="pp-title">
+            <title id="pp-title">PayPal</title>
+            <rect width="38" height="24" rx="4" fill="#003087"/>
+            <text x="5" y="16" font-family="Arial, sans-serif" font-size="8" font-weight="bold" fill="#FFFFFF">Pay</text>
+            <text x="16" y="16" font-family="Arial, sans-serif" font-size="8" font-weight="bold" fill="#009CDE">Pal</text>
+          </svg>
+        </span>
+        <!-- Apple Pay -->
+        <span class="payment-icon" aria-label="Apple Pay" title="Apple Pay">
+          <svg xmlns="http://www.w3.org/2000/svg" width="38" height="24" viewBox="0 0 38 24" role="img" aria-labelledby="ap-title">
+            <title id="ap-title">Apple Pay</title>
+            <rect width="38" height="24" rx="4" fill="#000000"/>
+            <text x="4" y="16" font-family="-apple-system, sans-serif" font-size="7.5" fill="#FFFFFF"></text>
+            <text x="4" y="16" font-family="Arial, sans-serif" font-size="7.5" fill="#FFFFFF">Apple Pay</text>
+          </svg>
+        </span>
+        <!-- Shop Pay -->
+        <span class="payment-icon" aria-label="Shop Pay" title="Shop Pay">
+          <svg xmlns="http://www.w3.org/2000/svg" width="38" height="24" viewBox="0 0 38 24" role="img" aria-labelledby="sp-title">
+            <title id="sp-title">Shop Pay</title>
+            <rect width="38" height="24" rx="4" fill="#5A31F4"/>
+            <text x="3" y="16" font-family="Arial, sans-serif" font-size="7.5" font-weight="bold" fill="#FFFFFF">Shop Pay</text>
+          </svg>
+        </span>
+      </div>
+
+    </div>
+  </div>
+</footer>
+
+{% schema %}
+{
+  "name": "Footer",
+  "settings": []
+}
+{% endschema %}

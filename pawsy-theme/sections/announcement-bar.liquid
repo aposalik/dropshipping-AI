@@ -1,0 +1,101 @@
+{% assign bar_bg = section.settings.background_color | default: '#c9a227' %}
+{% assign bar_text_color = '#0c0b09' %}
+
+<div
+  id="announcement-bar"
+  class="announcement-bar"
+  style="background-color: {{ bar_bg }}; color: {{ bar_text_color }};"
+  role="region"
+  aria-label="Announcement"
+>
+  <div class="announcement-bar__inner container">
+
+    <!-- Spacer (mirrors close button width for centering) -->
+    <span class="announcement-bar__spacer" aria-hidden="true"></span>
+
+    <!-- Message -->
+    <p class="announcement-bar__message">
+      {% if section.settings.link != blank %}
+        <a href="{{ section.settings.link }}" class="announcement-bar__link" style="color: {{ bar_text_color }};">
+          {{ section.settings.message | default: '🚚 Free Shipping on Orders Over $40 · 30-Day Money-Back Guarantee' }}
+        </a>
+      {% else %}
+        {{ section.settings.message | default: '🚚 Free Shipping on Orders Over $40 · 30-Day Money-Back Guarantee' }}
+      {% endif %}
+    </p>
+
+    <!-- Dismiss Button -->
+    <button
+      id="announcement-bar-close"
+      class="announcement-bar__close"
+      aria-label="Dismiss announcement"
+      style="color: {{ bar_text_color }};"
+    >
+      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <line x1="18" y1="6" x2="6" y2="18"></line>
+        <line x1="6" y1="6" x2="18" y2="18"></line>
+      </svg>
+    </button>
+
+  </div>
+</div>
+
+<script>
+  (function () {
+    var bar = document.getElementById('announcement-bar');
+    var closeBtn = document.getElementById('announcement-bar-close');
+    var storageKey = 'pawsy-announcement-dismissed-{{ section.id }}';
+
+    // If previously dismissed this session, hide immediately
+    if (sessionStorage.getItem(storageKey)) {
+      if (bar) bar.style.display = 'none';
+    }
+
+    if (closeBtn) {
+      closeBtn.addEventListener('click', function () {
+        if (bar) {
+          bar.style.transition = 'max-height 0.3s ease, opacity 0.3s ease, padding 0.3s ease';
+          bar.style.overflow = 'hidden';
+          bar.style.opacity = '0';
+          bar.style.maxHeight = '0';
+          bar.style.padding = '0';
+          setTimeout(function () {
+            bar.style.display = 'none';
+          }, 300);
+        }
+        sessionStorage.setItem(storageKey, '1');
+      });
+    }
+  })();
+</script>
+
+{% schema %}
+{
+  "name": "Announcement Bar",
+  "settings": [
+    {
+      "type": "text",
+      "id": "message",
+      "label": "Announcement Message",
+      "default": "🚚 Free Shipping on Orders Over $40 · 30-Day Money-Back Guarantee"
+    },
+    {
+      "type": "color",
+      "id": "background_color",
+      "label": "Background Color",
+      "default": "#c9a227"
+    },
+    {
+      "type": "url",
+      "id": "link",
+      "label": "Link (optional — wraps message in anchor)"
+    }
+  ],
+  "presets": [
+    {
+      "name": "Announcement Bar",
+      "category": "Promotional"
+    }
+  ]
+}
+{% endschema %}

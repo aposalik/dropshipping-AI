@@ -1,0 +1,205 @@
+{
+  "sections": {
+    "product_hero": {
+      "type": "product-hero",
+      "settings": {
+        "bullet_1": "🌿 100% Genuine Golden Sandalwood",
+        "bullet_2": "💆 Relieves Scalp Tension & Headaches",
+        "bullet_3": "✨ Stimulates Hair Growth",
+        "bullet_4": "🌸 Natural Calming Aromatherapy",
+        "bullet_5": "🎁 Beautiful Gift — Ready to Give",
+        "ticker_items": "🌿 100% Natural Sandalwood\n💆 Scalp Tension Relief\n🌸 Natural Aromatherapy\n✨ Stimulates Hair Growth\n🎁 Perfect Gift\n🧼 Naturally Antibacterial\n💧 No Chemicals, No Batteries",
+        "show_timer": true,
+        "bundle_2_discount": 10,
+        "bundle_3_discount": 20
+      }
+    },
+    "story": {
+      "type": "story-section",
+      "settings": {
+        "heading": "Your Scalp Holds More Tension Than You Think",
+        "quote": "Tension doesn't just live in your shoulders. It creeps up your neck, grips your scalp, and sits behind your eyes. By the time you notice it — the headache is already there. The Golden Sandalwood Massager was made for the moment you decide to stop ignoring it.",
+        "body_text": "Unlike plastic combs or electric gadgets, this massager works with your body — not against it. The five wide teeth reach your scalp at the right depth, the natural sandalwood scent triggers calm, and within 5 minutes, the tension you've been carrying all day starts to lift. No batteries. No apps. No setup. Just you and five minutes.",
+        "layout": "text_center"
+      }
+    },
+    "benefits": {
+      "type": "benefits-grid",
+      "settings": {
+        "heading": "4 Things That Happen When You Use It Daily",
+        "subheading": "Every single one is backed by how your scalp actually works."
+      },
+      "blocks": {
+        "benefit_1": {
+          "type": "benefit",
+          "settings": {
+            "icon": "🩸",
+            "title": "Blood Flow to Every Follicle",
+            "description": "The five-tooth design stimulates circulation deeper than a regular comb. Fresh oxygen and nutrients reach each follicle — exactly what drives hair growth and reduces thinning."
+          }
+        },
+        "benefit_2": {
+          "type": "benefit",
+          "settings": {
+            "icon": "🌸",
+            "title": "Aromatherapy That Actually Works",
+            "description": "Sandalwood's scent is one of nature's most studied stress-reducers. As you massage, the wood warms and releases it naturally. No sprays, no candles, no effort."
+          }
+        },
+        "benefit_3": {
+          "type": "benefit",
+          "settings": {
+            "icon": "💆‍♀️",
+            "title": "Tension Headache Relief",
+            "description": "Screen fatigue builds tension in your scalp and temples. 5 minutes of gentle pressure releases the tightness that causes those familiar afternoon headaches."
+          }
+        },
+        "benefit_4": {
+          "type": "benefit",
+          "settings": {
+            "icon": "✨",
+            "title": "Healthier, Shinier Hair",
+            "description": "Regular use distributes natural scalp oils from root to tip, reduces dandruff, and leaves your hair visibly smoother and more manageable within weeks."
+          }
+        }
+      },
+      "blocks_order": ["benefit_1", "benefit_2", "benefit_3", "benefit_4"]
+    },
+    "comparison": {
+      "type": "comparison-table",
+      "settings": {
+        "heading": "Why This, and Not That",
+        "subheading": "A fair comparison. You'll see the difference immediately."
+      }
+    },
+    "how_to_use": {
+      "type": "how-to-use",
+      "settings": {
+        "heading": "Your 5-Minute Daily Ritual",
+        "subheading": "Simple enough to become a habit. Effective enough to notice a difference."
+      },
+      "blocks": {
+        "step_1": {
+          "type": "step",
+          "settings": {
+            "title": "Start at the hairline, work back",
+            "description": "Place the comb at your forehead. Apply gentle pressure and pull slowly toward the crown. Let all five teeth make full contact with your scalp — no need to force it."
+          }
+        },
+        "step_2": {
+          "type": "step",
+          "settings": {
+            "title": "Work the sides and temples",
+            "description": "Move to your temples and work inward. This is where most people carry the most tension. 8–10 slow strokes per area is enough. You'll feel the warmth and relaxation building."
+          }
+        },
+        "step_3": {
+          "type": "step",
+          "settings": {
+            "title": "Let the sandalwood do the rest",
+            "description": "The wood warms from your touch and releases its natural scent. Take a slow breath. That's not just a comb in your hand — that's your daily 5 minutes that belongs only to you."
+          }
+        }
+      },
+      "blocks_order": ["step_1", "step_2", "step_3"]
+    },
+    "reviews": {
+      "type": "reviews",
+      "settings": {
+        "heading": "Real People. Real Results.",
+        "subheading": "4.9 ★ average across thousands of verified reviews"
+      },
+      "blocks": {
+        "review_1": {
+          "type": "review",
+          "settings": {
+            "stars": "5",
+            "quote": "I use this every night before bed. The sandalwood smell is genuinely calming and I fall asleep so much faster. My scalp feels completely different after 2 weeks.",
+            "name": "Jessica M.",
+            "city": "Austin, TX"
+          }
+        },
+        "review_2": {
+          "type": "review",
+          "settings": {
+            "stars": "5",
+            "quote": "Bought the Dolphin for myself and the Crown for my mom as a gift. Both of us are obsessed. The wood quality is premium — this isn't cheap, it feels luxurious.",
+            "name": "Rachel T.",
+            "city": "Denver, CO"
+          }
+        },
+        "review_3": {
+          "type": "review",
+          "settings": {
+            "stars": "5",
+            "quote": "I stare at screens all day and get tension headaches constantly. 5 minutes with this comb and the pressure behind my eyes is gone. Complete game changer for me.",
+            "name": "Mark L.",
+            "city": "Seattle, WA"
+          }
+        }
+      },
+      "blocks_order": ["review_1", "review_2", "review_3"]
+    },
+    "faq": {
+      "type": "faq",
+      "settings": {
+        "heading": "Frequently Asked Questions",
+        "subheading": "Everything you need to know before you order."
+      },
+      "blocks": {
+        "faq_1": {
+          "type": "question",
+          "settings": {
+            "question": "Is this real sandalwood — or just scented wood?",
+            "answer": "It's 100% genuine golden sandalwood. No synthetic scents, no coatings, no composite materials. The fragrance comes from the wood itself and gets stronger as it warms from use. That's how you know it's real."
+          }
+        },
+        "faq_2": {
+          "type": "question",
+          "settings": {
+            "question": "Which shape should I choose?",
+            "answer": "For deep scalp massage, the five-tooth designs (Small, Large, or Dolphin) are ideal. For gua sha on your neck and shoulders, the Nose Scraper shapes work best. For daily use that combines combing and massage, the Large Handle is most comfortable. If you're unsure, the Dolphin is our best-seller."
+          }
+        },
+        "faq_3": {
+          "type": "question",
+          "settings": {
+            "question": "How do I clean and care for it?",
+            "answer": "Wipe it down with a slightly damp cloth and let it air dry completely. Never soak it in water or leave it wet — this preserves the wood grain and scent. Sandalwood is naturally antibacterial, so minimal cleaning is needed. Store it in a dry place away from direct sunlight."
+          }
+        },
+        "faq_4": {
+          "type": "question",
+          "settings": {
+            "question": "When will I see results for hair growth?",
+            "answer": "Scalp tension relief and better sleep quality are typically noticed within the first week. For visible hair health improvements — reduced shedding, more shine, thicker feel — consistent daily use for 4–8 weeks is where most customers see results. Scalp stimulation is cumulative; the habit compounds."
+          }
+        },
+        "faq_5": {
+          "type": "question",
+          "settings": {
+            "question": "How long does shipping take to the USA?",
+            "answer": "Orders are processed within 1–2 business days. Shipping to US addresses typically takes 7–14 business days. You'll receive a tracking number by email as soon as your order ships."
+          }
+        },
+        "faq_6": {
+          "type": "question",
+          "settings": {
+            "question": "Can I use it on wet hair?",
+            "answer": "We recommend using it on dry hair for the best scalp massage experience. If you use it on damp hair, dry the comb completely afterward before storing it. Avoid prolonged exposure to water to protect the wood's natural finish and scent."
+          }
+        }
+      },
+      "blocks_order": ["faq_1", "faq_2", "faq_3", "faq_4", "faq_5", "faq_6"]
+    },
+    "guarantee": {
+      "type": "guarantee",
+      "settings": {
+        "heading": "30-Day Money-Back Guarantee",
+        "body_text": "If you're not completely satisfied with your Golden Sandalwood Massager — for any reason — contact us within 30 days of receiving it. We'll resolve it quickly, no hassle, no games. That's our promise.",
+        "show_badges": true
+      }
+    }
+  },
+  "order": ["product_hero", "story", "benefits", "comparison", "how_to_use", "reviews", "faq", "guarantee"]
+}

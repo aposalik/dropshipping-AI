@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="{{ request.locale.iso_code }}">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+
+  <title>
+    {% if page_title == shop.name %}
+      {{ shop.name }} &mdash; {{ shop.description | default: 'Sandalwood Scalp Massager' }}
+    {% else %}
+      {{ page_title }} &mdash; {{ shop.name }}
+    {% endif %}
+  </title>
+
+  {% if page_description %}
+    <meta name="description" content="{{ page_description | escape }}">
+  {% endif %}
+
+  <link rel="canonical" href="{{ canonical_url }}">
+
+  {% if settings.favicon %}
+    <link rel="shortcut icon" href="{{ settings.favicon | img_url: '32x32' }}" type="image/png">
+  {% endif %}
+
+  <!-- Preconnect for Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+  <!-- Theme Stylesheet -->
+  {{ 'theme.css' | asset_url | stylesheet_tag }}
+
+  <!-- Shopify Required -->
+  {{ content_for_header }}
+
+  <!-- Open Graph / Social -->
+  <meta property="og:site_name" content="{{ shop.name }}">
+  <meta property="og:url" content="{{ canonical_url }}">
+  <meta property="og:title" content="{{ page_title | escape }}">
+  {% if page_description %}
+    <meta property="og:description" content="{{ page_description | escape }}">
+  {% endif %}
+  {% if page_image %}
+    <meta property="og:image" content="{{ page_image | img_url: '1200x630' }}">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+  {% endif %}
+  <meta name="twitter:card" content="summary_large_image">
+</head>
+
+<body class="{% if customer %}customer-logged-in{% endif %} template-{{ template.name | handle }}">
+
+  <!-- Skip to content for accessibility -->
+  <a class="skip-to-content" href="#MainContent">Skip to content</a>
+
+  <!-- Announcement Bar -->
+  {% section 'announcement-bar' %}
+
+  <!-- Site Header -->
+  {% section 'header' %}
+
+  <!-- Main Content -->
+  <main id="MainContent" class="main-content" role="main" tabindex="-1">
+    {{ content_for_layout }}
+  </main>
+
+  <!-- Site Footer -->
+  {% section 'footer' %}
+
+  <!-- Cart Drawer Overlay -->
+  <div id="cart-drawer-overlay" class="cart-drawer-overlay" aria-hidden="true"></div>
+
+  <!-- Cart Drawer -->
+  <div id="cart-drawer" class="cart-drawer" role="dialog" aria-modal="true" aria-label="Shopping Cart" aria-hidden="true">
+    <div class="cart-drawer__header">
+      <h2 class="cart-drawer__title">Your Cart</h2>
+      <button id="cart-drawer-close" class="cart-drawer__close" aria-label="Close cart">
+        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
+    </div>
+
+    <div class="cart-drawer__body">
+      {% if cart.item_count == 0 %}
+        <div class="cart-drawer__empty">
+          <p>Your cart is empty.</p>
+          <a href="/collections/all" class="btn btn--primary">Shop Now</a>
+        </div>
+      {% else %}
+        <div id="cart-drawer-items">
+          {% for item in cart.items %}
+            <div class="cart-item" data-variant-id="{{ item.variant_id }}">
+              <div class="cart-item__image">
+                {% if item.image %}
+                  <img src="{{ item.image | img_url: '100x100', crop: 'center' }}" alt="{{ item.title | escape }}" width="80" height="80" loading="lazy">
+                {% endif %}
+              </div>
+              <div class="cart-item__details">
+                <p class="cart-item__title">{{ item.product.title }}</p>
+                {% unless item.product.has_only_default_variant %}
+                  <p class="cart-item__variant">{{ item.variant.title }}</p>
+                {% endunless %}
+                <div class="cart-item__price-row">
+                  <span class="cart-item__price">{{ item.final_line_price | money }}</span>
+                  <div class="cart-item__quantity">
+                    <button class="qty-btn qty-btn--minus" data-line="{{ forloop.index }}">-</button>
+                    <span class="qty-display">{{ item.quantity }}</span>
+                    <button class="qty-btn qty-btn--plus" data-line="{{ forloop.index }}">+</button>
+                  </div>
+                </div>
+              </div>
+              <button class="cart-item__remove" data-line="{{ forloop.index }}" aria-label="Remove {{ item.title | escape }}">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="3 6 5 6 21 6"></polyline>
+                  <path d="M19 6l-1 14H6L5 6"></path>
+                  <path d="M10 11v6M14 11v6"></path>
+                  <path d="M9 6V4h6v2"></path>
+                </svg>
+              </button>
+            </div>
+          {% endfor %}
+        </div>
+      {% endif %}
+    </div>
+
+    {% if cart.item_count > 0 %}
+      <div class="cart-drawer__footer">
+        <div class="cart-drawer__subtotal">
+          <span>Subtotal</span>
+          <span id="cart-subtotal">{{ cart.total_price | money }}</span>
+        </div>
+        <p class="cart-drawer__taxes-note">Taxes and shipping calculated at checkout</p>
+        <a href="/checkout" class="btn btn--primary btn--full">Checkout</a>
+        <a href="/cart" class="cart-drawer__view-cart">View Cart</a>
+      </div>
+    {% endif %}
+  </div>
+
+  <!-- Theme JS -->
+  {{ 'theme.js' | asset_url | script_tag }}
+
+</body>
+</html>

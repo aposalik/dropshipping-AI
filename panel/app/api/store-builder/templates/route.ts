@@ -1,0 +1,99 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { getSession } from '@/lib/auth';
+import db from '@/lib/db';
+import { writeFile, mkdir } from 'fs/promises';
+import { join } from 'path';
+import { analyzeThemeZip } from '@/lib/theme-analyzer';
+
+const THEMES_DIR = join(process.cwd(), 'user-themes');
+
+interface TemplateRow {
+  id: number;
+  name: string;
+  zip_filename: string;
+  manifest_json: string | null;
+  spec_version: string | null;
+  dawn_version: string | null;
+  section_count: number;
+  status: string;
+  error: string | null;
+  created_at: string;
+}
+
+export async function GET() {
+  const session = await getSession();
+  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+  const rows = db.prepare(
+    'SELECT * FROM store_builder_templates ORDER BY created_at DESC'
+  ).all() as TemplateRow[];
+
+  return NextResponse.json(rows.map(r => ({
+    ...r,
+    manifest: r.manifest_json ? JSON.parse(r.manifest_json) : null,
+  })));
+}
+
+export async function POST(req: NextRequest) {
+  const session = await getSession();
+  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+  try {
+    await mkdir(THEMES_DIR, { recursive: true });
+
+    const formData = await req.formData();
+    const file = formData.get('file') as File | null;
+    if (!file || !file.name.endsWith('.zip')) {
+      return NextResponse.json({ error: 'Please upload a .zip file' }, { status: 400 });
+    }
+
+    const displayName = (formData.get('name') as string | null)?.trim() || file.name.replace('.zip', '');
+    const safeName = file.name.replace(/[^a-z0-9._-]/gi, '_');
+    const zipFilename = `sb-${Date.now()}-${safeName}`;
+    const zipPath = join(THEMES_DIR, zipFilename);
+
+    const bytes = await file.arrayBuffer();
+    await writeFile(zipPath, Buffer.from(bytes));
+
+    // Insert record as "analyzing"
+    const result = db.prepare(
+      `INSERT INTO store_builder_templates (name, zip_filename, status) VALUES (?, ?, 'analyzing')`
+    ).run(displayName, zipFilename);
+    const templateId = result.lastInsertRowid as number;
+
+    // Run analyzer synchronously (fast — no AI)
+    try {
+      const { manifest } = await analyzeThemeZip(zipPath);
+
+      const hasErrors = manifest.crossCheckErrors.length > 0;
+      db.prepare(`
+        UPDATE store_builder_templates
+        SET manifest_json = ?, spec_version = ?, dawn_version = ?,
+            section_count = ?, status = ?, error = ?
+        WHERE id = ?
+      `).run(
+        JSON.stringify(manifest),
+        manifest.specVersion,
+        manifest.dawnVersion,
+        manifest.sections.length,
+        hasErrors ? 'invalid' : 'ready',
+        hasErrors ? manifest.crossCheckErrors.slice(0, 5).join('; ') : null,
+        templateId,
+      );
+
+      const row = db.prepare('SELECT * FROM store_builder_templates WHERE id = ?').get(templateId) as TemplateRow;
+      return NextResponse.json({
+        ...row,
+        manifest,
+        warnings: manifest.crossCheckErrors,
+      });
+    } catch (analyzeErr) {
+      const msg = analyzeErr instanceof Error ? analyzeErr.message : String(analyzeErr);
+      db.prepare(`UPDATE store_builder_templates SET status = 'invalid', error = ? WHERE id = ?`)
+        .run(msg.slice(0, 500), templateId);
+      return NextResponse.json({ error: msg }, { status: 422 });
+    }
+  } catch (e) {
+    return NextResponse.json({ error: String(e) }, { status: 500 });
+  }
+}

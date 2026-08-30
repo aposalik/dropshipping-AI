@@ -1,0 +1,246 @@
+<style>
+  .comparison-section {
+    background-color: #0c0b09;
+    color: #f5ede0;
+    padding: 80px 0;
+  }
+
+  .comparison-section .comparison-inner {
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 0 24px;
+  }
+
+  .comparison-section .comparison-header {
+    text-align: center;
+    margin-bottom: 48px;
+  }
+
+  .comparison-section .comparison-heading {
+    font-size: clamp(26px, 3.5vw, 42px);
+    font-weight: 700;
+    color: #f5ede0;
+    margin: 0 0 14px;
+    letter-spacing: -0.02em;
+  }
+
+  .comparison-section .comparison-subheading {
+    font-size: 17px;
+    color: #9e8a72;
+    max-width: 540px;
+    margin: 0 auto;
+    line-height: 1.6;
+  }
+
+  /* Table wrapper for horizontal scroll on mobile */
+  .comparison-section .table-wrapper {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    border-radius: 14px;
+    border: 1px solid #2a2519;
+  }
+
+  /* Table */
+  .comparison-section table {
+    width: 100%;
+    border-collapse: collapse;
+    min-width: 560px;
+    background: #13110d;
+  }
+
+  /* Header row */
+  .comparison-section thead tr {
+    background: #1a1710;
+  }
+
+  .comparison-section thead th {
+    padding: 18px 20px;
+    font-size: 14px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #9e8a72;
+    text-align: center;
+    border-bottom: 1px solid #2a2519;
+  }
+
+  /* Feature column left-aligned */
+  .comparison-section thead th:first-child,
+  .comparison-section tbody td:first-child {
+    text-align: left;
+  }
+
+  /* Our product column highlight */
+  .comparison-section .col-ours {
+    background: rgba(201, 162, 39, 0.08);
+    color: #c9a227 !important;
+    border-left: 1px solid rgba(201, 162, 39, 0.3);
+    border-right: 1px solid rgba(201, 162, 39, 0.3);
+  }
+
+  /* Body rows */
+  .comparison-section tbody tr {
+    border-bottom: 1px solid #1e1b14;
+  }
+
+  .comparison-section tbody tr:last-child {
+    border-bottom: none;
+  }
+
+  .comparison-section tbody tr:hover {
+    background: rgba(255, 255, 255, 0.02);
+  }
+
+  .comparison-section tbody td {
+    padding: 16px 20px;
+    font-size: 15px;
+    text-align: center;
+    vertical-align: middle;
+    color: #a8947e;
+  }
+
+  /* Feature label */
+  .comparison-section tbody td.feature-label {
+    font-size: 15px;
+    color: #f5ede0;
+    font-weight: 500;
+  }
+
+  /* Check / Cross marks */
+  .comparison-section .check {
+    color: #c9a227;
+    font-size: 20px;
+    font-weight: 700;
+  }
+
+  .comparison-section .cross {
+    color: #4a3f2f;
+    font-size: 20px;
+  }
+
+  .comparison-section .partial {
+    color: #6b5c45;
+    font-size: 13px;
+    font-style: italic;
+  }
+
+  /* Price row styling */
+  .comparison-section tr.price-row td {
+    font-weight: 600;
+    font-size: 15px;
+    padding-top: 20px;
+    padding-bottom: 20px;
+    border-top: 1px solid #2a2519;
+  }
+
+  .comparison-section tr.price-row .col-ours {
+    color: #c9a227 !important;
+    font-size: 17px;
+  }
+</style>
+
+<section class="comparison-section" id="comparison-{{ section.id }}">
+  <div class="comparison-inner">
+
+    <header class="comparison-header">
+      {% if section.settings.heading != blank %}
+        <h2 class="comparison-heading">{{ section.settings.heading | escape }}</h2>
+      {% endif %}
+      {% if section.settings.subheading != blank %}
+        <p class="comparison-subheading">{{ section.settings.subheading | escape }}</p>
+      {% endif %}
+    </header>
+
+    <div class="table-wrapper">
+      <table>
+        <thead>
+          <tr>
+            <th>Feature</th>
+            <th class="col-ours">SandalComb™</th>
+            <th>Plastic Comb</th>
+            <th>Electric Massager</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="feature-label">100% Natural Material</td>
+            <td class="col-ours"><span class="check">✓</span></td>
+            <td><span class="cross">✗</span></td>
+            <td><span class="cross">✗</span></td>
+          </tr>
+          <tr>
+            <td class="feature-label">Deep Scalp Massage</td>
+            <td class="col-ours"><span class="check">✓</span></td>
+            <td><span class="cross">✗</span></td>
+            <td><span class="check" style="color:#5a7a5a;">✓</span></td>
+          </tr>
+          <tr>
+            <td class="feature-label">Natural Aromatherapy</td>
+            <td class="col-ours"><span class="check">✓</span></td>
+            <td><span class="cross">✗</span></td>
+            <td><span class="cross">✗</span></td>
+          </tr>
+          <tr>
+            <td class="feature-label">Antibacterial Properties</td>
+            <td class="col-ours"><span class="check">✓</span></td>
+            <td><span class="cross">✗</span></td>
+            <td><span class="cross">✗</span></td>
+          </tr>
+          <tr>
+            <td class="feature-label">No Batteries Needed</td>
+            <td class="col-ours"><span class="check">✓</span></td>
+            <td><span class="check" style="color:#5a7a5a;">✓</span></td>
+            <td><span class="cross">✗</span></td>
+          </tr>
+          <tr>
+            <td class="feature-label">Supports Hair Growth</td>
+            <td class="col-ours"><span class="check">✓</span></td>
+            <td><span class="cross">✗</span></td>
+            <td><span class="partial">Maybe</span></td>
+          </tr>
+          <tr>
+            <td class="feature-label">Fully Portable</td>
+            <td class="col-ours"><span class="check">✓</span></td>
+            <td><span class="check" style="color:#5a7a5a;">✓</span></td>
+            <td><span class="partial">Bulky</span></td>
+          </tr>
+          <tr class="price-row">
+            <td class="feature-label">Price</td>
+            <td class="col-ours">Affordable</td>
+            <td>$2–$8</td>
+            <td>$30–$80+</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+  </div>
+</section>
+
+{% schema %}
+{
+  "name": "Comparison Table",
+  "tag": "section",
+  "class": "comparison-section-wrapper",
+  "settings": [
+    {
+      "type": "text",
+      "id": "heading",
+      "label": "Section heading",
+      "default": "SandalComb™ vs. The Rest"
+    },
+    {
+      "type": "text",
+      "id": "subheading",
+      "label": "Section subheading",
+      "default": "Not all scalp tools are created equal. Here's why nature wins."
+    }
+  ],
+  "presets": [
+    {
+      "name": "Comparison Table",
+      "category": "Content"
+    }
+  ]
+}
+{% endschema %}

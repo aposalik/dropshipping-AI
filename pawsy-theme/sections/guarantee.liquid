@@ -1,0 +1,198 @@
+<style>
+  .guarantee-section {
+    background-color: #0c0b09;
+    color: #f5ede0;
+    padding: 80px 0;
+  }
+
+  .guarantee-section .guarantee-inner {
+    max-width: 800px;
+    margin: 0 auto;
+    padding: 0 24px;
+  }
+
+  /* Card */
+  .guarantee-section .guarantee-card {
+    background: linear-gradient(135deg, #16130e 0%, #1c1810 60%, #201b10 100%);
+    border: 1px solid rgba(201, 162, 39, 0.25);
+    border-radius: 20px;
+    padding: 56px 48px;
+    text-align: center;
+    position: relative;
+    overflow: hidden;
+  }
+
+  /* Subtle gold glow top edge */
+  .guarantee-section .guarantee-card::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 60%;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, #c9a227, transparent);
+  }
+
+  /* Shield emoji */
+  .guarantee-section .guarantee-shield {
+    font-size: 56px;
+    line-height: 1;
+    margin-bottom: 20px;
+    display: block;
+  }
+
+  /* Heading */
+  .guarantee-section .guarantee-heading {
+    font-size: clamp(22px, 3vw, 36px);
+    font-weight: 700;
+    color: #f5ede0;
+    margin: 0 0 20px;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+  }
+
+  .guarantee-section .guarantee-heading span {
+    color: #c9a227;
+  }
+
+  /* Body text */
+  .guarantee-section .guarantee-body {
+    font-size: 16px;
+    line-height: 1.8;
+    color: #9e8a72;
+    max-width: 540px;
+    margin: 0 auto 40px;
+  }
+
+  /* Trust badges row */
+  .guarantee-section .trust-badges {
+    display: flex;
+    justify-content: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-top: 8px;
+  }
+
+  .guarantee-section .trust-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid #2a2519;
+    border-radius: 40px;
+    padding: 10px 20px;
+    font-size: 13px;
+    font-weight: 600;
+    color: #c8b89e;
+    letter-spacing: 0.04em;
+    transition: border-color 0.2s ease, background 0.2s ease;
+  }
+
+  .guarantee-section .trust-badge:hover {
+    border-color: rgba(201, 162, 39, 0.35);
+    background: rgba(201, 162, 39, 0.06);
+  }
+
+  .guarantee-section .trust-badge .badge-emoji {
+    font-size: 18px;
+    line-height: 1;
+  }
+
+  /* Gold divider above badges */
+  .guarantee-section .badge-divider {
+    width: 48px;
+    height: 1px;
+    background: rgba(201, 162, 39, 0.4);
+    margin: 0 auto 32px;
+  }
+
+  @media (max-width: 600px) {
+    .guarantee-section .guarantee-card {
+      padding: 40px 28px;
+    }
+    .guarantee-section .trust-badges {
+      gap: 8px;
+    }
+    .guarantee-section .trust-badge {
+      padding: 8px 14px;
+      font-size: 12px;
+    }
+  }
+</style>
+
+<section class="guarantee-section" id="guarantee-{{ section.id }}">
+  <div class="guarantee-inner">
+    <div class="guarantee-card">
+
+      <span class="guarantee-shield" aria-hidden="true">🛡️</span>
+
+      {% if section.settings.heading != blank %}
+        <h2 class="guarantee-heading">
+          {{ section.settings.heading | escape }}
+        </h2>
+      {% endif %}
+
+      {% if section.settings.body_text != blank %}
+        <p class="guarantee-body">{{ section.settings.body_text }}</p>
+      {% endif %}
+
+      {% if section.settings.show_badges %}
+        <div class="badge-divider"></div>
+        <div class="trust-badges" role="list">
+          <span class="trust-badge" role="listitem">
+            <span class="badge-emoji" aria-hidden="true">🔒</span>
+            <span>Secure Checkout</span>
+          </span>
+          <span class="trust-badge" role="listitem">
+            <span class="badge-emoji" aria-hidden="true">📦</span>
+            <span>Tracked Shipping</span>
+          </span>
+          <span class="trust-badge" role="listitem">
+            <span class="badge-emoji" aria-hidden="true">↩️</span>
+            <span>Easy Returns</span>
+          </span>
+          <span class="trust-badge" role="listitem">
+            <span class="badge-emoji" aria-hidden="true">🌿</span>
+            <span>100% Natural</span>
+          </span>
+        </div>
+      {% endif %}
+
+    </div>
+  </div>
+</section>
+
+{% schema %}
+{
+  "name": "Guarantee",
+  "tag": "section",
+  "class": "guarantee-section-wrapper",
+  "settings": [
+    {
+      "type": "text",
+      "id": "heading",
+      "label": "Heading",
+      "default": "30-Day Money-Back Guarantee"
+    },
+    {
+      "type": "textarea",
+      "id": "body_text",
+      "label": "Body text",
+      "default": "We're so confident you'll feel the difference that we'll give you 30 days to test it risk-free. If you don't experience noticeably less scalp tension, fewer headaches, or a calmer evening routine — just reach out and we'll refund you in full, no questions asked. Keep the comb. Our only ask is that you give it an honest two weeks."
+    },
+    {
+      "type": "checkbox",
+      "id": "show_badges",
+      "label": "Show trust badges",
+      "default": true
+    }
+  ],
+  "presets": [
+    {
+      "name": "Guarantee",
+      "category": "Trust"
+    }
+  ]
+}
+{% endschema %}

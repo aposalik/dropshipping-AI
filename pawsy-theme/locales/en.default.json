@@ -1,0 +1,32 @@
+{
+  "general": {
+    "accessibility": {
+      "skip_to_content": "Skip to content"
+    },
+    "currency": {
+      "add_to_cart": "Add to Cart",
+      "buy_now": "Buy Now"
+    }
+  },
+  "products": {
+    "product": {
+      "add_to_cart": "Add to Cart",
+      "sold_out": "Sold Out",
+      "unavailable": "Unavailable",
+      "quantity": {
+        "label": "Quantity",
+        "increase": "Increase quantity",
+        "decrease": "Decrease quantity"
+      }
+    }
+  },
+  "cart": {
+    "general": {
+      "title": "Your Cart",
+      "empty": "Your cart is empty",
+      "checkout": "Proceed to Checkout",
+      "subtotal": "Subtotal",
+      "continue_shopping": "Continue Shopping"
+    }
+  }
+}

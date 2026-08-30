@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="{{ request.locale.iso_code }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ page_title }}{% unless page_title contains shop.name %} — {{ shop.name }}{% endunless %}</title>
+  {% if page_description %}<meta name="description" content="{{ page_description | escape }}">{% endif %}
+  <link rel="canonical" href="{{ canonical_url }}">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  {{ content_for_header }}
+  {{ 'theme.css' | asset_url | stylesheet_tag }}
+</head>
+<body>
+  {% section 'announcement-bar' %}
+  {% section 'header' %}
+
+  <div class="mobile-nav">
+    <button class="mobile-nav-close">✕</button>
+    <a href="/">Home</a>
+    <a href="/collections/all">Shop All</a>
+    <a href="/collections/cat-grooming">Cat Grooming</a>
+    <a href="/collections/dog-accessories">Dog Accessories</a>
+    <a href="/pages/about">About</a>
+    <a href="/pages/contact">Contact</a>
+  </div>
+
+  <div class="cart-drawer-overlay"></div>
+  <div class="cart-drawer">
+    <div class="cart-drawer-header">
+      <h3>Your Cart</h3>
+      <button class="cart-drawer-close">✕</button>
+    </div>
+    <div class="cart-drawer-empty">
+      <span class="icon">🛒</span>
+      <p>Your cart is empty</p>
+      <a href="/collections/all" class="btn btn-primary btn-sm">Shop Now</a>
+    </div>
+    <div class="cart-drawer-footer">
+      <div class="cart-drawer-total"><span>Total</span><span>$0.00</span></div>
+      <a href="/cart" class="btn btn-primary btn-full">View Cart & Checkout</a>
+    </div>
+  </div>
+
+  <main id="main-content">
+    {{ content_for_layout }}
+  </main>
+
+  {% section 'footer' %}
+
+  <div class="toast"></div>
+  <script src="{{ 'theme.js' | asset_url }}" defer></script>
+</body>
+</html>

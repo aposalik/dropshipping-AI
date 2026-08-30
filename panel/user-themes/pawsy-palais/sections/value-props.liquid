@@ -1,0 +1,39 @@
+<div class="value-props section-sm">
+  <div class="container">
+    <div class="value-props-grid">
+      {% for block in section.blocks %}
+        <div class="value-prop" {{ block.shopify_attributes }}>
+          <span class="value-prop-icon">{{ block.settings.icon }}</span>
+          <h4>{{ block.settings.title }}</h4>
+          <p>{{ block.settings.text }}</p>
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+{% schema %}
+{
+  "name": "Value Props",
+  "blocks": [
+    {
+      "type": "prop",
+      "name": "Value Prop",
+      "settings": [
+        { "type": "text", "id": "icon",  "label": "Emoji icon", "default": "🚚" },
+        { "type": "text", "id": "title", "label": "Title",      "default": "Free Shipping" },
+        { "type": "text", "id": "text",  "label": "Text",       "default": "On all orders over $50" }
+      ]
+    }
+  ],
+  "presets": [{
+    "name": "Value Props",
+    "blocks": [
+      { "type": "prop", "settings": { "icon": "🚚", "title": "Free Shipping",      "text": "On all orders over $50" } },
+      { "type": "prop", "settings": { "icon": "🛡️", "title": "Quality Guarantee",  "text": "30-day hassle-free returns" } },
+      { "type": "prop", "settings": { "icon": "🐾", "title": "Vet Recommended",    "text": "Safe for all breeds & sizes" } },
+      { "type": "prop", "settings": { "icon": "💬", "title": "Expert Support",     "text": "7 days a week, 24 hours" } }
+    ]
+  }]
+}
+{% endschema %}

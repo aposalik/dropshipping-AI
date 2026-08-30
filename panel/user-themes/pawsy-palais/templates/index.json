@@ -1,0 +1,139 @@
+{
+  "sections": {
+    "hero": {
+      "type": "hero",
+      "settings": {}
+    },
+    "value-props": {
+      "type": "value-props",
+      "settings": {},
+      "blocks": {
+        "b1": {
+          "type": "prop",
+          "settings": {
+            "icon": "\ud83d\ude9a",
+            "title": "Free Shipping",
+            "text": "On all orders over $50"
+          }
+        },
+        "b2": {
+          "type": "prop",
+          "settings": {
+            "icon": "\ud83d\udee1\ufe0f",
+            "title": "Quality Guarantee",
+            "text": "30-day hassle-free returns"
+          }
+        },
+        "b3": {
+          "type": "prop",
+          "settings": {
+            "icon": "\ud83d\udc3e",
+            "title": "Vet Recommended",
+            "text": "Safe for all breeds & sizes"
+          }
+        },
+        "b4": {
+          "type": "prop",
+          "settings": {
+            "icon": "\ud83d\udcac",
+            "title": "Expert Support",
+            "text": "7 days a week, 24 hours"
+          }
+        }
+      },
+      "block_order": [
+        "b1",
+        "b2",
+        "b3",
+        "b4"
+      ]
+    },
+    "featured": {
+      "type": "featured-collection",
+      "settings": {
+        "eyebrow": "Best Sellers",
+        "heading": "Crafted for Happy Pets",
+        "subheading": "Premium grooming tools and accessories your pet will love."
+      }
+    },
+    "story": {
+      "type": "brand-story",
+      "settings": {},
+      "blocks": {
+        "s1": {
+          "type": "stat",
+          "settings": {
+            "number": "50k+",
+            "label": "Happy Customers"
+          }
+        },
+        "s2": {
+          "type": "stat",
+          "settings": {
+            "number": "4.9\u2605",
+            "label": "Average Rating"
+          }
+        },
+        "s3": {
+          "type": "stat",
+          "settings": {
+            "number": "100%",
+            "label": "Satisfaction"
+          }
+        }
+      },
+      "block_order": [
+        "s1",
+        "s2",
+        "s3"
+      ]
+    },
+    "testimonials": {
+      "type": "testimonials",
+      "settings": {},
+      "blocks": {
+        "t1": {
+          "type": "review",
+          "settings": {
+            "text": "My cat absolutely loves the self-cleaning comb! She used to hate grooming but now purrs the whole time.",
+            "name": "Sarah M.",
+            "meta": "Cat mom of 2 \u00b7 Verified buyer"
+          }
+        },
+        "t2": {
+          "type": "review",
+          "settings": {
+            "text": "The Flexi Freedom leash is a game changer. Perfect retraction, super durable, and my dog loves the extra freedom.",
+            "name": "James R.",
+            "meta": "Dog dad \u00b7 Verified buyer"
+          }
+        },
+        "t3": {
+          "type": "review",
+          "settings": {
+            "text": "Fast shipping, beautiful packaging, and my pup's coat has never looked shinier. Ordering again!",
+            "name": "Priya K.",
+            "meta": "Golden Retriever owner \u00b7 Verified buyer"
+          }
+        }
+      },
+      "block_order": [
+        "t1",
+        "t2",
+        "t3"
+      ]
+    },
+    "newsletter": {
+      "type": "newsletter",
+      "settings": {}
+    }
+  },
+  "order": [
+    "hero",
+    "value-props",
+    "featured",
+    "story",
+    "testimonials",
+    "newsletter"
+  ]
+}

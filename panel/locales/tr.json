@@ -1,0 +1,199 @@
+{
+  "app": {
+    "name": "Sellora",
+    "tagline": "AI Ticaret Platformu"
+  },
+  "apiConnections": {
+    "title": "API Bağlantıları",
+    "subtitle": "Bağlı API anahtarlarınızı yönetin ve harcamalarınızı takip edin"
+  },
+  "nav": {
+    "menu": "Menü",
+    "dashboard": "Gösterge Paneli",
+    "myProducts": "Ürünlerim",
+    "viralTracker": "Viral Takipçi",
+    "apiConnections": "API Anahtarları",
+    "nicheScraper": "Niş Araştırma",
+    "storeBuilder": "Mağaza Oluşturucu",
+    "themeBuilder": "AI Tema Oluşturucu",
+    "createAdVideos": "Reklam Videosu Oluştur",
+    "adManager": "Reklam Yöneticisi",
+    "socialMedia": "Sosyal Medya",
+    "settings": "Ayarlar",
+    "logout": "Çıkış Yap",
+    "admin": "Yönetici",
+    "users": "Kullanıcı Yönetimi",
+    "preplarge": "PrepLarge",
+    "preplargeVideo": "Video Oluşturucu"
+  },
+  "auth": {
+    "signIn": "Giriş Yap",
+    "signInSubtitle": "Hesabınıza giriş yapın",
+    "email": "E-posta",
+    "password": "Şifre",
+    "emailPlaceholder": "ornek@email.com",
+    "passwordPlaceholder": "Şifrenizi girin",
+    "signingIn": "Giriş yapılıyor...",
+    "invalidCredentials": "Geçersiz e-posta veya şifre",
+    "logoutSuccess": "Başarıyla çıkış yapıldı"
+  },
+  "common": {
+    "save": "Kaydet",
+    "cancel": "İptal",
+    "delete": "Sil",
+    "edit": "Düzenle",
+    "create": "Oluştur",
+    "search": "Ara",
+    "loading": "Yükleniyor...",
+    "noResults": "Sonuç bulunamadı",
+    "error": "Hata",
+    "success": "Başarılı",
+    "confirm": "Onayla",
+    "back": "Geri",
+    "next": "İleri",
+    "close": "Kapat",
+    "actions": "İşlemler",
+    "status": "Durum",
+    "active": "Aktif",
+    "inactive": "Pasif",
+    "enabled": "Açık",
+    "disabled": "Kapalı",
+    "name": "Ad",
+    "role": "Rol",
+    "date": "Tarih",
+    "all": "Tümü",
+    "filter": "Filtrele",
+    "export": "Dışa Aktar",
+    "import": "İçe Aktar",
+    "refresh": "Yenile"
+  },
+  "theme": {
+    "light": "Açık",
+    "dark": "Koyu",
+    "toggle": "Tema değiştir"
+  },
+  "language": {
+    "en": "English",
+    "tr": "Türkçe",
+    "switch": "Dil"
+  },
+  "admin": {
+    "title": "Kullanıcı Yönetimi",
+    "subtitle": "Kullanıcıları ve izinlerini yönetin",
+    "createUser": "Kullanıcı Oluştur",
+    "editUser": "Kullanıcıyı Düzenle",
+    "deleteUser": "Kullanıcıyı Sil",
+    "deleteConfirm": "Bu kullanıcıyı devre dışı bırakmak istediğinize emin misiniz?",
+    "userName": "Ad Soyad",
+    "userEmail": "E-posta Adresi",
+    "userPassword": "Şifre",
+    "userRole": "Rol",
+    "userLanguage": "Dil",
+    "userTheme": "Tema Tercihi",
+    "roleAdmin": "Yönetici",
+    "roleCustomer": "Müşteri",
+    "permissions": "İzinler",
+    "permissionsSubtitle": "Bu kullanıcının hangi bölümlere erişebileceğini kontrol edin",
+    "allSections": "Tüm Bölümler",
+    "noUsers": "Kullanıcı bulunamadı",
+    "userCreated": "Kullanıcı başarıyla oluşturuldu",
+    "userUpdated": "Kullanıcı başarıyla güncellendi",
+    "userDeactivated": "Kullanıcı devre dışı bırakıldı"
+  },
+  "dashboard": {
+    "title": "Gösterge Paneli",
+    "welcome": "Tekrar hoş geldiniz",
+    "overview": "Genel Bakış",
+    "recentActivity": "Son Aktiviteler",
+    "quickActions": "Hızlı İşlemler",
+    "totalProducts": "Toplam Ürün",
+    "totalStores": "Toplam Mağaza",
+    "apiUsage": "API Kullanımı",
+    "monthlySpend": "Aylık Harcama"
+  },
+  "products": {
+    "title": "Ürünlerim",
+    "subtitle": "Shopify ürünlerinizi yönetin",
+    "addProduct": "Ürün Ekle",
+    "productName": "Ürün Adı",
+    "price": "Fiyat",
+    "inventory": "Stok",
+    "status": "Durum"
+  },
+  "viralTracker": {
+    "title": "Viral Takipçi",
+    "subtitle": "Platformlardaki trend ürünleri takip edin"
+  },
+  "nicheScraper": {
+    "title": "Niş Araştırma",
+    "subtitle": "Karlı nişleri keşfedin"
+  },
+  "storeBuilder": {
+    "title": "Mağaza Oluşturucu",
+    "subtitle": "Mağazanızı dakikalar içinde oluşturun"
+  },
+  "themeBuilder": {
+    "title": "AI Tema Oluşturucu",
+    "subtitle": "Özel Shopify temaları oluşturun"
+  },
+  "adVideos": {
+    "title": "Reklam Videosu Oluştur",
+    "subtitle": "Ürün reklam videoları oluşturun"
+  },
+  "adManager": {
+    "title": "Reklam Yöneticisi",
+    "subtitle": "Reklam kampanyalarınızı yönetin",
+    "alerts": "Uyarılar"
+  },
+  "socialMedia": {
+    "title": "Sosyal Medya",
+    "subtitle": "Sosyal medya hesaplarınızı yönetin"
+  },
+  "preplarge": {
+    "title": "Video Oluşturucu",
+    "subtitle": "PrepLarge sosyal medya videoları oluşturun",
+    "promptPlaceholder": "Videonun nasıl görünmesini istediğinizi açıklayın... Örneğin: Depo operasyonlarını gösteren profesyonel bir tanıtım videosu, ürün paketleme süreci ve hızlı kargo vurgusu",
+    "templates": "Şablonlar",
+    "templateWarehouse": "Depo Tanıtım",
+    "templateProduct": "Ürün Hazırlama",
+    "templateShipping": "Hızlı Kargo",
+    "templateTeam": "Ekip Tanıtım",
+    "templateBehindScenes": "Kamera Arkası",
+    "format": "Video Formatı",
+    "formatInstagram": "Instagram Reels (9:16)",
+    "formatYoutube": "YouTube (16:9)",
+    "uploadMedia": "Fotoğraf / Video Yükle",
+    "uploadHint": "Referans fotoğraf veya video ekleyin (opsiyonel)",
+    "brandLibrary": "Marka Kütüphanesi",
+    "brandLibraryHint": "Logo, banner ve marka materyallerini seçin",
+    "costEstimate": "Tahmini Maliyet",
+    "estimating": "Hesaplanıyor...",
+    "approve": "Onayla ve Oluştur",
+    "generating": "Video oluşturuluyor...",
+    "generatingStep": "Adım",
+    "stepAnalyze": "Sahne planı oluşturuluyor",
+    "stepImages": "Görseller üretiliyor",
+    "stepVideo": "Video klipleri oluşturuluyor",
+    "stepCompose": "Video birleştiriliyor",
+    "preview": "Önizleme",
+    "download": "İndir",
+    "newVideo": "Yeni Video",
+    "scenes": "sahne",
+    "duration": "Video Süresi",
+    "durationHint": "Daha kısa video = daha düşük maliyet. Kısa tanıtımlar için 10-15s, detaylı videolar için 25-35s önerilir.",
+    "prompt": "Açıklama",
+    "noLibrary": "Henüz marka materyali yüklenmemiş",
+    "avatar": "Avatar / Sunucu",
+    "avatarHint": "Videoda kullanılacak kişi görselini yükleyin. Seçilen avatar tüm sahnelerde tutarlı olarak kullanılır.",
+    "avatarSelected": "Avatar seçildi",
+    "noAvatars": "Henüz avatar yüklenmemiş"
+  },
+  "settings": {
+    "title": "Ayarlar",
+    "subtitle": "Hesabınızı ve entegrasyonlarınızı yapılandırın",
+    "general": "Genel",
+    "integrations": "Entegrasyonlar",
+    "profile": "Profil",
+    "appearance": "Görünüm"
+  }
+}

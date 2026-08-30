@@ -1,0 +1,35 @@
+<div class="product-card">
+  <a href="{{ product.url }}" class="product-card-image">
+    {% if product.featured_image %}
+      <img src="{{ product.featured_image | img_url: '600x600', crop: 'center' }}" alt="{{ product.featured_image.alt | escape }}" loading="lazy">
+    {% else %}
+      {{ product.title | placeholder_svg_tag: 'placeholder-svg' }}
+    {% endif %}
+    {% if product.compare_at_price > product.price %}
+      <span class="product-card-badge sale">Sale</span>
+    {% elsif product.tags contains 'new' %}
+      <span class="product-card-badge">New</span>
+    {% endif %}
+    <button class="product-card-wishlist" aria-label="Save to wishlist">♡</button>
+  </a>
+  <div class="product-card-body">
+    <div class="product-card-vendor">{{ product.vendor }}</div>
+    <a href="{{ product.url }}"><div class="product-card-title">{{ product.title }}</div></a>
+    <div class="product-card-price">
+      <span class="price-main">{{ product.price | money }}</span>
+      {% if product.compare_at_price > product.price %}
+        <span class="price-compare">{{ product.compare_at_price | money }}</span>
+        {% assign saving = product.compare_at_price | minus: product.price | times: 100 | divided_by: product.compare_at_price %}
+        <span class="price-saving">-{{ saving }}%</span>
+      {% endif %}
+    </div>
+    <div class="product-card-actions">
+      <a href="{{ product.url }}" class="btn btn-outline">View</a>
+      {% if product.available %}
+        <button class="btn btn-primary btn-add-to-cart" data-variant-id="{{ product.selected_or_first_available_variant.id }}">Add to Cart</button>
+      {% else %}
+        <button class="btn btn-primary" disabled>Sold Out</button>
+      {% endif %}
+    </div>
+  </div>
+</div>

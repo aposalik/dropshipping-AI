@@ -1,0 +1,207 @@
+<style>
+  .story-section {
+    background-color: #0c0b09;
+    color: #f5ede0;
+    padding: 80px 0;
+  }
+
+  .story-section .story-inner {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 0 24px;
+  }
+
+  /* Layout: text_left or text_right */
+  .story-section.layout--text_left .story-columns,
+  .story-section.layout--text_right .story-columns {
+    display: flex;
+    align-items: center;
+    gap: 60px;
+  }
+
+  .story-section.layout--text_right .story-columns {
+    flex-direction: row-reverse;
+  }
+
+  .story-section.layout--text_left .story-text,
+  .story-section.layout--text_right .story-text {
+    flex: 0 0 50%;
+    max-width: 50%;
+  }
+
+  .story-section.layout--text_left .story-image,
+  .story-section.layout--text_right .story-image {
+    flex: 0 0 calc(50% - 60px);
+    max-width: calc(50% - 60px);
+  }
+
+  /* Layout: text_center */
+  .story-section.layout--text_center .story-columns {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+  }
+
+  .story-section.layout--text_center .story-text {
+    max-width: 720px;
+    width: 100%;
+  }
+
+  .story-section.layout--text_center .story-image {
+    margin-top: 48px;
+    width: 100%;
+    max-width: 860px;
+  }
+
+  /* Typography */
+  .story-section .story-heading {
+    font-size: clamp(28px, 4vw, 48px);
+    font-weight: 700;
+    color: #f5ede0;
+    line-height: 1.2;
+    margin: 0 0 32px;
+    letter-spacing: -0.02em;
+  }
+
+  .story-section .story-quote {
+    border-left: 4px solid #c9a227;
+    padding: 16px 20px;
+    margin: 0 0 32px;
+    background: rgba(201, 162, 39, 0.06);
+    border-radius: 0 6px 6px 0;
+  }
+
+  .story-section .story-quote p {
+    font-size: 18px;
+    line-height: 1.7;
+    color: #e8d9c4;
+    font-style: italic;
+    margin: 0;
+  }
+
+  .story-section .story-body {
+    font-size: 17px;
+    line-height: 1.8;
+    color: #c8b89e;
+    margin: 0;
+  }
+
+  /* Image */
+  .story-section .story-image img {
+    width: 100%;
+    height: auto;
+    border-radius: 12px;
+    display: block;
+    object-fit: cover;
+  }
+
+  /* Responsive */
+  @media (max-width: 768px) {
+    .story-section.layout--text_left .story-columns,
+    .story-section.layout--text_right .story-columns {
+      flex-direction: column;
+    }
+
+    .story-section.layout--text_left .story-text,
+    .story-section.layout--text_right .story-text,
+    .story-section.layout--text_left .story-image,
+    .story-section.layout--text_right .story-image {
+      flex: none;
+      max-width: 100%;
+      width: 100%;
+    }
+
+    .story-section .story-image {
+      margin-top: 40px;
+    }
+  }
+</style>
+
+{% assign layout_class = 'layout--' | append: section.settings.layout %}
+
+<section class="story-section {{ layout_class }}" id="story-{{ section.id }}">
+  <div class="story-inner">
+    <div class="story-columns">
+
+      <div class="story-text">
+        {% if section.settings.heading != blank %}
+          <h2 class="story-heading">{{ section.settings.heading | escape }}</h2>
+        {% endif %}
+
+        {% if section.settings.quote != blank %}
+          <blockquote class="story-quote">
+            <p>{{ section.settings.quote }}</p>
+          </blockquote>
+        {% endif %}
+
+        {% if section.settings.body_text != blank %}
+          <p class="story-body">{{ section.settings.body_text }}</p>
+        {% endif %}
+      </div>
+
+      {% if section.settings.image != blank %}
+        <div class="story-image">
+          <img
+            src="{{ section.settings.image | img_url: '1200x800' }}"
+            alt="{{ section.settings.heading | escape }}"
+            loading="lazy"
+            width="1200"
+            height="800"
+          >
+        </div>
+      {% endif %}
+
+    </div>
+  </div>
+</section>
+
+{% schema %}
+{
+  "name": "Story Section",
+  "tag": "section",
+  "class": "story-section-wrapper",
+  "settings": [
+    {
+      "type": "text",
+      "id": "heading",
+      "label": "Heading",
+      "default": "Your Scalp Holds More Tension Than You Think"
+    },
+    {
+      "type": "textarea",
+      "id": "quote",
+      "label": "Quote block",
+      "default": "Most of us carry hours of tension in our scalp without ever realising it. Each strand of hair is anchored to a follicle surrounded by tiny muscles — and those muscles tighten with every screen hour, every stressful meeting, every night of poor sleep. That chronic tension restricts blood flow, starves follicles of nutrients, and quietly contributes to thinning hair and persistent headaches."
+    },
+    {
+      "type": "textarea",
+      "id": "body_text",
+      "label": "Body text",
+      "default": "The SandalComb™ was designed around one idea: give those muscles a reason to let go. Its wide-spaced sandalwood teeth glide through the hair and press gently into the scalp, stimulating circulation and coaxing tight tissue to release — the same principle behind professional scalp massage, but in an elegant tool you can use anywhere. The natural sandalwood adds its own quiet magic: a warm, grounding scent that signals your nervous system to shift gears."
+    },
+    {
+      "type": "image_picker",
+      "id": "image",
+      "label": "Section image"
+    },
+    {
+      "type": "select",
+      "id": "layout",
+      "label": "Layout",
+      "options": [
+        { "value": "text_left", "label": "Text left, image right" },
+        { "value": "text_right", "label": "Text right, image left" },
+        { "value": "text_center", "label": "Text centered above image" }
+      ],
+      "default": "text_left"
+    }
+  ],
+  "presets": [
+    {
+      "name": "Story Section",
+      "category": "Content"
+    }
+  ]
+}
+{% endschema %}

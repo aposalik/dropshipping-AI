@@ -1,0 +1,214 @@
+<style>
+  .benefits-grid-section {
+    background-color: #0c0b09;
+    color: #f5ede0;
+    padding: 80px 0;
+  }
+
+  .benefits-grid-section .benefits-inner {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 0 24px;
+  }
+
+  .benefits-grid-section .benefits-header {
+    text-align: center;
+    margin-bottom: 56px;
+  }
+
+  .benefits-grid-section .benefits-heading {
+    font-size: clamp(26px, 3.5vw, 42px);
+    font-weight: 700;
+    color: #f5ede0;
+    margin: 0 0 16px;
+    letter-spacing: -0.02em;
+  }
+
+  .benefits-grid-section .benefits-subheading {
+    font-size: 17px;
+    color: #9e8a72;
+    max-width: 560px;
+    margin: 0 auto;
+    line-height: 1.6;
+  }
+
+  /* Grid */
+  .benefits-grid-section .benefits-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 24px;
+  }
+
+  /* Card */
+  .benefits-grid-section .benefit-card {
+    background: #16140f;
+    border: 1px solid #2a2519;
+    border-radius: 16px;
+    padding: 36px 32px;
+    transition: border-color 0.2s ease, transform 0.2s ease;
+  }
+
+  .benefits-grid-section .benefit-card:hover {
+    border-color: #c9a227;
+    transform: translateY(-3px);
+  }
+
+  .benefits-grid-section .benefit-icon {
+    font-size: 40px;
+    line-height: 1;
+    margin-bottom: 20px;
+    display: block;
+  }
+
+  .benefits-grid-section .benefit-title {
+    font-size: 20px;
+    font-weight: 700;
+    color: #f5ede0;
+    margin: 0 0 12px;
+  }
+
+  .benefits-grid-section .benefit-desc {
+    font-size: 15px;
+    line-height: 1.7;
+    color: #9e8a72;
+    margin: 0;
+  }
+
+  /* Gold accent line under icon */
+  .benefits-grid-section .benefit-card::before {
+    content: '';
+    display: block;
+    width: 32px;
+    height: 2px;
+    background: #c9a227;
+    margin-bottom: 24px;
+  }
+
+  /* Responsive */
+  @media (max-width: 640px) {
+    .benefits-grid-section .benefits-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
+
+<section class="benefits-grid-section" id="benefits-{{ section.id }}">
+  <div class="benefits-inner">
+
+    <header class="benefits-header">
+      {% if section.settings.heading != blank %}
+        <h2 class="benefits-heading">{{ section.settings.heading | escape }}</h2>
+      {% endif %}
+      {% if section.settings.subheading != blank %}
+        <p class="benefits-subheading">{{ section.settings.subheading | escape }}</p>
+      {% endif %}
+    </header>
+
+    {% if section.blocks.size > 0 %}
+      <div class="benefits-grid">
+        {% for block in section.blocks %}
+          <div class="benefit-card" {{ block.shopify_attributes }}>
+            {% if block.settings.icon != blank %}
+              <span class="benefit-icon" aria-hidden="true">{{ block.settings.icon }}</span>
+            {% endif %}
+            {% if block.settings.title != blank %}
+              <h3 class="benefit-title">{{ block.settings.title | escape }}</h3>
+            {% endif %}
+            {% if block.settings.description != blank %}
+              <p class="benefit-desc">{{ block.settings.description }}</p>
+            {% endif %}
+          </div>
+        {% endfor %}
+      </div>
+    {% endif %}
+
+  </div>
+</section>
+
+{% schema %}
+{
+  "name": "Benefits Grid",
+  "tag": "section",
+  "class": "benefits-grid-wrapper",
+  "settings": [
+    {
+      "type": "text",
+      "id": "heading",
+      "label": "Section heading",
+      "default": "Why Sandalwood Works"
+    },
+    {
+      "type": "text",
+      "id": "subheading",
+      "label": "Section subheading",
+      "default": "Four science-backed reasons your scalp will thank you."
+    }
+  ],
+  "blocks": [
+    {
+      "type": "benefit",
+      "name": "Benefit",
+      "settings": [
+        {
+          "type": "text",
+          "id": "icon",
+          "label": "Icon (emoji)",
+          "default": "🩸"
+        },
+        {
+          "type": "text",
+          "id": "title",
+          "label": "Title",
+          "default": "Boosts Blood Flow"
+        },
+        {
+          "type": "textarea",
+          "id": "description",
+          "label": "Description",
+          "default": "The wide-spaced teeth stimulate microcirculation in the scalp, delivering more oxygen and nutrients directly to hair follicles."
+        }
+      ]
+    }
+  ],
+  "presets": [
+    {
+      "name": "Benefits Grid",
+      "category": "Content",
+      "blocks": [
+        {
+          "type": "benefit",
+          "settings": {
+            "icon": "🩸",
+            "title": "Boosts Blood Flow",
+            "description": "The wide-spaced teeth stimulate microcirculation in the scalp, delivering more oxygen and nutrients directly to hair follicles — the first step toward thicker, healthier growth."
+          }
+        },
+        {
+          "type": "benefit",
+          "settings": {
+            "icon": "🌸",
+            "title": "Natural Aromatherapy",
+            "description": "Genuine sandalwood releases a warm, earthy scent as it warms against your skin. Sandalwood has been used for centuries to reduce cortisol, calm the nervous system, and encourage deep relaxation."
+          }
+        },
+        {
+          "type": "benefit",
+          "settings": {
+            "icon": "💆‍♀️",
+            "title": "Headache Relief",
+            "description": "Gentle pressure on scalp acupoints helps release the tension headaches that build up after long screen sessions. Many customers report noticeable relief within a single five-minute session."
+          }
+        },
+        {
+          "type": "benefit",
+          "settings": {
+            "icon": "✨",
+            "title": "Healthier Hair",
+            "description": "Improved circulation + reduced scalp tension = an environment where follicles can actually thrive. No chemicals, no electricity, no side effects — just your body doing what it was designed to do."
+          }
+        }
+      ]
+    }
+  ]
+}
+{% endschema %}

@@ -1,0 +1,260 @@
+<style>
+  .how-to-use-section {
+    background-color: #0c0b09;
+    color: #f5ede0;
+    padding: 80px 0;
+  }
+
+  .how-to-use-section .htu-inner {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px;
+  }
+
+  .how-to-use-section .htu-header {
+    text-align: center;
+    margin-bottom: 56px;
+  }
+
+  .how-to-use-section .htu-heading {
+    font-size: clamp(26px, 3.5vw, 42px);
+    font-weight: 700;
+    color: #f5ede0;
+    margin: 0 0 14px;
+    letter-spacing: -0.02em;
+  }
+
+  .how-to-use-section .htu-subheading {
+    font-size: 17px;
+    color: #9e8a72;
+    max-width: 540px;
+    margin: 0 auto;
+    line-height: 1.6;
+  }
+
+  /* Steps list */
+  .how-to-use-section .steps-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    max-width: 720px;
+    margin: 0 auto;
+  }
+
+  .how-to-use-section .step-item {
+    display: flex;
+    gap: 28px;
+    align-items: flex-start;
+    position: relative;
+  }
+
+  /* Connector line between steps */
+  .how-to-use-section .step-item:not(:last-child) .step-number-wrap::after {
+    content: '';
+    display: block;
+    width: 2px;
+    background: linear-gradient(to bottom, #c9a227 0%, #2a2519 100%);
+    flex: 1;
+    margin: 8px auto 0;
+    min-height: 40px;
+  }
+
+  .how-to-use-section .step-number-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    flex-shrink: 0;
+    width: 48px;
+    padding-bottom: 32px;
+  }
+
+  .how-to-use-section .step-number {
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    border: 2px solid #c9a227;
+    background: rgba(201, 162, 39, 0.1);
+    color: #c9a227;
+    font-size: 18px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .how-to-use-section .step-content {
+    padding-top: 10px;
+    padding-bottom: 32px;
+    flex: 1;
+  }
+
+  .how-to-use-section .step-title {
+    font-size: 20px;
+    font-weight: 700;
+    color: #f5ede0;
+    margin: 0 0 10px;
+  }
+
+  .how-to-use-section .step-desc {
+    font-size: 16px;
+    line-height: 1.7;
+    color: #9e8a72;
+    margin: 0;
+  }
+
+  /* Optional image below steps */
+  .how-to-use-section .htu-image {
+    margin-top: 56px;
+    text-align: center;
+  }
+
+  .how-to-use-section .htu-image img {
+    width: 100%;
+    max-width: 800px;
+    height: auto;
+    border-radius: 14px;
+    object-fit: cover;
+    display: inline-block;
+  }
+
+  @media (max-width: 640px) {
+    .how-to-use-section .step-item {
+      gap: 20px;
+    }
+    .how-to-use-section .step-number-wrap {
+      width: 40px;
+    }
+    .how-to-use-section .step-number {
+      width: 40px;
+      height: 40px;
+      font-size: 16px;
+    }
+  }
+</style>
+
+<section class="how-to-use-section" id="how-to-use-{{ section.id }}">
+  <div class="htu-inner">
+
+    <header class="htu-header">
+      {% if section.settings.heading != blank %}
+        <h2 class="htu-heading">{{ section.settings.heading | escape }}</h2>
+      {% endif %}
+      {% if section.settings.subheading != blank %}
+        <p class="htu-subheading">{{ section.settings.subheading | escape }}</p>
+      {% endif %}
+    </header>
+
+    {% if section.blocks.size > 0 %}
+      <ol class="steps-list">
+        {% for block in section.blocks %}
+          <li class="step-item" {{ block.shopify_attributes }}>
+            <div class="step-number-wrap">
+              <span class="step-number">{{ forloop.index }}</span>
+            </div>
+            <div class="step-content">
+              {% if block.settings.title != blank %}
+                <h3 class="step-title">{{ block.settings.title | escape }}</h3>
+              {% endif %}
+              {% if block.settings.description != blank %}
+                <p class="step-desc">{{ block.settings.description }}</p>
+              {% endif %}
+            </div>
+          </li>
+        {% endfor %}
+      </ol>
+    {% endif %}
+
+    {% if section.settings.image != blank %}
+      <div class="htu-image">
+        <img
+          src="{{ section.settings.image | img_url: '1200x600' }}"
+          alt="{{ section.settings.heading | escape }}"
+          loading="lazy"
+          width="1200"
+          height="600"
+        >
+      </div>
+    {% endif %}
+
+  </div>
+</section>
+
+{% schema %}
+{
+  "name": "How To Use",
+  "tag": "section",
+  "class": "how-to-use-wrapper",
+  "settings": [
+    {
+      "type": "text",
+      "id": "heading",
+      "label": "Section heading",
+      "default": "How To Use Your SandalComb™"
+    },
+    {
+      "type": "text",
+      "id": "subheading",
+      "label": "Section subheading",
+      "default": "Five minutes a day is all it takes. Here's the ritual."
+    },
+    {
+      "type": "image_picker",
+      "id": "image",
+      "label": "Optional image below steps"
+    }
+  ],
+  "blocks": [
+    {
+      "type": "step",
+      "name": "Step",
+      "settings": [
+        {
+          "type": "text",
+          "id": "title",
+          "label": "Step title",
+          "default": "Start at the temples"
+        },
+        {
+          "type": "textarea",
+          "id": "description",
+          "label": "Step description",
+          "default": "Place the comb at your temples and apply gentle pressure. Use small circular motions for 30–60 seconds on each side."
+        }
+      ]
+    }
+  ],
+  "presets": [
+    {
+      "name": "How To Use",
+      "category": "Content",
+      "blocks": [
+        {
+          "type": "step",
+          "settings": {
+            "title": "Divide & Prepare",
+            "description": "Part your hair into sections so the comb teeth can reach the scalp directly. You can use it on dry or slightly damp hair — avoid soaking wet hair for best results."
+          }
+        },
+        {
+          "type": "step",
+          "settings": {
+            "title": "Work in Slow Circles",
+            "description": "Start at the temples, then move to the crown, then the nape of the neck. Use gentle circular motions with moderate pressure. Let the teeth do the work — no need to press hard. Aim for 3–5 minutes total."
+          }
+        },
+        {
+          "type": "step",
+          "settings": {
+            "title": "Breathe & Let Go",
+            "description": "Close your eyes and focus on the warmth and scent of the sandalwood. Take slow, deep breaths. The combination of physical stimulation and aromatherapy signals your nervous system to downshift — this is where the magic happens."
+          }
+        }
+      ]
+    }
+  ]
+}
+{% endschema %}

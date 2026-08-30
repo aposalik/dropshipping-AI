@@ -1,0 +1,290 @@
+<style>
+  .reviews-section {
+    background-color: #0c0b09;
+    color: #f5ede0;
+    padding: 80px 0;
+  }
+
+  .reviews-section .reviews-inner {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 0 24px;
+  }
+
+  .reviews-section .reviews-header {
+    text-align: center;
+    margin-bottom: 52px;
+  }
+
+  .reviews-section .reviews-heading {
+    font-size: clamp(26px, 3.5vw, 42px);
+    font-weight: 700;
+    color: #f5ede0;
+    margin: 0 0 14px;
+    letter-spacing: -0.02em;
+  }
+
+  .reviews-section .reviews-subheading {
+    font-size: 17px;
+    color: #9e8a72;
+    margin: 0 auto;
+    line-height: 1.6;
+  }
+
+  /* Grid */
+  .reviews-section .reviews-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 24px;
+  }
+
+  /* Card */
+  .reviews-section .review-card {
+    background: #13110d;
+    border: 1px solid #2a2519;
+    border-radius: 16px;
+    padding: 30px 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    transition: border-color 0.2s ease, transform 0.2s ease;
+  }
+
+  .reviews-section .review-card:hover {
+    border-color: rgba(201, 162, 39, 0.4);
+    transform: translateY(-3px);
+  }
+
+  /* Top row */
+  .reviews-section .review-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  /* Verified badge */
+  .reviews-section .verified-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #7ab87a;
+    background: rgba(122, 184, 122, 0.1);
+    border: 1px solid rgba(122, 184, 122, 0.25);
+    border-radius: 20px;
+    padding: 4px 10px;
+  }
+
+  .reviews-section .verified-badge::before {
+    content: '✓';
+    font-size: 12px;
+  }
+
+  /* Stars */
+  .reviews-section .review-stars {
+    color: #c9a227;
+    font-size: 16px;
+    letter-spacing: 2px;
+    line-height: 1;
+    flex-shrink: 0;
+  }
+
+  /* Quote */
+  .reviews-section .review-quote {
+    font-size: 15px;
+    line-height: 1.75;
+    color: #c8b89e;
+    margin: 0;
+    flex: 1;
+    font-style: italic;
+  }
+
+  .reviews-section .review-quote::before {
+    content: '\201C';
+    color: #c9a227;
+    font-size: 32px;
+    line-height: 0;
+    vertical-align: -12px;
+    margin-right: 4px;
+    font-style: normal;
+  }
+
+  /* Reviewer */
+  .reviews-section .review-author {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    border-top: 1px solid #1e1b14;
+    padding-top: 16px;
+    margin-top: auto;
+  }
+
+  .reviews-section .review-name {
+    font-size: 15px;
+    font-weight: 700;
+    color: #f5ede0;
+  }
+
+  .reviews-section .review-city {
+    font-size: 13px;
+    color: #6b5c45;
+  }
+
+  @media (max-width: 900px) {
+    .reviews-section .reviews-grid {
+      grid-template-columns: repeat(2, 1fr);
+    }
+  }
+
+  @media (max-width: 580px) {
+    .reviews-section .reviews-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
+
+{%- assign star_map = '⭐,⭐⭐,⭐⭐⭐,⭐⭐⭐⭐,⭐⭐⭐⭐⭐' | split: ',' -%}
+
+<section class="reviews-section" id="reviews-{{ section.id }}">
+  <div class="reviews-inner">
+
+    <header class="reviews-header">
+      {% if section.settings.heading != blank %}
+        <h2 class="reviews-heading">{{ section.settings.heading | escape }}</h2>
+      {% endif %}
+      {% if section.settings.subheading != blank %}
+        <p class="reviews-subheading">{{ section.settings.subheading | escape }}</p>
+      {% endif %}
+    </header>
+
+    {% if section.blocks.size > 0 %}
+      <div class="reviews-grid">
+        {% for block in section.blocks %}
+          {%- assign star_index = block.settings.stars | minus: 1 -%}
+          <article class="review-card" {{ block.shopify_attributes }}>
+            <div class="review-top">
+              <span class="verified-badge">Verified Purchase</span>
+              <span class="review-stars" aria-label="{{ block.settings.stars }} out of 5 stars">
+                {{- star_map[star_index] -}}
+              </span>
+            </div>
+
+            {% if block.settings.quote != blank %}
+              <p class="review-quote">{{ block.settings.quote | escape }}</p>
+            {% endif %}
+
+            <footer class="review-author">
+              {% if block.settings.name != blank %}
+                <span class="review-name">{{ block.settings.name | escape }}</span>
+              {% endif %}
+              {% if block.settings.city != blank %}
+                <span class="review-city">{{ block.settings.city | escape }}</span>
+              {% endif %}
+            </footer>
+          </article>
+        {% endfor %}
+      </div>
+    {% endif %}
+
+  </div>
+</section>
+
+{% schema %}
+{
+  "name": "Customer Reviews",
+  "tag": "section",
+  "class": "reviews-section-wrapper",
+  "settings": [
+    {
+      "type": "text",
+      "id": "heading",
+      "label": "Section heading",
+      "default": "Real People. Real Results."
+    },
+    {
+      "type": "text",
+      "id": "subheading",
+      "label": "Section subheading",
+      "default": "4.9 ★ average across thousands of verified reviews"
+    }
+  ],
+  "blocks": [
+    {
+      "type": "review",
+      "name": "Review",
+      "settings": [
+        {
+          "type": "select",
+          "id": "stars",
+          "label": "Star rating",
+          "options": [
+            { "value": "1", "label": "1 star" },
+            { "value": "2", "label": "2 stars" },
+            { "value": "3", "label": "3 stars" },
+            { "value": "4", "label": "4 stars" },
+            { "value": "5", "label": "5 stars" }
+          ],
+          "default": "5"
+        },
+        {
+          "type": "textarea",
+          "id": "quote",
+          "label": "Review text",
+          "default": "I was sceptical at first, but after two weeks of using this every morning, the difference in how my scalp feels is remarkable."
+        },
+        {
+          "type": "text",
+          "id": "name",
+          "label": "Reviewer name",
+          "default": "Happy Customer"
+        },
+        {
+          "type": "text",
+          "id": "city",
+          "label": "City / Location",
+          "default": "United States"
+        }
+      ]
+    }
+  ],
+  "presets": [
+    {
+      "name": "Customer Reviews",
+      "category": "Social Proof",
+      "blocks": [
+        {
+          "type": "review",
+          "settings": {
+            "stars": "5",
+            "quote": "I've had tension headaches for years and nothing really touched them. I started using this for five minutes every morning and within a week the headaches basically stopped. I don't know if it's the massage or the sandalwood smell but I don't care — it works.",
+            "name": "Jessica M.",
+            "city": "Austin, TX"
+          }
+        },
+        {
+          "type": "review",
+          "settings": {
+            "stars": "5",
+            "quote": "My hair has always been fine and flat. Three weeks in and I'm seeing baby hairs all along my hairline. My stylist noticed before I even mentioned it. Completely converted.",
+            "name": "Rachel T.",
+            "city": "Denver, CO"
+          }
+        },
+        {
+          "type": "review",
+          "settings": {
+            "stars": "5",
+            "quote": "Bought this as a stress-relief tool, not a hair tool, and it delivers on both counts. The sandalwood scent is incredibly calming — I use it during my evening wind-down and I fall asleep faster than I have in years.",
+            "name": "Mark L.",
+            "city": "Seattle, WA"
+          }
+        }
+      ]
+    }
+  ]
+}
+{% endschema %}

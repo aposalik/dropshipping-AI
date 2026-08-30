@@ -1,0 +1,271 @@
+<style>
+  .faq-section {
+    background-color: #0c0b09;
+    color: #f5ede0;
+    padding: 80px 0;
+  }
+
+  .faq-section .faq-inner {
+    max-width: 760px;
+    margin: 0 auto;
+    padding: 0 24px;
+  }
+
+  .faq-section .faq-header {
+    text-align: center;
+    margin-bottom: 52px;
+  }
+
+  .faq-section .faq-heading {
+    font-size: clamp(26px, 3.5vw, 42px);
+    font-weight: 700;
+    color: #f5ede0;
+    margin: 0 0 14px;
+    letter-spacing: -0.02em;
+  }
+
+  .faq-section .faq-subheading {
+    font-size: 17px;
+    color: #9e8a72;
+    margin: 0 auto;
+    line-height: 1.6;
+  }
+
+  /* Accordion list */
+  .faq-section .faq-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  /* details element */
+  .faq-section details {
+    background: #13110d;
+    border: 1px solid #2a2519;
+    border-radius: 12px;
+    overflow: hidden;
+    transition: border-color 0.2s ease;
+  }
+
+  .faq-section details[open] {
+    border-color: rgba(201, 162, 39, 0.4);
+  }
+
+  /* summary = clickable question row */
+  .faq-section summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 22px 24px;
+    cursor: pointer;
+    list-style: none;
+    font-size: 17px;
+    font-weight: 600;
+    color: #f5ede0;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    transition: color 0.15s ease;
+  }
+
+  .faq-section summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .faq-section details[open] summary {
+    color: #c9a227;
+  }
+
+  /* Chevron icon using pure CSS */
+  .faq-section summary .faq-icon {
+    flex-shrink: 0;
+    width: 22px;
+    height: 22px;
+    border: 1.5px solid currentColor;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0.6;
+    transition: transform 0.25s ease, opacity 0.2s ease;
+    position: relative;
+  }
+
+  .faq-section summary .faq-icon::before,
+  .faq-section summary .faq-icon::after {
+    content: '';
+    position: absolute;
+    background: currentColor;
+    border-radius: 2px;
+  }
+
+  /* Plus sign: horizontal bar */
+  .faq-section summary .faq-icon::before {
+    width: 10px;
+    height: 1.5px;
+  }
+
+  /* Plus sign: vertical bar — hidden when open */
+  .faq-section summary .faq-icon::after {
+    width: 1.5px;
+    height: 10px;
+    transition: transform 0.25s ease, opacity 0.25s ease;
+  }
+
+  .faq-section details[open] summary .faq-icon {
+    opacity: 1;
+    transform: rotate(45deg);
+  }
+
+  /* Answer body */
+  .faq-section .faq-answer {
+    padding: 0 24px 22px;
+    font-size: 15px;
+    line-height: 1.75;
+    color: #9e8a72;
+  }
+
+  .faq-section .faq-answer p {
+    margin: 0;
+  }
+
+  /* Divider between summary and answer */
+  .faq-section details[open] summary {
+    border-bottom: 1px solid #1e1b14;
+  }
+
+  @media (max-width: 600px) {
+    .faq-section summary {
+      font-size: 15px;
+      padding: 18px 20px;
+    }
+    .faq-section .faq-answer {
+      padding: 0 20px 18px;
+    }
+  }
+</style>
+
+<section class="faq-section" id="faq-{{ section.id }}">
+  <div class="faq-inner">
+
+    <header class="faq-header">
+      {% if section.settings.heading != blank %}
+        <h2 class="faq-heading">{{ section.settings.heading | escape }}</h2>
+      {% endif %}
+      {% if section.settings.subheading != blank %}
+        <p class="faq-subheading">{{ section.settings.subheading | escape }}</p>
+      {% endif %}
+    </header>
+
+    {% if section.blocks.size > 0 %}
+      <div class="faq-list">
+        {% for block in section.blocks %}
+          <details {{ block.shopify_attributes }}>
+            <summary>
+              <span>{{ block.settings.question | escape }}</span>
+              <span class="faq-icon" aria-hidden="true"></span>
+            </summary>
+            {% if block.settings.answer != blank %}
+              <div class="faq-answer">
+                <p>{{ block.settings.answer }}</p>
+              </div>
+            {% endif %}
+          </details>
+        {% endfor %}
+      </div>
+    {% endif %}
+
+  </div>
+</section>
+
+{% schema %}
+{
+  "name": "FAQ",
+  "tag": "section",
+  "class": "faq-section-wrapper",
+  "settings": [
+    {
+      "type": "text",
+      "id": "heading",
+      "label": "Section heading",
+      "default": "Frequently Asked Questions"
+    },
+    {
+      "type": "text",
+      "id": "subheading",
+      "label": "Section subheading",
+      "default": "Everything you need to know before you order."
+    }
+  ],
+  "blocks": [
+    {
+      "type": "question",
+      "name": "Question",
+      "settings": [
+        {
+          "type": "text",
+          "id": "question",
+          "label": "Question",
+          "default": "Is this made from real sandalwood?"
+        },
+        {
+          "type": "textarea",
+          "id": "answer",
+          "label": "Answer",
+          "default": "Yes — every SandalComb™ is carved from genuine Santalum album (Indian sandalwood). We do not use synthetic fragrances or sandalwood-scented plastics. The scent you smell is the wood itself, and it will naturally mellow over time as the essential oils slowly release."
+        }
+      ]
+    }
+  ],
+  "presets": [
+    {
+      "name": "FAQ",
+      "category": "Content",
+      "blocks": [
+        {
+          "type": "question",
+          "settings": {
+            "question": "Is this made from real sandalwood?",
+            "answer": "Yes — every SandalComb™ is carved from genuine Santalum album (Indian sandalwood). We do not use synthetic fragrances or sandalwood-scented plastics. The scent you smell is the wood itself, and it will naturally mellow over time as the essential oils slowly release."
+          }
+        },
+        {
+          "type": "question",
+          "settings": {
+            "question": "Which comb shape is right for me?",
+            "answer": "The wide-tooth version is ideal for thick or curly hair and delivers a deeper scalp massage. The fine-tooth version suits fine or straight hair and is better for detangling. If your primary goal is scalp stimulation rather than detangling, go wide-tooth regardless of hair type."
+          }
+        },
+        {
+          "type": "question",
+          "settings": {
+            "question": "How do I clean it?",
+            "answer": "Wipe the comb with a slightly damp cloth after each use and let it air dry completely before storing. Do not soak it in water or put it in a dishwasher — prolonged water exposure can cause the wood to swell or crack. A drop of jojoba or almond oil once a month will keep the wood conditioned and extend its life."
+          }
+        },
+        {
+          "type": "question",
+          "settings": {
+            "question": "When will I see hair growth results?",
+            "answer": "Hair follicles operate on a cycle that typically runs 3–4 months from stimulus to visible growth. Most customers who use the comb consistently (5 minutes daily) begin noticing baby hairs and improved density around the 6–10 week mark. Scalp tension relief and improved sleep often show up within the first week."
+          }
+        },
+        {
+          "type": "question",
+          "settings": {
+            "question": "How long does shipping take?",
+            "answer": "Orders ship within 1–2 business days. Standard delivery within the US takes 5–8 business days. Expedited options are available at checkout. You will receive a tracking number by email as soon as your order leaves our warehouse."
+          }
+        },
+        {
+          "type": "question",
+          "settings": {
+            "question": "Can I use it on wet hair?",
+            "answer": "We recommend using the SandalComb™ on dry or slightly damp hair. Completely wet hair is more fragile and prone to breakage, and using a wide-tooth comb on it can cause unnecessary stress on the shaft. The scalp massage benefits are just as effective — and the aromatherapy works better — on dry hair."
+          }
+        }
+      ]
+    }
+  ]
+}
+{% endschema %}

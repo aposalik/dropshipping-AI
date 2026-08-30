@@ -1,0 +1,44 @@
+<section class="hero">
+  <div class="hero-bg">
+    {% if section.settings.image %}
+      <img src="{{ section.settings.image | img_url: '1920x' }}" alt="{{ section.settings.image.alt | escape }}" loading="eager">
+    {% else %}
+      {%- comment -%} Gradient fallback — upload your hero image in the theme editor {%- endcomment -%}
+    {% endif %}
+  </div>
+  <div class="hero-overlay"></div>
+  <div class="container">
+    <div class="hero-content">
+      <span class="label">{{ section.settings.eyebrow }}</span>
+      <h1>{{ section.settings.heading }}</h1>
+      <p>{{ section.settings.subheading }}</p>
+      <div class="hero-actions">
+        <a href="{{ section.settings.cta_url }}" class="btn btn-accent btn-lg">{{ section.settings.cta_text }}</a>
+        {% if section.settings.secondary_cta_text != blank %}
+          <a href="{{ section.settings.secondary_cta_url }}" class="btn btn-outline-white btn-lg">{{ section.settings.secondary_cta_text }}</a>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="hero-badge">
+    <span>{{ section.settings.badge_text }}</span>
+  </div>
+</section>
+
+{% schema %}
+{
+  "name": "Hero",
+  "settings": [
+    { "type": "image_picker",  "id": "image",              "label": "Background image" },
+    { "type": "text",          "id": "eyebrow",            "label": "Eyebrow text",    "default": "Premium Pet Care" },
+    { "type": "text",          "id": "heading",            "label": "Heading",         "default": "Every Pet Deserves the Very Best" },
+    { "type": "textarea",      "id": "subheading",         "label": "Subheading",      "default": "Luxury grooming tools and accessories crafted with your pet's happiness in mind." },
+    { "type": "text",          "id": "cta_text",           "label": "CTA text",        "default": "Shop Collection" },
+    { "type": "url",           "id": "cta_url",            "label": "CTA link",        "default": "/collections/all" },
+    { "type": "text",          "id": "secondary_cta_text", "label": "Secondary CTA",   "default": "Our Story" },
+    { "type": "url",           "id": "secondary_cta_url",  "label": "Secondary link",  "default": "/pages/about" },
+    { "type": "text",          "id": "badge_text",         "label": "Badge text",      "default": "Free Shipping Over $50" }
+  ],
+  "presets": [{ "name": "Hero" }]
+}
+{% endschema %}

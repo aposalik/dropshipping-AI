@@ -1,0 +1,48 @@
+<div class="cart-page">
+  <div class="container">
+    <h1 class="cart-title">Your Cart</h1>
+    {% if cart.item_count == 0 %}
+      <div style="text-align:center;padding:80px 0">
+        <div style="font-size:4rem;margin-bottom:20px">🛒</div>
+        <h2 style="margin-bottom:12px">Your cart is empty</h2>
+        <p style="margin-bottom:32px">Looks like you haven't added anything yet.</p>
+        <a href="/collections/all" class="btn btn-primary btn-lg">Continue Shopping</a>
+      </div>
+    {% else %}
+      <div class="cart-grid">
+        <div>
+          {% for item in cart.items %}
+            <div class="cart-item">
+              <div class="cart-item-img">
+                {% if item.image %}
+                  <img src="{{ item.image | img_url: '200x' }}" alt="{{ item.title | escape }}" loading="lazy">
+                {% endif %}
+              </div>
+              <div class="cart-item-info">
+                <div class="cart-item-name">{{ item.product.title }}</div>
+                <div class="cart-item-variant">{{ item.variant.title }}</div>
+                <div class="cart-item-price">{{ item.final_price | money }}</div>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px">
+                <div class="product-qty" style="margin:0">
+                  <button class="qty-btn" data-action="dec">−</button>
+                  <input class="qty-input" type="number" value="{{ item.quantity }}" min="1">
+                  <button class="qty-btn" data-action="inc">+</button>
+                </div>
+                <a href="/cart/change?line={{ forloop.index }}&quantity=0" style="color:var(--text-muted);font-size:1.2rem">✕</a>
+              </div>
+            </div>
+          {% endfor %}
+        </div>
+        <div class="cart-summary">
+          <h3>Order Summary</h3>
+          <div class="cart-summary-row"><span>Subtotal</span><span>{{ cart.total_price | money }}</span></div>
+          <div class="cart-summary-row"><span>Shipping</span><span>Calculated at checkout</span></div>
+          <div class="cart-summary-row total"><span>Total</span><span>{{ cart.total_price | money }}</span></div>
+          <a href="/checkout" class="btn btn-primary btn-full btn-lg">Proceed to Checkout</a>
+          <a href="/collections/all" class="btn btn-outline btn-full" style="margin-top:10px">Continue Shopping</a>
+        </div>
+      </div>
+    {% endif %}
+  </div>
+</div>

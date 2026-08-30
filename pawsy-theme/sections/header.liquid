@@ -1,0 +1,139 @@
+{% if section.settings.show_announcement %}
+  <div class="announcement-bar announcement-bar--header" style="background-color: #c9a227; color: #0c0b09; text-align: center; padding: 8px 16px; font-size: 13px; font-weight: 600; letter-spacing: 0.02em;">
+    {{ section.settings.announcement_text | default: '🚚 Free Shipping on Orders Over $40 · 30-Day Money-Back Guarantee' }}
+  </div>
+{% endif %}
+
+<header class="site-header" id="site-header" role="banner">
+  <div class="site-header__inner container">
+
+    <!-- Logo -->
+    <div class="site-header__logo">
+      <a href="/" class="site-header__logo-link" aria-label="{{ section.settings.logo_text | default: 'Pawsy Market' }} - Home">
+        {% if section.settings.logo_image %}
+          <img
+            src="{{ section.settings.logo_image | img_url: '200x' }}"
+            alt="{{ section.settings.logo_text | default: shop.name }}"
+            class="site-header__logo-img"
+            width="160"
+            height="40"
+            loading="eager"
+          >
+        {% else %}
+          <span class="site-header__logo-text">{{ section.settings.logo_text | default: 'Pawsy Market' }}</span>
+        {% endif %}
+      </a>
+    </div>
+
+    <!-- Desktop Navigation -->
+    <nav class="site-header__nav" role="navigation" aria-label="Main navigation">
+      <ul class="site-header__nav-list">
+        <li class="site-header__nav-item">
+          <a href="/" class="site-header__nav-link {% if request.path == '/' %}active{% endif %}">Home</a>
+        </li>
+        <li class="site-header__nav-item">
+          <a href="/collections/all" class="site-header__nav-link {% if request.path contains '/collections' %}active{% endif %}">Shop</a>
+        </li>
+        <li class="site-header__nav-item">
+          <a href="/pages/track-order" class="site-header__nav-link {% if request.path contains 'track-order' %}active{% endif %}">Track Order</a>
+        </li>
+        <li class="site-header__nav-item">
+          <a href="/pages/contact" class="site-header__nav-link {% if request.path contains 'contact' %}active{% endif %}">Contact</a>
+        </li>
+      </ul>
+    </nav>
+
+    <!-- Right Actions: Cart + Hamburger -->
+    <div class="site-header__actions">
+
+      <!-- Cart Icon -->
+      <button
+        id="cart-toggle"
+        class="site-header__cart-btn"
+        aria-label="Open cart, {{ cart.item_count }} item{% if cart.item_count != 1 %}s{% endif %}"
+        aria-expanded="false"
+        aria-controls="cart-drawer"
+      >
+        <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="9" cy="21" r="1"></circle>
+          <circle cx="20" cy="21" r="1"></circle>
+          <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"></path>
+        </svg>
+        {% if cart.item_count > 0 %}
+          <span class="cart-count-badge" id="cart-count-badge" aria-label="{{ cart.item_count }} items in cart">{{ cart.item_count }}</span>
+        {% else %}
+          <span class="cart-count-badge cart-count-badge--hidden" id="cart-count-badge" aria-hidden="true">0</span>
+        {% endif %}
+      </button>
+
+      <!-- Mobile Hamburger -->
+      <button
+        id="mobile-menu-toggle"
+        class="site-header__hamburger"
+        aria-label="Open navigation menu"
+        aria-expanded="false"
+        aria-controls="mobile-menu"
+      >
+        <span class="hamburger-line"></span>
+        <span class="hamburger-line"></span>
+        <span class="hamburger-line"></span>
+      </button>
+
+    </div>
+  </div>
+
+  <!-- Mobile Menu -->
+  <nav
+    id="mobile-menu"
+    class="mobile-menu"
+    role="navigation"
+    aria-label="Mobile navigation"
+    aria-hidden="true"
+  >
+    <ul class="mobile-menu__list">
+      <li class="mobile-menu__item">
+        <a href="/" class="mobile-menu__link {% if request.path == '/' %}active{% endif %}">Home</a>
+      </li>
+      <li class="mobile-menu__item">
+        <a href="/collections/all" class="mobile-menu__link {% if request.path contains '/collections' %}active{% endif %}">Shop</a>
+      </li>
+      <li class="mobile-menu__item">
+        <a href="/pages/track-order" class="mobile-menu__link {% if request.path contains 'track-order' %}active{% endif %}">Track Order</a>
+      </li>
+      <li class="mobile-menu__item">
+        <a href="/pages/contact" class="mobile-menu__link {% if request.path contains 'contact' %}active{% endif %}">Contact</a>
+      </li>
+    </ul>
+  </nav>
+</header>
+
+{% schema %}
+{
+  "name": "Header",
+  "settings": [
+    {
+      "type": "text",
+      "id": "logo_text",
+      "label": "Logo Text",
+      "default": "Pawsy Market"
+    },
+    {
+      "type": "image_picker",
+      "id": "logo_image",
+      "label": "Logo Image (optional, overrides text)"
+    },
+    {
+      "type": "checkbox",
+      "id": "show_announcement",
+      "label": "Show Announcement Bar",
+      "default": true
+    },
+    {
+      "type": "text",
+      "id": "announcement_text",
+      "label": "Announcement Bar Text",
+      "default": "🚚 Free Shipping on Orders Over $40 · 30-Day Money-Back Guarantee"
+    }
+  ]
+}
+{% endschema %}

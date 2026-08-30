@@ -1,0 +1,59 @@
+<section class="featured-collection section">
+  <div class="container">
+    <div class="section-header center">
+      <span class="label">{{ section.settings.eyebrow }}</span>
+      <h2>{{ section.settings.heading }}</h2>
+      <div class="divider"></div>
+      <p>{{ section.settings.subheading }}</p>
+    </div>
+
+    {% assign collection = collections[section.settings.collection] %}
+    {% if collection != blank %}
+      <div class="product-grid">
+        {% for product in collection.products limit: section.settings.products_limit %}
+          {% render 'product-card', product: product %}
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="product-grid">
+        {% for i in (1..4) %}
+          <div class="product-card">
+            <div class="product-card-image">
+              {{ i | placeholder_svg_tag: 'placeholder-svg' }}
+            </div>
+            <div class="product-card-body">
+              <div class="product-card-vendor">Pawsy Market</div>
+              <div class="product-card-title">Sample Product {{ i }}</div>
+              <div class="product-card-price"><span class="price-main">$29.99</span></div>
+              <div class="product-card-actions">
+                <a href="#" class="btn btn-primary">View Product</a>
+              </div>
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+    {% endif %}
+
+    <div class="view-all-wrap">
+      <a href="{{ section.settings.cta_url | default: '/collections/all' }}" class="btn btn-outline btn-lg">
+        {{ section.settings.cta_text | default: 'View All Products' }}
+      </a>
+    </div>
+  </div>
+</section>
+
+{% schema %}
+{
+  "name": "Featured Collection",
+  "settings": [
+    { "type": "text",            "id": "eyebrow",        "label": "Eyebrow",      "default": "Our Collection" },
+    { "type": "text",            "id": "heading",        "label": "Heading",      "default": "Crafted for Happy Pets" },
+    { "type": "textarea",        "id": "subheading",     "label": "Subheading",   "default": "Premium grooming tools and accessories your pet will love." },
+    { "type": "collection",      "id": "collection",     "label": "Collection" },
+    { "type": "range",           "id": "products_limit", "label": "Products",     "min": 2, "max": 8, "step": 1, "default": 4 },
+    { "type": "text",            "id": "cta_text",       "label": "Button text",  "default": "View All Products" },
+    { "type": "url",             "id": "cta_url",        "label": "Button link",  "default": "/collections/all" }
+  ],
+  "presets": [{ "name": "Featured Collection" }]
+}
+{% endschema %}

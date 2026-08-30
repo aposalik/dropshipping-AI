@@ -1,0 +1,68 @@
+<footer class="site-footer">
+  <div class="container">
+    <div class="footer-grid">
+      <div>
+        <div class="footer-brand-logo">Pawsy<span>.</span></div>
+        <p class="footer-brand-desc">{{ section.settings.description }}</p>
+        <div class="footer-socials">
+          {% if section.settings.instagram != blank %}<a href="{{ section.settings.instagram }}" class="footer-social-btn" aria-label="Instagram">IG</a>{% endif %}
+          {% if section.settings.tiktok != blank %}<a href="{{ section.settings.tiktok }}" class="footer-social-btn" aria-label="TikTok">TT</a>{% endif %}
+          {% if section.settings.facebook != blank %}<a href="{{ section.settings.facebook }}" class="footer-social-btn" aria-label="Facebook">FB</a>{% endif %}
+          {% if section.settings.youtube != blank %}<a href="{{ section.settings.youtube }}" class="footer-social-btn" aria-label="YouTube">YT</a>{% endif %}
+        </div>
+      </div>
+      <div class="footer-col">
+        <h5>Shop</h5>
+        <ul>
+          <li><a href="/collections/all">All Products</a></li>
+          <li><a href="/collections/cat-grooming">Cat Grooming</a></li>
+          <li><a href="/collections/dog-accessories">Dog Accessories</a></li>
+          <li><a href="/collections/new-arrivals">New Arrivals</a></li>
+          <li><a href="/collections/sale">Sale</a></li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h5>Help</h5>
+        <ul>
+          <li><a href="/pages/faq">FAQ</a></li>
+          <li><a href="/pages/shipping">Shipping Info</a></li>
+          <li><a href="/pages/returns">Returns</a></li>
+          <li><a href="/pages/contact">Contact Us</a></li>
+          <li><a href="/pages/track-order">Track Order</a></li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h5>Company</h5>
+        <ul>
+          <li><a href="/pages/about">About Us</a></li>
+          <li><a href="/blogs/news">Blog</a></li>
+          <li><a href="/pages/privacy-policy">Privacy Policy</a></li>
+          <li><a href="/pages/terms-of-service">Terms of Service</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <p>© {{ 'now' | date: "%Y" }} {{ shop.name }}. All rights reserved.</p>
+      <div class="footer-payments">
+        <span class="payment-badge">VISA</span>
+        <span class="payment-badge">MC</span>
+        <span class="payment-badge">AMEX</span>
+        <span class="payment-badge">PayPal</span>
+        <span class="payment-badge">Apple Pay</span>
+      </div>
+    </div>
+  </div>
+</footer>
+
+{% schema %}
+{
+  "name": "Footer",
+  "settings": [
+    { "type": "textarea", "id": "description", "label": "Brand description", "default": "Premium grooming tools and accessories for cats, dogs, and every pet in between. Made with love." },
+    { "type": "url",      "id": "instagram",   "label": "Instagram URL" },
+    { "type": "url",      "id": "tiktok",      "label": "TikTok URL" },
+    { "type": "url",      "id": "facebook",    "label": "Facebook URL" },
+    { "type": "url",      "id": "youtube",     "label": "YouTube URL" }
+  ]
+}
+{% endschema %}

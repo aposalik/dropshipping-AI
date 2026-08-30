@@ -1,0 +1,67 @@
+<div class="main-page">
+  <div class="page-container">
+    <h1 class="page-title">{{ page.title }}</h1>
+    <div class="page-content rte">
+      {{ page.content }}
+    </div>
+  </div>
+</div>
+
+<style>
+  .main-page {
+    background-color: #0c0b09;
+    color: #f5ede0;
+    min-height: 60vh;
+    padding: 60px 24px;
+  }
+
+  .page-container {
+    max-width: 800px;
+    margin: 0 auto;
+    text-align: center;
+  }
+
+  .page-title {
+    font-size: 2.5rem;
+    font-weight: 700;
+    color: #c9a227;
+    margin-bottom: 32px;
+    letter-spacing: 0.02em;
+  }
+
+  .page-content {
+    font-size: 1.05rem;
+    line-height: 1.8;
+    color: #f5ede0;
+    text-align: left;
+  }
+
+  .page-content a {
+    color: #c9a227;
+    text-decoration: underline;
+  }
+
+  .page-content a:hover {
+    opacity: 0.8;
+  }
+
+  .page-content h2,
+  .page-content h3 {
+    color: #c9a227;
+    margin-top: 2rem;
+    margin-bottom: 1rem;
+  }
+</style>
+
+{% schema %}
+{
+  "name": "Page",
+  "class": "main-page",
+  "settings": [],
+  "presets": [
+    {
+      "name": "Page"
+    }
+  ]
+}
+{% endschema %}
