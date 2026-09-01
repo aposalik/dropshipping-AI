@@ -7,7 +7,7 @@ export async function GET() {
     return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
   }
 
-  const permissions = getUserPermissions(user.id);
+  const permissions = await getUserPermissions(user.id);
 
   return NextResponse.json({
     user: {
