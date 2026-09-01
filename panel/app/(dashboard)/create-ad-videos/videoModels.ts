@@ -1,6 +1,12 @@
 // Shared video model catalog — mirrors MODEL_CATALOG in generate-sora/route.ts
 // Add new models here and they appear in both Auto and Video Reference tabs.
 
+export interface ResolutionOption {
+  value: string;
+  label: string;
+  costPerSec: number;
+}
+
 export interface VideoModelEntry {
   id: string;
   label: string;
@@ -12,6 +18,7 @@ export interface VideoModelEntry {
   badgeColor: string;
   note: string;
   disabled: boolean;
+  resolutions?: ResolutionOption[];
 }
 
 export interface ImageModelEntry {
@@ -39,6 +46,14 @@ export const IMAGE_MODELS: ImageModelEntry[] = [
     cost: '$0.06/img',
     costColor: '#10b981',
     note: 'Google Imagen 4 — photorealistic, slightly cheaper',
+  },
+  {
+    id: 'imagen-4-fast-muapi',
+    label: 'Imagen 4 Fast',
+    provider: 'MuApi',
+    cost: '$0.02/img',
+    costColor: '#10b981',
+    note: 'Google Imagen 4 Fast via MuApi — high quality, very cheap',
   },
 ];
 
@@ -140,6 +155,46 @@ export const VIDEO_MODELS: VideoModelEntry[] = [
     disabled: false,
   },
   {
+    id: 'grok-muapi',
+    label: 'Grok I2V (MuApi)',
+    provider: 'MuApi',
+    quality: '✅ Good',
+    cost: '$0.12–0.50',
+    costColor: '#10b981',
+    badge: 'Built-in audio',
+    badgeColor: '#10b981',
+    note: 'Grok Imagine I2V via MuApi — 480p $0.12/5s or 720p $0.25/5s, with audio. Choose resolution below.',
+    disabled: false,
+    resolutions: [
+      { value: '480p', label: '480p', costPerSec: 0.025 },
+      { value: '720p', label: '720p', costPerSec: 0.05 },
+    ],
+  },
+  {
+    id: 'seedance-pro-fast-muapi',
+    label: 'Seedance Pro Fast',
+    provider: 'MuApi',
+    quality: '⚡ Fast',
+    cost: '$0.06/clip',
+    costColor: '#10b981',
+    badge: 'No audio',
+    badgeColor: '#6b7280',
+    note: 'ByteDance Seedance Pro Fast via MuApi — $0.06 flat per clip, up to 1080p, 3–12s',
+    disabled: false,
+  },
+  {
+    id: 'runway-act-two-muapi',
+    label: 'Runway Act Two',
+    provider: 'MuApi',
+    quality: '✅ Good',
+    cost: '$0.07/clip',
+    costColor: '#10b981',
+    badge: 'Face transfer',
+    badgeColor: '#8b5cf6',
+    note: 'Runway Act Two I2V via MuApi — $0.07/clip, transfers face expressions from a driving video onto your image',
+    disabled: false,
+  },
+  {
     id: 'grok-video',
     label: 'Grok Video',
     provider: 'xAI',
@@ -172,14 +227,17 @@ export function modelHasAudio(modelId: string): boolean {
 
 // $/s by model — used for client-side cost estimates
 export const MODEL_COST_PER_SEC: Record<string, number> = {
-  'seedance-2':           0.14,  // 720p
-  'kling-1.6-pro':        0.10,
-  'kling-1.6-std':        0.06,
-  'kling-replicate-std':  0.05,  // Replicate
-  'wan-i2v':              0.02,
-  'minimax':              0.05,
-  'hailuo':               0.05,
-  'grok-imagine-video':   0.08,  // 480p — confirmed
+  'seedance-2':              0.14,  // 720p
+  'kling-1.6-pro':           0.10,
+  'kling-1.6-std':           0.06,
+  'kling-replicate-std':     0.05,  // Replicate
+  'wan-i2v':                 0.02,
+  'minimax':                 0.05,
+  'hailuo':                  0.05,
+  'grok-imagine-video':      0.08,  // 480p — confirmed
+  'grok-muapi':              0.025, // 480p default; 720p = 0.05 (selected via resolutions)
+  'seedance-pro-fast-muapi': 0.012, // ~$0.06 flat / 5s ≈ $0.012/s
+  'runway-act-two-muapi':    0.014, // ~$0.07 flat / 5s ≈ $0.014/s
 };
 
 // Cost of the GPT Image composite call (avatar + product → one reference frame)

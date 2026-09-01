@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
-import db from '@/lib/db';
+import { execute } from '@/lib/db';
 import { PRESETS } from '@/lib/palette';
 
 interface BuildRow {
@@ -28,9 +28,9 @@ export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const limit = parseInt(searchParams.get('limit') ?? '30');
 
-  const rows = db.prepare(
-    'SELECT * FROM store_builder_builds ORDER BY created_at DESC LIMIT ?'
-  ).all(limit) as BuildRow[];
+  const rows = (await execute(
+    'SELECT * FROM store_builder_builds ORDER BY created_at DESC LIMIT ?', [limit]
+  )).rows as unknown as BuildRow[];
 
   return NextResponse.json(rows);
 }
@@ -68,8 +68,7 @@ export async function POST(req: NextRequest) {
   if (!palette) return NextResponse.json({ error: `Unknown palette: ${paletteId}` }, { status: 400 });
 
   // Verify template exists and is ready
-  const template = db.prepare('SELECT id, status FROM store_builder_templates WHERE id = ?').get(templateId) as
-    { id: number; status: string } | undefined;
+  const template = (await execute('SELECT id, status FROM store_builder_templates WHERE id = ?', [templateId])).rows[0] as unknown as { id: number; status: string } | undefined;
   if (!template) return NextResponse.json({ error: 'Template not found' }, { status: 404 });
   if (template.status !== 'ready') {
     return NextResponse.json({ error: `Template is not ready (status: ${template.status})` }, { status: 400 });
@@ -77,12 +76,12 @@ export async function POST(req: NextRequest) {
 
   const buildName = `${body.productTitle ?? 'Build'} — ${palette.name} — #${Date.now().toString(36).toUpperCase()}`;
 
-  const result = db.prepare(`
+  const result = await execute(`
     INSERT INTO store_builder_builds
       (name, shop_id, product_shopify_id, product_handle, product_title,
        template_id, palette_id, palette_json, brand_name, source_theme_shopify_id, status)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
-  `).run(
+  `, [
     buildName,
     shopId,
     productShopifyId,
@@ -92,11 +91,10 @@ export async function POST(req: NextRequest) {
     paletteId,
     JSON.stringify(palette),
     body.brandName?.trim() || null,
-    null, // source_theme_shopify_id — not used in full ZIP import mode
-  );
+    null,
+  ]);
 
-  const build = db.prepare('SELECT * FROM store_builder_builds WHERE id = ?')
-    .get(result.lastInsertRowid) as BuildRow;
+  const build = (await execute('SELECT * FROM store_builder_builds WHERE id = ?', [Number(result.lastInsertRowid)])).rows[0] as unknown as BuildRow;
 
   return NextResponse.json(build, { status: 201 });
 }

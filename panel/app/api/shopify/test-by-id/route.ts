@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
-import db from '@/lib/db';
+import { execute } from '@/lib/db';
 
 interface ShopifyStore {
   shop_domain: string;
@@ -12,7 +12,7 @@ export async function POST(req: NextRequest) {
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   const { storeId } = await req.json();
-  const store = db.prepare('SELECT shop_domain, access_token FROM shopify_stores WHERE id = ?').get(storeId) as ShopifyStore | undefined;
+  const store = (await execute('SELECT shop_domain, access_token FROM shopify_stores WHERE id = ?', [storeId])).rows[0] as unknown as ShopifyStore | undefined;
   if (!store) return NextResponse.json({ ok: false, error: 'Store not found' });
 
   try {

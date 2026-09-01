@@ -1,14 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
-import db from '@/lib/db';
+import { execute, getSettings } from '@/lib/db';
 import { logUsage } from '@/lib/usage';
-
-function getSettings() {
-  const rows = db.prepare('SELECT key, value FROM settings').all() as { key: string; value: string }[];
-  const s: Record<string, string> = {};
-  rows.forEach(r => (s[r.key] = r.value));
-  return s;
-}
 
 const LANGUAGE_MAP: Record<string, string> = {
   TR: 'Turkish', US: 'English', GB: 'English', CA: 'English', AU: 'English',
@@ -31,7 +24,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'country and productTitle required' }, { status: 400 });
   }
 
-  const settings = getSettings();
+  const settings = await getSettings();
   const claudeKey = settings['claude_api_key'];
   if (!claudeKey) return NextResponse.json({ error: 'Claude API key not set' }, { status: 400 });
 
@@ -110,7 +103,7 @@ Return ONLY valid JSON — no markdown, no extra text:
       usage?: { input_tokens: number; output_tokens: number };
     };
 
-    logUsage('claude', 'auto-prompt-multiscene', {
+    await logUsage('claude', 'auto-prompt-multiscene', {
       tokensIn: claudeData.usage?.input_tokens ?? 0,
       tokensOut: claudeData.usage?.output_tokens ?? 0,
     });

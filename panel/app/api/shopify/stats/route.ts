@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
-import db from '@/lib/db';
+import { execute } from '@/lib/db';
 
 interface ShopifyStore {
   id: number;
@@ -45,7 +45,7 @@ export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const days = parseInt(searchParams.get('days') || '30');
 
-  const stores = db.prepare('SELECT id, name, shop_domain, access_token FROM shopify_stores WHERE active = 1').all() as ShopifyStore[];
+  const stores = (await execute('SELECT id, name, shop_domain, access_token FROM shopify_stores WHERE active = 1')).rows as unknown as ShopifyStore[];
 
   if (stores.length === 0) {
     return NextResponse.json({

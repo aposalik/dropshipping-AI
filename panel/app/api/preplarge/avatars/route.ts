@@ -1,21 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createHash } from 'crypto';
 import { getSession } from '@/lib/auth';
-import db from '@/lib/db';
-
-function getSettings() {
-  const rows = db.prepare('SELECT key, value FROM settings').all() as { key: string; value: string }[];
-  const s: Record<string, string> = {};
-  rows.forEach(r => (s[r.key] = r.value));
-  return s;
-}
+import { execute, getSettings } from '@/lib/db';
 
 // GET /api/preplarge/avatars — list saved avatars
 export async function GET() {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const settings = getSettings();
+  const settings = await getSettings();
   const cloudName = settings['cloudinary_cloud_name'];
   const apiKey = settings['cloudinary_api_key'];
   const apiSecret = settings['cloudinary_api_secret'];
@@ -59,7 +52,7 @@ export async function POST() {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const settings = getSettings();
+  const settings = await getSettings();
   const cloudName = settings['cloudinary_cloud_name'];
   const apiKey = settings['cloudinary_api_key'];
   const apiSecret = settings['cloudinary_api_secret'];
@@ -87,7 +80,7 @@ export async function DELETE(req: NextRequest) {
   const publicId = req.nextUrl.searchParams.get('publicId');
   if (!publicId) return NextResponse.json({ error: 'publicId required' }, { status: 400 });
 
-  const settings = getSettings();
+  const settings = await getSettings();
   const cloudName = settings['cloudinary_cloud_name'];
   const apiKey = settings['cloudinary_api_key'];
   const apiSecret = settings['cloudinary_api_secret'];

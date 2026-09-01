@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
-import db from '@/lib/db';
+import { execute } from '@/lib/db';
 import { writeFile, mkdir } from 'fs/promises';
 import { join } from 'path';
 import { analyzeThemeZip } from '@/lib/theme-analyzer';
@@ -24,9 +24,9 @@ export async function GET() {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const rows = db.prepare(
+  const rows = (await execute(
     'SELECT * FROM store_builder_templates ORDER BY created_at DESC'
-  ).all() as TemplateRow[];
+  )).rows as unknown as TemplateRow[];
 
   return NextResponse.json(rows.map(r => ({
     ...r,
@@ -56,22 +56,23 @@ export async function POST(req: NextRequest) {
     await writeFile(zipPath, Buffer.from(bytes));
 
     // Insert record as "analyzing"
-    const result = db.prepare(
-      `INSERT INTO store_builder_templates (name, zip_filename, status) VALUES (?, ?, 'analyzing')`
-    ).run(displayName, zipFilename);
-    const templateId = result.lastInsertRowid as number;
+    const result = await execute(
+      `INSERT INTO store_builder_templates (name, zip_filename, status) VALUES (?, ?, 'analyzing')`,
+      [displayName, zipFilename]
+    );
+    const templateId = Number(result.lastInsertRowid);
 
     // Run analyzer synchronously (fast — no AI)
     try {
       const { manifest } = await analyzeThemeZip(zipPath);
 
       const hasErrors = manifest.crossCheckErrors.length > 0;
-      db.prepare(`
+      await execute(`
         UPDATE store_builder_templates
         SET manifest_json = ?, spec_version = ?, dawn_version = ?,
             section_count = ?, status = ?, error = ?
         WHERE id = ?
-      `).run(
+      `, [
         JSON.stringify(manifest),
         manifest.specVersion,
         manifest.dawnVersion,
@@ -79,9 +80,9 @@ export async function POST(req: NextRequest) {
         hasErrors ? 'invalid' : 'ready',
         hasErrors ? manifest.crossCheckErrors.slice(0, 5).join('; ') : null,
         templateId,
-      );
+      ]);
 
-      const row = db.prepare('SELECT * FROM store_builder_templates WHERE id = ?').get(templateId) as TemplateRow;
+      const row = (await execute('SELECT * FROM store_builder_templates WHERE id = ?', [templateId])).rows[0] as unknown as TemplateRow;
       return NextResponse.json({
         ...row,
         manifest,
@@ -89,8 +90,8 @@ export async function POST(req: NextRequest) {
       });
     } catch (analyzeErr) {
       const msg = analyzeErr instanceof Error ? analyzeErr.message : String(analyzeErr);
-      db.prepare(`UPDATE store_builder_templates SET status = 'invalid', error = ? WHERE id = ?`)
-        .run(msg.slice(0, 500), templateId);
+      await execute(`UPDATE store_builder_templates SET status = 'invalid', error = ? WHERE id = ?`,
+        [msg.slice(0, 500), templateId]);
       return NextResponse.json({ error: msg }, { status: 422 });
     }
   } catch (e) {

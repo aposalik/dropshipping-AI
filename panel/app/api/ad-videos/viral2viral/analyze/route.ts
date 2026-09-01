@@ -1,15 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
-import db from '@/lib/db';
+import { execute, getSettings } from '@/lib/db';
 
 export const maxDuration = 300; // allow up to 5 min for large video downloads + Google File API processing
-
-function getSettings() {
-  const rows = db.prepare('SELECT key, value FROM settings').all() as { key: string; value: string }[];
-  const s: Record<string, string> = {};
-  rows.forEach(r => (s[r.key] = r.value));
-  return s;
-}
 
 const ANALYSIS_PROMPT = `You are a viral UGC ad analyst. Analyze this video and return a JSON scene breakdown so we can recreate its structure for a different product.
 
@@ -47,7 +40,7 @@ export async function POST(req: NextRequest) {
   const { cloudinaryUrl } = await req.json() as { cloudinaryUrl: string };
   if (!cloudinaryUrl) return NextResponse.json({ error: 'cloudinaryUrl required' }, { status: 400 });
 
-  const settings = getSettings();
+  const settings = await getSettings();
   const geminiKey = settings['gemini_api_key'];
   if (!geminiKey) return NextResponse.json({ error: 'Gemini API key not set in Settings' }, { status: 400 });
 

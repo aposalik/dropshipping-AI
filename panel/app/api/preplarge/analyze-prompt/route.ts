@@ -1,16 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
-import db from '@/lib/db';
+import { execute, getSettings } from '@/lib/db';
 import { logUsage } from '@/lib/usage';
 
-function getSettings() {
-  const rows = db.prepare('SELECT key, value FROM settings').all() as { key: string; value: string }[];
-  const s: Record<string, string> = {};
-  rows.forEach(r => (s[r.key] = r.value));
-  return s;
-}
-
-const SCENE_PLAN_PROMPT = (userPrompt: string, format: string, targetDuration: number, avatarUrl: string | null, hasMedia: boolean, mediaUrls: string[]) => `
+const SCENE_PLAN_PROMPT = (userPrompt: string, format: string, targetDuration: number, avatarUrl: string | null, hasRefMedia: boolean, refMediaUrls: string[], hasLibrary: boolean, libraryUrls: string[]) => `
 Sen PrepLarge deposu için sosyal medya videoları planlayan bir profesyonel video yapımcısısın.
 Tüm metin ve konuşmalar TÜRKÇE olmalı.
 
@@ -25,7 +18,19 @@ Bu kişiyi videoda TUTARLI bir şekilde kullan — her sahnede bu kişinin yüz�
 Her imagePrompt'a bu avatarın görünüşünü tanımlayan bir referans ekle.
 Avatar URL: ${avatarUrl}` : ''}
 
-${hasMedia ? `REFERANS MEDYA (ÇOK ÖNEMLİ):
+${hasLibrary ? `MARKA KÜTÜPHANESİ (ÇOK ÖNEMLİ — LOGO VE MARKA MATERYALLERİ):
+Kullanıcı marka logosunu ve/veya banner görsellerini ekledi. Bu görselleri DİKKATLİCE incele.
+
+KRİTİK KURALLAR:
+1. Logonun GERÇEK görünüşünü (renk, şekil, yazı tipi, tasarım) DETAYLİCA analiz et
+2. HER imagePrompt'a logoyu/marka materyalini TAM OLARAK tanımla — sadece "company logo" DEĞİL, logoyu gördüğün gibi betimleme: renkleri, şekli, içindeki yazı, tasarım stili
+3. Logoyu uygun sahnelerde göster: açılış, kapanış, ürün yakın çekim ve CTA sahnelerinde
+4. Marka renklerini TÜM sahnelerde tutarlı kullan (arka plan, metin renkleri, çerçeve renkleri)
+5. imagePrompt'larda logoyu şöyle tanımla: "branded with [logo'nun detaylı görsel tanımı — renkleri, şekli, yazı tipi]"
+
+Marka görselleri URL: ${libraryUrls.join(', ')}` : ''}
+
+${hasRefMedia ? `REFERANS MEDYA (ÇOK ÖNEMLİ):
 Kullanıcı referans fotoğraf/video ekledi. Bu görselleri DİKKATLİCE analiz et.
 
 KRİTİK KURALLAR:
@@ -35,12 +40,28 @@ KRİTİK KURALLAR:
 4. Referansta gördüğün ortam/mekan/arka plan stilini HER sahnede koru
 5. Eğer referansta bir kişi varsa, o kişinin tarzını (kıyafet, poz, enerji) tanımla
 
-Medya URL'leri: ${mediaUrls.join(', ')}` : ''}
+Medya URL'leri: ${refMediaUrls.join(', ')}` : ''}
 
 PREPLARGE HAKKINDA:
 - ABD New Jersey'de bulunan profesyonel depo ve fulfillment hizmeti
 - Türkiye merkezli e-ticaret girişimcileri için ABD içi hızlı kargo (2-5 gün)
 - Ürün depolama, paketleme, etiketleme ve kargo hizmetleri
+
+SESLENDİRME KURALLARI (ÇOK ÖNEMLİ):
+- HER sahne için Türkçe seslendirme metni (narrationTR) ZORUNLUDUR — boş bırakma!
+- Seslendirme metni, sahnenin içeriğiyle doğrudan ilgili, doğal ve akıcı Türkçe olmalı
+- Video modeli bu metni seslendirecek — net, kısa ve anlaşılır cümleler yaz
+- videoPrompt'a MUTLAKA şunu ekle: "person speaking to camera" veya "voiceover narration" — böylece video modeli ses üretecek
+
+SÜRE-KELİME LİMİTİ (KESİNLİKLE UYULMALI):
+Türkçe konuşma hızı saniyede yaklaşık 2.5 kelime. Seslendirme metni sahne süresini AŞAMAZ.
+Formül: maksimum kelime sayısı = sahne süresi × 2
+Örnekler:
+- 3 saniyelik sahne → EN FAZLA 6 kelime (örn: "PrepLarge ile hızlı kargo yapın")
+- 5 saniyelik sahne → EN FAZLA 10 kelime
+- 6 saniyelik sahne → EN FAZLA 12 kelime
+- 8 saniyelik sahne → EN FAZLA 16 kelime
+Seslendirme metnini yazdıktan sonra KELİME SAY ve süre limitini kontrol et. Uzunsa KISALT.
 
 GÖREV:
 Bu istek için bir sahne planı oluştur. Her sahne şunları içermeli:
@@ -48,8 +69,8 @@ Bu istek için bir sahne planı oluştur. Her sahne şunları içermeli:
 - duration: Saniye cinsinden süre (5-8 saniye arası)
 - description: Sahnede ne gösterilecek (Türkçe)
 - imagePrompt: Görsel üretimi için İngilizce prompt (${format} format belirtilmeli). MUTLAKA şunları ekle: "photorealistic, real person, professional photography, natural lighting". Asla çizgi film veya illüstrasyon üretme.
-- videoPrompt: Video üretimi için İngilizce prompt (kamera hareketi + aksiyon)
-- narrationTR: Sahnedeki Türkçe seslendirme metni (opsiyonel, boş bırakılabilir)
+- videoPrompt: Video üretimi için İngilizce prompt (kamera hareketi + aksiyon). MUTLAKA "person speaking to camera" veya "voiceover narration" ifadesini ekle.
+- narrationTR: Sahnedeki Türkçe seslendirme metni — ZORUNLU, boş bırakılamaz!
 
 Toplam video süresi TAM OLARAK ${targetDuration} saniye olmalı. Bu süreyi aşma!
 Her imagePrompt'a format bilgisini ekle: "${format === '9:16' ? '9:16 vertical portrait' : '16:9 horizontal landscape'}"
@@ -62,8 +83,8 @@ SADECE JSON döndür (markdown yok, açıklama yok):
       "duration": 6,
       "description": "Sahnede ne olacak",
       "imagePrompt": "English image generation prompt with aspect ratio",
-      "videoPrompt": "English video prompt — camera movement + action",
-      "narrationTR": "Türkçe seslendirme metni veya boş string"
+      "videoPrompt": "English video prompt with camera movement + person speaking to camera",
+      "narrationTR": "Türkçe seslendirme metni — ZORUNLU"
     }
   ],
   "totalDuration": ${targetDuration},
@@ -81,32 +102,41 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Prompt gerekli' }, { status: 400 });
   }
 
-  const settings = getSettings();
+  const settings = await getSettings();
   const apiKey = settings['claude_api_key'];
   if (!apiKey) return NextResponse.json({ error: 'Claude API key not set in Settings' }, { status: 400 });
 
-  const allMediaUrls = [...(mediaUrls || []), ...(libraryUrls || [])];
-  const hasMedia = allMediaUrls.length > 0;
+  const refMedia = mediaUrls || [];
+  const libMedia = libraryUrls || [];
+  const hasRefMedia = refMedia.length > 0;
+  const hasLibrary = libMedia.length > 0;
 
   const targetDuration = Math.min(Math.max(duration || 15, 10), 35);
-  const systemPrompt = SCENE_PLAN_PROMPT(prompt, format || '9:16', targetDuration, avatarUrl || null, hasMedia, allMediaUrls);
+  const systemPrompt = SCENE_PLAN_PROMPT(prompt, format || '9:16', targetDuration, avatarUrl || null, hasRefMedia, refMedia, hasLibrary, libMedia);
 
   const userContent: any[] = [];
-  // Send avatar image so Claude can see the person's appearance
   if (avatarUrl) {
     userContent.push({
       type: 'image',
       source: { type: 'url', url: avatarUrl },
     });
   }
-  if (hasMedia && allMediaUrls.length > 0) {
-    for (const url of allMediaUrls) {
-      if (url.match(/\.(jpg|jpeg|png|gif|webp)(\?|$)/i)) {
-        userContent.push({
-          type: 'image',
-          source: { type: 'url', url },
-        });
-      }
+  // Send brand library images (logos, banners) first so Claude sees them prominently
+  for (const url of libMedia) {
+    if (url.match(/\.(jpg|jpeg|png|gif|webp|svg)(\?|$)/i)) {
+      userContent.push({
+        type: 'image',
+        source: { type: 'url', url },
+      });
+    }
+  }
+  // Then send reference media
+  for (const url of refMedia) {
+    if (url.match(/\.(jpg|jpeg|png|gif|webp)(\?|$)/i)) {
+      userContent.push({
+        type: 'image',
+        source: { type: 'url', url },
+      });
     }
   }
   userContent.push({ type: 'text', text: systemPrompt });
@@ -137,7 +167,7 @@ export async function POST(req: NextRequest) {
       throw new Error(data.error?.message ?? `Claude API error ${res.status}`);
     }
 
-    logUsage('claude', 'preplarge-scene-plan', {
+    await logUsage('claude', 'preplarge-scene-plan', {
       tokensIn: data.usage?.input_tokens ?? 0,
       tokensOut: data.usage?.output_tokens ?? 0,
     });

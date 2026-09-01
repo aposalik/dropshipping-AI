@@ -9,7 +9,7 @@ import {
   LayoutDashboard, Package, TrendingUp, Search,
   Store, Video, Megaphone, Share2,
   Settings, LogOut, Users, ChevronLeft, ChevronRight,
-  Clapperboard, Warehouse, KeyRound,
+  Clapperboard, Warehouse, KeyRound, ImageIcon,
 } from 'lucide-react';
 
 interface NavItem {
@@ -38,6 +38,7 @@ const ADMIN_NAV: NavItem[] = [
 
 const PREPLARGE_NAV: NavItem[] = [
   { href: '/preplarge/video-generator', labelKey: 'nav.preplargeVideo', icon: <Clapperboard size={20} />, section: 'preplarge' },
+  { href: '/preplarge/post-generator', labelKey: 'nav.preplargePost', icon: <ImageIcon size={20} />, section: 'preplarge' },
 ];
 
 export default function Sidebar() {

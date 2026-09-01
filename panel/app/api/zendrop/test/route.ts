@@ -1,11 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
-import db from '@/lib/db';
-
-function getSetting(key: string): string | null {
-  const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key) as { value: string } | undefined;
-  return row?.value?.trim() || null;
-}
+import { execute, getSetting, getSettings } from '@/lib/db';
 
 const CANDIDATE_BASES = [
   'https://api.zendrop.com/v1',
@@ -39,10 +34,10 @@ export async function GET() {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const token = getSetting('zendrop_api_key');
+  const token = await getSetting('zendrop_api_key');
   if (!token) return NextResponse.json({ ok: false, error: 'No Zendrop API token configured' });
 
-  const customBase = getSetting('zendrop_api_base');
+  const customBase = await getSetting('zendrop_api_base');
   if (customBase) {
     const r = await probe(customBase, token).catch(e => ({ base: customBase, ok: false, error: String(e) }));
     if ('body' in r && r.ok) {

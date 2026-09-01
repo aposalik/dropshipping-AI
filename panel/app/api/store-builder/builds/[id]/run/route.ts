@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
-import db from '@/lib/db';
+import { execute } from '@/lib/db';
 import { join } from 'path';
 import { analyzeThemeZip, extractAllZipFiles } from '@/lib/theme-analyzer';
 import { applyPaletteToSchema, applyWaveCouplings, checkPaletteContrast, findUnmappedColorFields, type Palette } from '@/lib/palette';
@@ -42,20 +42,20 @@ interface StoreRow {
   access_token: string;
 }
 
-function log(buildId: number, step: string, level: 'info' | 'warn' | 'error', message: string, payload?: unknown) {
-  db.prepare(
+async function log(buildId: number, step: string, level: 'info' | 'warn' | 'error', message: string, payload?: unknown) {
+  await execute(
     `INSERT INTO store_builder_build_logs (build_id, step, level, message, payload_json)
-     VALUES (?, ?, ?, ?, ?)`
-  ).run(buildId, step, level, message, payload ? JSON.stringify(payload) : null);
+     VALUES (?, ?, ?, ?, ?)`,
+    [buildId, step, level, message, payload ? JSON.stringify(payload) : null]
+  );
 }
 
 type SqlValue = string | number | null;
 
-function setStatus(buildId: number, status: string, extra: Record<string, SqlValue> = {}) {
+async function setStatus(buildId: number, status: string, extra: Record<string, SqlValue> = {}) {
   const setClauses = ['status = ?', ...Object.keys(extra).map(k => `${k} = ?`)].join(', ');
   const values: SqlValue[] = [status, ...Object.values(extra), buildId];
-  // better-sqlite3 accepts an array directly
-  (db.prepare(`UPDATE store_builder_builds SET ${setClauses} WHERE id = ?`) as { run: (...args: unknown[]) => void }).run(...values);
+  await execute(`UPDATE store_builder_builds SET ${setClauses} WHERE id = ?`, values);
 }
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -63,27 +63,27 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   const { id } = await params;
-  const build = db.prepare('SELECT * FROM store_builder_builds WHERE id = ?').get(id) as BuildRow | undefined;
+  const build = (await execute('SELECT * FROM store_builder_builds WHERE id = ?', [id])).rows[0] as unknown as BuildRow | undefined;
   if (!build) return NextResponse.json({ error: 'Build not found' }, { status: 404 });
   if (build.status === 'running') return NextResponse.json({ error: 'Build already running' }, { status: 409 });
 
-  const template = db.prepare('SELECT * FROM store_builder_templates WHERE id = ?').get(build.template_id) as TemplateRow | undefined;
+  const template = (await execute('SELECT * FROM store_builder_templates WHERE id = ?', [build.template_id])).rows[0] as unknown as TemplateRow | undefined;
   if (!template) return NextResponse.json({ error: 'Template not found' }, { status: 404 });
 
-  const store = db.prepare('SELECT * FROM shopify_stores WHERE id = ?').get(build.shop_id) as StoreRow | undefined;
+  const store = (await execute('SELECT * FROM shopify_stores WHERE id = ?', [build.shop_id])).rows[0] as unknown as StoreRow | undefined;
   if (!store) return NextResponse.json({ error: 'Store not found' }, { status: 404 });
 
-  setStatus(build.id, 'running', { error: null, draft_theme_id: null, preview_url: null });
-  log(build.id, 'init', 'info', `Build "${build.name}" started`);
+  await setStatus(build.id, 'running', { error: null, draft_theme_id: null, preview_url: null });
+  await log(build.id, 'init', 'info', `Build "${build.name}" started`);
 
   // Extract panel origin so Shopify can fetch the ZIP during theme import
   const origin = req.headers.get('origin')
     ?? `${req.headers.get('x-forwarded-proto') ?? 'https'}://${req.headers.get('host')}`;
 
-  runBuild(build, template, store, origin).catch(err => {
+  runBuild(build, template, store, origin).catch(async (err) => {
     const msg = err instanceof Error ? err.message : String(err);
-    log(build.id, 'error', 'error', `Unhandled error: ${msg}`);
-    setStatus(build.id, 'failed', { error: msg.slice(0, 500) });
+    await log(build.id, 'error', 'error', `Unhandled error: ${msg}`);
+    await setStatus(build.id, 'failed', { error: msg.slice(0, 500) });
   });
 
   return NextResponse.json({ ok: true, buildId: build.id, status: 'running' });
@@ -105,16 +105,16 @@ async function runBuild(build: BuildRow, template: TemplateRow, store: StoreRow,
     const zipPath = join(THEMES_DIR, template.zip_filename);
 
     // ── Step 1: Analyze ZIP (spec cross-check + section order for wave coupling)
-    log(buildId, 'analyze', 'info', 'Analyzing master theme ZIP…');
+    await log(buildId, 'analyze', 'info', 'Analyzing master theme ZIP…');
     const { manifest, spec, richtextFields, schemaFieldTypes } = await analyzeThemeZip(zipPath);
 
-    if (manifest.crossCheckErrors.length > 0) {
-      manifest.crossCheckErrors.forEach(e => log(buildId, 'analyze', 'warn', e));
+    for (const e of manifest.crossCheckErrors) {
+      await log(buildId, 'analyze', 'warn', e);
     }
-    log(buildId, 'analyze', 'info', `${manifest.sections.length} custom sections, ${manifest.deltaFiles.length} delta files`);
+    await log(buildId, 'analyze', 'info', `${manifest.sections.length} custom sections, ${manifest.deltaFiles.length} delta files`);
 
     // ── Step 2: Resolve product ───────────────────────────────────────────────
-    log(buildId, 'product', 'info', `Resolving product ${build.product_shopify_id}…`);
+    await log(buildId, 'product', 'info', `Resolving product ${build.product_shopify_id}…`);
     const productRes = await fetch(
       `https://${shop}/admin/api/2024-01/products/${build.product_shopify_id}.json?fields=id,title,handle,status,body_html,vendor,product_type,images,variants`,
       { headers: { 'X-Shopify-Access-Token': token } }
@@ -131,10 +131,10 @@ async function runBuild(build: BuildRow, template: TemplateRow, store: StoreRow,
     if (product.status !== 'active') throw new Error(`Product is not active (status: ${product.status})`);
     if (!product.images.length) throw new Error('Product has no images — the theme is image-led');
     if (!product.variants.length) throw new Error('Product has no variants');
-    log(buildId, 'product', 'info', `Product OK: "${product.title}", ${product.variants.length} variants, ${product.images.length} images`);
+    await log(buildId, 'product', 'info', `Product OK: "${product.title}", ${product.variants.length} variants, ${product.images.length} images`);
 
     // ── Step 3: Apply palette to custom section files (delta only) ────────────
-    log(buildId, 'palette', 'info', `Applying palette "${palette.name}" to ${manifest.deltaFiles.length} delta files…`);
+    await log(buildId, 'palette', 'info', `Applying palette "${palette.name}" to ${manifest.deltaFiles.length} delta files…`);
 
     const customSectionKeys = new Set(manifest.deltaFiles.filter(k => k.startsWith('sections/')));
     const deltaFiles = await extractAllZipFiles(zipPath, manifest.deltaFiles);
@@ -200,7 +200,7 @@ async function runBuild(build: BuildRow, template: TemplateRow, store: StoreRow,
         pf.body.slice(pf.body.search(/\{%-?\s*endschema\s*-?%\}/i) + schemaMatch[3].length);
     }
 
-    log(buildId, 'palette', 'info', `Palette applied to ${sectionSchemas.size} sections`);
+    await log(buildId, 'palette', 'info', `Palette applied to ${sectionSchemas.size} sections`);
 
     // ── Step 4: Strip → Palette → Copy → Richtext repair ─────────────────────
     // templateKeys: files that carry section settings (template + group JSONs).
@@ -213,7 +213,7 @@ async function runBuild(build: BuildRow, template: TemplateRow, store: StoreRow,
     // Fix 0 + 3: strip master copy/brand/factual content and bake palette colors
     // into every template JSON BEFORE copy generation. This gives Claude blank
     // fields to fill and ensures palette overwrites the master's hardcoded colors.
-    log(buildId, 'copy', 'info', 'Stripping master content and applying palette to template JSONs…');
+    await log(buildId, 'copy', 'info', 'Stripping master content and applying palette to template JSONs…');
     const parsedTemplateMap = new Map<string, ParsedTemplate>();
     const failedPreProcess: string[] = [];
     for (const pf of deltaProcessed) {
@@ -223,13 +223,13 @@ async function runBuild(build: BuildRow, template: TemplateRow, store: StoreRow,
         stripTemplateSections(tmpl, spec);                   // Fix 0
         applyPaletteToTemplateSections(tmpl, palette.roles); // Fix 3
         const paletteRemoved = validateTemplateSettings(tmpl, schemaFieldTypes);
-        if (paletteRemoved > 0) log(buildId, 'copy', 'warn', `Pre-copy validator removed ${paletteRemoved} invalid setting(s) in ${pf.filename}`);
+        if (paletteRemoved > 0) await log(buildId, 'copy', 'warn', `Pre-copy validator removed ${paletteRemoved} invalid setting(s) in ${pf.filename}`);
         pf.body = JSON.stringify(tmpl, null, 2);
         parsedTemplateMap.set(pf.filename, tmpl);
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         const stack = e instanceof Error ? (e.stack?.slice(0, 300) ?? '') : '';
-        log(buildId, 'copy', 'error',
+        await log(buildId, 'copy', 'error',
           `Could not pre-process template JSON ${pf.filename}: ${msg}\n${stack}\nFile prefix: ${pf.body?.slice(0, 200) ?? '(empty)'}`);
         failedPreProcess.push(pf.filename);
       }
@@ -238,10 +238,10 @@ async function runBuild(build: BuildRow, template: TemplateRow, store: StoreRow,
       throw new Error(`Failed to pre-process template JSON(s): ${failedPreProcess.join(', ')} — check error logs above for root cause`);
     }
     const parsedTemplates = [...parsedTemplateMap.values()];
-    log(buildId, 'copy', 'info', `Pre-processed ${parsedTemplates.length} template JSONs`);
+    await log(buildId, 'copy', 'info', `Pre-processed ${parsedTemplates.length} template JSONs`);
 
     // Copy generation + injection
-    log(buildId, 'copy', 'info', 'Generating section copy with Claude…');
+    await log(buildId, 'copy', 'info', 'Generating section copy with Claude…');
     try {
       if (parsedTemplates.length > 0) {
         const copyProduct = toProductContext(product);
@@ -249,7 +249,7 @@ async function runBuild(build: BuildRow, template: TemplateRow, store: StoreRow,
         const filledCount = copyResults.filter(r =>
           Object.keys(r.settings).length + Object.keys(r.blockCopy).length > 0
         ).length;
-        log(buildId, 'copy', 'info', `Copy generated for ${filledCount} sections${build.brand_name ? `; brand name: "${build.brand_name}"` : ''}`);
+        await log(buildId, 'copy', 'info', `Copy generated for ${filledCount} sections${build.brand_name ? `; brand name: "${build.brand_name}"` : ''}`);
 
         const failedInjection: string[] = [];
         for (const pf of deltaProcessed) {
@@ -263,17 +263,17 @@ async function runBuild(build: BuildRow, template: TemplateRow, store: StoreRow,
             removeEmptySections(tmpl);
             // Richtext safety net — wrap any bare-string richtext values before upload
             const repaired = repairRichtextFields(tmpl, richtextFields);
-            if (repaired) log(buildId, 'copy', 'warn', `Auto-repaired bare richtext value(s) in ${pf.filename}`);
+            if (repaired) await log(buildId, 'copy', 'warn', `Auto-repaired bare richtext value(s) in ${pf.filename}`);
             // Pre-upload type validator — removes any value that would cause a Shopify 422
             const removed = validateTemplateSettings(tmpl, schemaFieldTypes);
-            if (removed > 0) log(buildId, 'copy', 'warn', `Pre-upload validator removed ${removed} invalid setting(s) from ${pf.filename} (wrong type — check spec field classes)`);
+            if (removed > 0) await log(buildId, 'copy', 'warn', `Pre-upload validator removed ${removed} invalid setting(s) from ${pf.filename} (wrong type — check spec field classes)`);
             // Consistency gate — Shopify 422s if sections{}/order[] or block_order/blocks{} are out of sync
             assertTemplateConsistency(tmpl, pf.filename);
             pf.body = JSON.stringify(tmpl, null, 2);
           } catch (e) {
             const msg = e instanceof Error ? e.message : String(e);
             const stack = e instanceof Error ? (e.stack?.slice(0, 300) ?? '') : '';
-            log(buildId, 'copy', 'error',
+            await log(buildId, 'copy', 'error',
               `Could not inject copy into ${pf.filename}: ${msg}\n${stack}\nFile prefix: ${pf.body?.slice(0, 200) ?? '(empty)'}`);
             failedInjection.push(pf.filename);
           }
@@ -282,11 +282,11 @@ async function runBuild(build: BuildRow, template: TemplateRow, store: StoreRow,
           throw new Error(`Failed to inject copy into template JSON(s): ${failedInjection.join(', ')} — check error logs above for root cause`);
         }
       } else {
-        log(buildId, 'copy', 'warn', 'No parseable template JSONs found in delta files — copy step skipped');
+        await log(buildId, 'copy', 'warn', 'No parseable template JSONs found in delta files — copy step skipped');
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      log(buildId, 'copy', 'warn', `Copy generation failed: ${msg} — continuing without copy`);
+      await log(buildId, 'copy', 'warn', `Copy generation failed: ${msg} — continuing without copy`);
     }
 
     const themeName = build.name.length > 50 ? build.name.slice(0, 47) + '…' : build.name;
@@ -302,7 +302,7 @@ async function runBuild(build: BuildRow, template: TemplateRow, store: StoreRow,
     if (!isLocalhost) {
       // Fast path: Shopify fetches the ZIP from our public URL (~10–30s total)
       const zipUrl = `${panelOrigin}/api/store-builder/templates/${build.template_id}/download`;
-      log(buildId, 'theme', 'info', `Importing theme via ZIP URL: ${zipUrl}`);
+      await log(buildId, 'theme', 'info', `Importing theme via ZIP URL: ${zipUrl}`);
 
       const importRes = await fetch(`https://${shop}/admin/api/2024-01/themes.json`, {
         method: 'POST',
@@ -316,8 +316,8 @@ async function runBuild(build: BuildRow, template: TemplateRow, store: StoreRow,
       const { theme: imported } = await importRes.json() as { theme: { id: number; processing: boolean } };
       newThemeNumericId = String(imported.id);
 
-      log(buildId, 'theme', 'info', `Theme created (id: ${newThemeNumericId}), waiting for Shopify to process ZIP…`);
-      setStatus(buildId, 'running', { draft_theme_id: newThemeNumericId });
+      await log(buildId, 'theme', 'info', `Theme created (id: ${newThemeNumericId}), waiting for Shopify to process ZIP…`);
+      await setStatus(buildId, 'running', { draft_theme_id: newThemeNumericId });
 
       let processing = imported.processing;
       for (let i = 0; i < 60 && processing; i++) {
@@ -328,7 +328,7 @@ async function runBuild(build: BuildRow, template: TemplateRow, store: StoreRow,
         if (chk.ok) {
           const { theme: t } = await chk.json() as { theme: { processing: boolean } };
           processing = t.processing;
-          if (!processing) log(buildId, 'theme', 'info', 'ZIP processing complete');
+          if (!processing) await log(buildId, 'theme', 'info', 'ZIP processing complete');
         }
       }
       if (processing) throw new Error('Timed out waiting for Shopify to process ZIP (>3 min)');
@@ -336,27 +336,27 @@ async function runBuild(build: BuildRow, template: TemplateRow, store: StoreRow,
       // Step 5a: overlay only the palette-modified delta files
       // Sort so liquid sections upload before group/template JSONs that reference them.
       deltaProcessed.sort((a, b) => uploadPriority(a.filename) - uploadPriority(b.filename));
-      log(buildId, 'upload', 'info', `Overlaying ${deltaProcessed.length} palette-modified files…`);
+      await log(buildId, 'upload', 'info', `Overlaying ${deltaProcessed.length} palette-modified files…`);
       // Fix 4: fail-closed — delete the draft theme if any file upload fails to avoid
       // a mixed-state store (some files from master, some from our build).
       try {
-        await themeFilesUpsert(shop, token, newThemeNumericId, deltaProcessed, (done, total) => {
-          log(buildId, 'upload', 'info', `Uploaded ${done}/${total} delta files`);
+        await themeFilesUpsert(shop, token, newThemeNumericId, deltaProcessed, async (done, total) => {
+          await log(buildId, 'upload', 'info', `Uploaded ${done}/${total} delta files`);
         });
       } catch (uploadErr) {
         const uploadMsg = uploadErr instanceof Error ? uploadErr.message : String(uploadErr);
-        log(buildId, 'upload', 'error', `Upload failed — deleting draft theme ${newThemeNumericId}: ${uploadMsg}`);
-        try { await deleteTheme(shop, token, newThemeNumericId); log(buildId, 'upload', 'info', 'Draft theme deleted'); }
-        catch (delErr) { log(buildId, 'upload', 'warn', `Could not delete draft theme: ${delErr instanceof Error ? delErr.message : String(delErr)}`); }
+        await log(buildId, 'upload', 'error', `Upload failed — deleting draft theme ${newThemeNumericId}: ${uploadMsg}`);
+        try { await deleteTheme(shop, token, newThemeNumericId); await log(buildId, 'upload', 'info', 'Draft theme deleted'); }
+        catch (delErr) { await log(buildId, 'upload', 'warn', `Could not delete draft theme: ${delErr instanceof Error ? delErr.message : String(delErr)}`); }
         throw uploadErr;
       }
 
     } else {
       // Slow path (localhost / dev): create blank theme + upload all files
-      log(buildId, 'theme', 'warn', 'Running on localhost — Shopify cannot reach this URL, falling back to full file upload (~3 min). Deploy to a public server for fast ZIP import.');
+      await log(buildId, 'theme', 'warn', 'Running on localhost — Shopify cannot reach this URL, falling back to full file upload (~3 min). Deploy to a public server for fast ZIP import.');
       const created = await themeCreate(shop, token, themeName);
       newThemeNumericId = String(created.id);
-      setStatus(buildId, 'running', { draft_theme_id: newThemeNumericId });
+      await setStatus(buildId, 'running', { draft_theme_id: newThemeNumericId });
 
       const allFiles = await extractAllZipFiles(zipPath);
       // Merge delta (palette-modified) over the raw ZIP files
@@ -366,46 +366,46 @@ async function runBuild(build: BuildRow, template: TemplateRow, store: StoreRow,
       // validates the reference on upload, so liquid files must land first.
       mergedFiles.sort((a, b) => uploadPriority(a.filename) - uploadPriority(b.filename));
 
-      log(buildId, 'upload', 'info', `Uploading ${mergedFiles.length} files (2 req/s — this takes ~${Math.ceil(mergedFiles.length / 2)} seconds)…`);
+      await log(buildId, 'upload', 'info', `Uploading ${mergedFiles.length} files (2 req/s — this takes ~${Math.ceil(mergedFiles.length / 2)} seconds)…`);
       // Fix 4: fail-closed — delete the draft theme on any upload error
       try {
-        await themeFilesUpsert(shop, token, newThemeNumericId, mergedFiles, (done, total) => {
-          if (done % 20 === 0 || done === total) log(buildId, 'upload', 'info', `Uploaded ${done}/${total} files`);
+        await themeFilesUpsert(shop, token, newThemeNumericId, mergedFiles, async (done, total) => {
+          if (done % 20 === 0 || done === total) await log(buildId, 'upload', 'info', `Uploaded ${done}/${total} files`);
         });
       } catch (uploadErr) {
         const uploadMsg = uploadErr instanceof Error ? uploadErr.message : String(uploadErr);
-        log(buildId, 'upload', 'error', `Upload failed — deleting draft theme ${newThemeNumericId}: ${uploadMsg}`);
-        try { await deleteTheme(shop, token, newThemeNumericId); log(buildId, 'upload', 'info', 'Draft theme deleted'); }
-        catch (delErr) { log(buildId, 'upload', 'warn', `Could not delete draft theme: ${delErr instanceof Error ? delErr.message : String(delErr)}`); }
+        await log(buildId, 'upload', 'error', `Upload failed — deleting draft theme ${newThemeNumericId}: ${uploadMsg}`);
+        try { await deleteTheme(shop, token, newThemeNumericId); await log(buildId, 'upload', 'info', 'Draft theme deleted'); }
+        catch (delErr) { await log(buildId, 'upload', 'warn', `Could not delete draft theme: ${delErr instanceof Error ? delErr.message : String(delErr)}`); }
         throw uploadErr;
       }
     }
 
     // ── Step 6: Basic gates ───────────────────────────────────────────────────
-    log(buildId, 'gates', 'info', 'Running publish gates…');
+    await log(buildId, 'gates', 'info', 'Running publish gates…');
     const gateResults = runBasicGates(deltaProcessed);
     const failed = gateResults.filter(g => !g.passed);
     if (failed.length) {
-      failed.forEach(g => log(buildId, 'gates', 'warn', `Gate "${g.id}" failed: ${g.detail}`));
+      for (const g of failed) await log(buildId, 'gates', 'warn', `Gate "${g.id}" failed: ${g.detail}`);
     } else {
-      log(buildId, 'gates', 'info', 'All gates passed');
+      await log(buildId, 'gates', 'info', 'All gates passed');
     }
 
     const previewUrl = `https://${shop}/admin/themes/${newThemeNumericId}/editor`;
 
-    setStatus(buildId, 'done', {
+    await setStatus(buildId, 'done', {
       draft_theme_id: newThemeNumericId,
       preview_url: previewUrl,
       error: null,
       gate_results_json: JSON.stringify(gateResults),
     });
 
-    log(buildId, 'done', 'info', `Build complete. Preview: ${previewUrl}`);
+    await log(buildId, 'done', 'info', `Build complete. Preview: ${previewUrl}`);
 
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    log(buildId, 'error', 'error', msg);
-    setStatus(buildId, 'failed', { error: msg.slice(0, 500) });
+    await log(buildId, 'error', 'error', msg);
+    await setStatus(buildId, 'failed', { error: msg.slice(0, 500) });
   }
 }
 

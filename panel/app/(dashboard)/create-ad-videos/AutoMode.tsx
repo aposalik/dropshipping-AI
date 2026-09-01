@@ -245,6 +245,7 @@ export default function AutoMode() {
   const [duration, setDuration] = useState(30);
   const [showOverlays, setShowOverlays] = useState(true);
   const [videoModel, setVideoModel] = useState('grok-imagine-video');
+  const [selectedResolution, setSelectedResolution] = useState('480p');
   const [imageModel, setImageModel] = useState('gpt-image-2');
   const [aspectRatio, setAspectRatio] = useState<'9:16' | '16:9'>('9:16');
 
@@ -509,6 +510,7 @@ export default function AutoMode() {
               compositeImageUrl,
               videoModel,
               aspectRatio,
+              resolution: selectedResolution,
             }),
           });
           const data = await res.json();
@@ -750,6 +752,33 @@ export default function AutoMode() {
                 )}
               </div>
             ) : null;
+          })()}
+          {(() => {
+            const sel = VIDEO_MODELS.find(m => m.id === videoModel);
+            if (!sel?.resolutions) return null;
+            return (
+              <div style={{ marginTop: 8, display: 'flex', gap: 6, alignItems: 'center' }}>
+                <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)' }}>Resolution:</span>
+                {sel.resolutions.map(r => (
+                  <button
+                    key={r.value}
+                    onClick={() => setSelectedResolution(r.value)}
+                    style={{
+                      padding: '4px 12px',
+                      borderRadius: 6,
+                      border: `1.5px solid ${selectedResolution === r.value ? 'var(--accent)' : 'var(--border)'}`,
+                      background: selectedResolution === r.value ? 'rgba(99,102,241,0.07)' : 'transparent',
+                      cursor: 'pointer',
+                      fontSize: 11,
+                      fontWeight: 600,
+                      color: selectedResolution === r.value ? 'var(--accent)' : 'var(--text)',
+                    }}
+                  >
+                    {r.label} — ${r.costPerSec}/s
+                  </button>
+                ))}
+              </div>
+            );
           })()}
         </div>
 

@@ -1,14 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
-import db from '@/lib/db';
+import { execute, getSettings } from '@/lib/db';
 import { logUsage } from '@/lib/usage';
-
-function getSettings() {
-  const rows = db.prepare('SELECT key, value FROM settings').all() as { key: string; value: string }[];
-  const s: Record<string, string> = {};
-  rows.forEach(r => (s[r.key] = r.value));
-  return s;
-}
 
 type ClaudeBlock = { type: string; text?: string };
 
@@ -51,7 +44,7 @@ export async function POST(req: NextRequest) {
     aspectRatio: '9:16' | '16:9';
   };
 
-  const settings = getSettings();
+  const settings = await getSettings();
   const claudeKey = settings['claude_api_key'];
   if (!claudeKey) return NextResponse.json({ error: 'Claude API key not set in Settings' }, { status: 400 });
 
@@ -153,7 +146,7 @@ Critical rules:
 
     if (claudeData.error) throw new Error(claudeData.error.message);
 
-    logUsage('claude', 'viral2viral-generate-prompt', {
+    await logUsage('claude', 'viral2viral-generate-prompt', {
       tokensIn: claudeData.usage?.input_tokens ?? 0,
       tokensOut: claudeData.usage?.output_tokens ?? 0,
     });

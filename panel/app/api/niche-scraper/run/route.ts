@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
-import db from '@/lib/db';
+import { execute, getSetting, getSettings } from '@/lib/db';
 
 // Meta Ads actor can take 90–120 seconds — extend route timeout
 export const maxDuration = 120;
@@ -191,10 +191,6 @@ const NICHE_HASHTAGS: Record<string, string[]> = {
   'personal safety': ['safetygadget', 'personalsafety', 'selfdefense', 'carsafety', 'safetyproduct'],
 };
 
-function getSetting(key: string): string | null {
-  const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key) as { value: string } | undefined;
-  return row?.value ?? null;
-}
 
 async function callApifyActor(actorId: string, input: Record<string, unknown>, token: string, maxItems = 50): Promise<unknown[]> {
   const encodedId = actorId.includes('/') ? actorId.replace('/', '~') : actorId;
@@ -594,7 +590,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json() as { sources: string[]; niche: string; market: string };
   const { sources, niche } = body;
 
-  const apifyToken = getSetting('apify_api_token');
+  const apifyToken = await getSetting('apify_api_token');
   if (!apifyToken) {
     return NextResponse.json({ error: 'Apify API token not configured. Go to Settings to add it.' }, { status: 400 });
   }
@@ -743,33 +739,25 @@ export async function POST(req: NextRequest) {
     return (order[a.classification] ?? 9) - (order[b.classification] ?? 9);
   });
 
-  const upsert = db.prepare(`
-    INSERT OR REPLACE INTO niche_candidates
-    (id, canonical_name, category, problem_solved, classification, axes_json, sources_json, metrics_json, mega_tag_sat, failed_gates, first_seen, last_updated)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-
-  const insertObs = db.prepare(`
-    INSERT INTO niche_observations (candidate_id, source, source_url, raw_json, observed_at)
-    VALUES (?, ?, ?, ?, ?)
-  `);
-
-  const tx = db.transaction((items: NormalizedCandidate[]) => {
-    for (const c of items) {
-      upsert.run(
-        c.id, c.canonical_name, c.category, c.problem_solved, c.classification,
-        JSON.stringify(c.axes), JSON.stringify(c.sources_found),
-        JSON.stringify({ tiktok_shop: c.tiktok_shop, meta_ads: c.meta_ads, tiktok_search: c.tiktok_search, reddit: c.reddit, instagram: c.instagram }),
-        c.mega_tag_saturation, JSON.stringify(c.failed_gates), c.first_seen, c.last_updated,
-      );
-      for (const link of c.evidence_links) {
-        const source = c.sources_found[0] ?? 'unknown';
-        insertObs.run(c.id, source, link, '{}', now);
-      }
+  for (const c of classified) {
+    await execute(`
+      INSERT OR REPLACE INTO niche_candidates
+      (id, canonical_name, category, problem_solved, classification, axes_json, sources_json, metrics_json, mega_tag_sat, failed_gates, first_seen, last_updated)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `, [
+      c.id, c.canonical_name, c.category, c.problem_solved, c.classification,
+      JSON.stringify(c.axes), JSON.stringify(c.sources_found),
+      JSON.stringify({ tiktok_shop: c.tiktok_shop, meta_ads: c.meta_ads, tiktok_search: c.tiktok_search, reddit: c.reddit, instagram: c.instagram }),
+      c.mega_tag_saturation, JSON.stringify(c.failed_gates), c.first_seen, c.last_updated,
+    ]);
+    for (const link of c.evidence_links) {
+      const source = c.sources_found[0] ?? 'unknown';
+      await execute(`
+        INSERT INTO niche_observations (candidate_id, source, source_url, raw_json, observed_at)
+        VALUES (?, ?, ?, ?, ?)
+      `, [c.id, source, link, '{}', now]);
     }
-  });
-
-  tx(classified);
+  }
 
   // ─── Build raw TikTok video objects ───────────────────────────
   interface RawVideo {
@@ -979,21 +967,20 @@ export async function POST(req: NextRequest) {
 
   // ─── Persist session to SQLite (survives page refresh, no re-cost) ───
   try {
-    db.prepare(`
+    await execute(`
       INSERT INTO niche_scrape_sessions (niche, sources, video_count, cluster_count, data_json)
       VALUES (?, ?, ?, ?, ?)
-    `).run(
+    `, [
       nicheKey,
       JSON.stringify(sources),
       rawTikTokVideos.length,
       tiktokClusters.filter(c => c.tag).length,
       JSON.stringify({ tiktok_videos: rawTikTokVideos, tiktok_clusters: tiktokClusters, stats: responseStats }),
-    );
-    // Keep only the 20 most recent sessions to avoid unbounded growth
-    db.prepare(`
+    ]);
+    await execute(`
       DELETE FROM niche_scrape_sessions
       WHERE id NOT IN (SELECT id FROM niche_scrape_sessions ORDER BY id DESC LIMIT 20)
-    `).run();
+    `);
   } catch {
     // Non-fatal — scrape result is still returned even if save fails
   }

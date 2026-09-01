@@ -1,20 +1,13 @@
 import { NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
-import db from '@/lib/db';
-
-function getSettings() {
-  const rows = db.prepare('SELECT key, value FROM settings').all() as { key: string; value: string }[];
-  const s: Record<string, string> = {};
-  rows.forEach(r => (s[r.key] = r.value));
-  return s;
-}
+import { execute, getSettings } from '@/lib/db';
 
 // Visit /api/debug/fal while logged in.
 export async function GET() {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const settings = getSettings();
+  const settings = await getSettings();
   const apiKey = settings['fal_api_key'];
   if (!apiKey) return NextResponse.json({ error: 'fal_api_key not set in Settings' });
 

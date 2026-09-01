@@ -1,12 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
-import db from '@/lib/db';
+import { execute, getSetting, getSettings } from '@/lib/db';
 import { setObjectStatus } from '@/lib/meta-ads';
-
-function getSetting(key: string): string {
-  const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key) as { value: string } | undefined;
-  return row?.value ?? '';
-}
 
 export async function POST(
   req: NextRequest,
@@ -15,7 +10,7 @@ export async function POST(
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const token = getSetting('meta_system_user_token').trim();
+  const token = ((await getSetting('meta_system_user_token')) ?? '').trim();
   if (!token) return NextResponse.json({ error: 'Meta Ads not configured' }, { status: 400 });
 
   const { id } = await params;

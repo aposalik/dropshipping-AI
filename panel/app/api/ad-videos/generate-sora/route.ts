@@ -1,14 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
-import db from '@/lib/db';
+import { execute, getSettings } from '@/lib/db';
 import { logFalUsage } from '@/lib/usage';
-
-function getSettings() {
-  const rows = db.prepare('SELECT key, value FROM settings').all() as { key: string; value: string }[];
-  const s: Record<string, string> = {};
-  rows.forEach(r => (s[r.key] = r.value));
-  return s;
-}
 
 function safeJson(text: string): Record<string, unknown> | null {
   try { return JSON.parse(text); } catch { return null; }
@@ -48,12 +41,20 @@ interface ReplicateModelSpec {
   buildInput(p: BuildBodyParams): Record<string, unknown>;
 }
 
+interface MuApiModelSpec {
+  provider: 'muapi';
+  endpoint: string;
+  hasAudio: boolean;
+  defaultResolution: string;
+  buildBody(p: BuildBodyParams & { resolution?: string }): Record<string, unknown>;
+}
+
 interface StubModelSpec {
   provider: 'stub';
   errorMsg: string;
 }
 
-type ModelSpec = FalModelSpec | ReplicateModelSpec | StubModelSpec;
+type ModelSpec = FalModelSpec | ReplicateModelSpec | MuApiModelSpec | StubModelSpec;
 
 const MODEL_CATALOG: Record<string, ModelSpec> = {
   'seedance-2': {
@@ -166,6 +167,46 @@ const MODEL_CATALOG: Record<string, ModelSpec> = {
       };
     },
   },
+  'grok-muapi': {
+    provider: 'muapi',
+    endpoint: 'grok-imagine-image-to-video',
+    hasAudio: true,
+    defaultResolution: '480p',
+    buildBody({ prompt, imageUrl, durationSec, resolution }) {
+      return {
+        prompt,
+        ...(imageUrl ? { image_url: imageUrl } : {}),
+        duration: Math.min(Math.max(Math.round(durationSec), 3), 10),
+        resolution: resolution || '480p',
+      };
+    },
+  },
+  'seedance-pro-fast-muapi': {
+    provider: 'muapi',
+    endpoint: 'seedance-pro-i2v-fast',
+    hasAudio: false,
+    defaultResolution: '720p',
+    buildBody({ prompt, imageUrl, durationSec }) {
+      return {
+        prompt,
+        ...(imageUrl ? { image_url: imageUrl } : {}),
+        duration: Math.min(Math.max(Math.round(durationSec), 3), 12),
+      };
+    },
+  },
+  'runway-act-two-muapi': {
+    provider: 'muapi',
+    endpoint: 'runway-act-two-i2v',
+    hasAudio: false,
+    defaultResolution: '720p',
+    buildBody({ prompt, imageUrl, durationSec }) {
+      return {
+        prompt,
+        ...(imageUrl ? { image_url: imageUrl } : {}),
+        duration: Math.min(Math.max(Math.round(durationSec), 3), 10),
+      };
+    },
+  },
   'grok-video': {
     provider: 'stub',
     errorMsg: 'Grok Video (xAI direct API) coming soon. Use "Grok Imagine Video" (fal.ai) instead — it works now.',
@@ -205,6 +246,7 @@ export async function POST(req: NextRequest) {
     generateAudio,
     videoModel = 'seedance-2',
     aspectRatio = '9:16',
+    resolution,
   } = await req.json() as {
     compositeImageUrl?: string;
     videoPrompt: string;
@@ -212,6 +254,7 @@ export async function POST(req: NextRequest) {
     generateAudio?: boolean;
     videoModel?: string;
     aspectRatio?: '9:16' | '16:9';
+    resolution?: string;
   };
 
   if (!videoPrompt) return NextResponse.json({ error: 'videoPrompt required' }, { status: 400 });
@@ -222,7 +265,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: spec.errorMsg }, { status: 501 });
   }
 
-  const settings = getSettings();
+  const settings = await getSettings();
   const durationSec = Math.min(Math.max(Math.round(duration ?? 5), 4), 15);
 
   // ── Replicate provider ────────────────────────────────────────────────────
@@ -271,6 +314,57 @@ export async function POST(req: NextRequest) {
       model: spec.replicateModel,
       videoModel,
       resolution: spec.defaultResolution,
+      status: 'IN_QUEUE',
+    });
+  }
+
+  // ── MuApi provider ────────────────────────────────────────────────────────
+  if (spec.provider === 'muapi') {
+    const muapiKey = settings['muapi_api_key'];
+    if (!muapiKey) {
+      return NextResponse.json({
+        error: 'MuApi API key not set. Go to Settings → AI API Keys → MuApi API Key.',
+      }, { status: 400 });
+    }
+
+    const body = spec.buildBody({
+      prompt: videoPrompt,
+      imageUrl: compositeImageUrl,
+      durationSec,
+      generateAudio: generateAudio !== false,
+      aspectRatio: aspectRatio ?? '9:16',
+      resolution,
+    });
+
+    const submitRaw = await fetch(`https://api.muapi.ai/api/v1/${spec.endpoint}`, {
+      method: 'POST',
+      headers: {
+        'x-api-key': muapiKey,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    }).catch(e => { throw new Error(`MuApi submit network error: ${e.message}`); });
+
+    const submit = await readResponse(submitRaw);
+    if (!submit.ok || !submit.data) {
+      return NextResponse.json({
+        error: `MuApi submit failed (HTTP ${submit.status}): ${submit.text.slice(0, 300)}`,
+      }, { status: 500 });
+    }
+
+    const requestId = submit.data['request_id'] as string | undefined;
+    if (!requestId) {
+      return NextResponse.json({
+        error: `No request_id from MuApi: ${submit.text.slice(0, 300)}`,
+      }, { status: 500 });
+    }
+
+    return NextResponse.json({
+      requestId,
+      provider: 'muapi',
+      model: spec.endpoint,
+      videoModel,
+      resolution: resolution || spec.defaultResolution,
       status: 'IN_QUEUE',
     });
   }
@@ -351,7 +445,7 @@ export async function GET(req: NextRequest) {
 
   if (!requestId) return NextResponse.json({ error: 'requestId required' }, { status: 400 });
 
-  const settings = getSettings();
+  const settings = await getSettings();
 
   // ── Replicate polling ─────────────────────────────────────────────────────
   if (provider === 'replicate') {
@@ -395,8 +489,43 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ status: 'FAILED', error: `No video URL in Replicate output: ${pred.text.slice(0, 300)}` });
     }
 
-    logFalUsage(videoModel, durationSec, resolution);
+    await logFalUsage(videoModel, durationSec, resolution);
     return NextResponse.json({ status: 'COMPLETED', videoUrl });
+  }
+
+  // ── MuApi polling ──────────────────────────────────────────────────────────
+  if (provider === 'muapi') {
+    const muapiKey = settings['muapi_api_key'];
+    if (!muapiKey) return NextResponse.json({ error: 'MuApi API key not set' }, { status: 400 });
+
+    const pollRaw = await fetch(`https://api.muapi.ai/api/v1/predictions/${requestId}/result`, {
+      headers: { 'x-api-key': muapiKey },
+    }).catch(e => { throw new Error(`MuApi poll network error: ${e.message}`); });
+
+    const poll = await readResponse(pollRaw);
+    if (!poll.ok || !poll.data) {
+      return NextResponse.json({ status: 'FAILED', error: `MuApi poll failed (HTTP ${poll.status}): ${poll.text.slice(0, 300)}` });
+    }
+
+    const muStatus = (poll.data['status'] as string)?.toLowerCase();
+
+    if (muStatus === 'failed' || muStatus === 'error') {
+      return NextResponse.json({ status: 'FAILED', error: (poll.data['error'] as string) ?? 'MuApi generation failed' });
+    }
+
+    if (muStatus === 'completed' || muStatus === 'succeeded') {
+      const output = poll.data['output'] as any;
+      const videoUrl = typeof output === 'string' ? output
+        : output?.video_url || output?.video?.url || output?.url
+        || (Array.isArray(output) ? output[0] : undefined);
+      if (videoUrl) {
+        await logFalUsage(videoModel, durationSec, resolution);
+        return NextResponse.json({ status: 'COMPLETED', videoUrl });
+      }
+      return NextResponse.json({ status: 'FAILED', error: `No video URL in MuApi result: ${poll.text.slice(0, 300)}` });
+    }
+
+    return NextResponse.json({ status: muStatus === 'processing' ? 'IN_PROGRESS' : 'IN_QUEUE' });
   }
 
   // ── fal.ai polling ────────────────────────────────────────────────────────
@@ -446,7 +575,7 @@ export async function GET(req: NextRequest) {
     const inlineUrl = extractFalVideoUrl(output);
     if (inlineUrl) {
       const actualDuration = extractFalDuration(output) ?? durationSec;
-      logFalUsage(videoModel, actualDuration, resolution);
+      await logFalUsage(videoModel, actualDuration, resolution);
       return NextResponse.json({ status: 'COMPLETED', videoUrl: inlineUrl, actualCostUsd: null });
     }
   }
@@ -460,7 +589,7 @@ export async function GET(req: NextRequest) {
       const videoUrl = result.data ? extractFalVideoUrl(result.data) : undefined;
       if (videoUrl) {
         const actualDuration = result.data ? (extractFalDuration(result.data) ?? durationSec) : durationSec;
-        logFalUsage(videoModel, actualDuration, resolution);
+        await logFalUsage(videoModel, actualDuration, resolution);
         return NextResponse.json({ status: 'COMPLETED', videoUrl });
       }
       return NextResponse.json({

@@ -1,14 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
-import db from '@/lib/db';
+import { execute, getSettings } from '@/lib/db';
 import { logUsage } from '@/lib/usage';
-
-function getSettings() {
-  const rows = db.prepare('SELECT key, value FROM settings').all() as { key: string; value: string }[];
-  const s: Record<string, string> = {};
-  rows.forEach(r => (s[r.key] = r.value));
-  return s;
-}
 
 const COUNTRY_CONTEXT: Record<string, string> = {
   TR: 'Turkish — warm Mediterranean skin tone, dark hair common, modern casual style, natural look',
@@ -42,7 +35,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'country and templateType required' }, { status: 400 });
   }
 
-  const settings = getSettings();
+  const settings = await getSettings();
   const claudeKey = settings['claude_api_key'];
   const openaiKey = settings['openai_api_key'];
   const replicateKey = settings['replicate_api_key'];
@@ -86,7 +79,7 @@ Return ONLY a JSON array of 4 strings:
     });
 
     const claudeData = await claudeRes.json() as { content: ClaudeBlock[]; usage?: { input_tokens: number; output_tokens: number } };
-    logUsage('claude', 'avatar-descriptions', {
+    await logUsage('claude', 'avatar-descriptions', {
       tokensIn: claudeData.usage?.input_tokens ?? 0,
       tokensOut: claudeData.usage?.output_tokens ?? 0,
     });
@@ -151,7 +144,7 @@ Fully clothed, SFW. No text, no props.`;
           else if (typeof output === 'string') imageUrl = output;
           if (!imageUrl) throw new Error('No image URL in Replicate output');
 
-          logUsage('openai', 'avatar-imagen-4-ultra', { images: 1 });
+          await logUsage('openai', 'avatar-imagen-4-ultra', { images: 1 });
           return { index: i, description: desc, imageUrl, error: null };
 
         } else {
@@ -177,7 +170,7 @@ Fully clothed, SFW. No text, no props.`;
           const b64 = imgData.data?.[0]?.b64_json;
           if (!b64) throw new Error('No image data');
 
-          logUsage('openai', 'avatar-image-generated', { images: 1 });
+          await logUsage('openai', 'avatar-image-generated', { images: 1 });
           return { index: i, description: desc, imageUrl: `data:image/png;base64,${b64}`, error: null };
         }
       } catch (e: unknown) {

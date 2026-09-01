@@ -1,12 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import db from '@/lib/db';
-
-function getSettings() {
-  const rows = db.prepare('SELECT key, value FROM settings').all() as { key: string; value: string }[];
-  const s: Record<string, string> = {};
-  rows.forEach(r => (s[r.key] = r.value));
-  return s;
-}
+import { execute, getSettings } from '@/lib/db';
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
@@ -19,7 +12,7 @@ export async function GET(req: NextRequest) {
   }
 
   // Verify state
-  const storedRaw = db.prepare('SELECT value FROM settings WHERE key = ?').get(`oauth_state_${state}`) as { value: string } | undefined;
+  const storedRaw = (await execute('SELECT value FROM settings WHERE key = ?', [`oauth_state_${state}`])).rows[0] as unknown as { value: string } | undefined;
   if (!storedRaw) {
     return NextResponse.redirect(new URL('/settings?error=invalid_state', req.url));
   }
@@ -30,10 +23,10 @@ export async function GET(req: NextRequest) {
   }
 
   // Clean up state
-  db.prepare('DELETE FROM settings WHERE key = ?').run(`oauth_state_${state}`);
+  await execute('DELETE FROM settings WHERE key = ?', [`oauth_state_${state}`]);
 
   // Exchange code for access token
-  const settings = getSettings();
+  const settings = await getSettings();
   const clientId = settings['shopify_client_id'];
   const clientSecret = settings['shopify_client_secret'];
 
@@ -58,13 +51,14 @@ export async function GET(req: NextRequest) {
     const accessToken = tokenData.access_token;
 
     // Save to shopify_stores
-    const existing = db.prepare('SELECT id FROM shopify_stores WHERE shop_domain = ?').get(shop) as { id: number } | undefined;
+    const existing = (await execute('SELECT id FROM shopify_stores WHERE shop_domain = ?', [shop])).rows[0] as unknown as { id: number } | undefined;
     if (existing) {
-      db.prepare('UPDATE shopify_stores SET access_token = ?, active = 1 WHERE id = ?').run(accessToken, existing.id);
+      await execute('UPDATE shopify_stores SET access_token = ?, active = 1 WHERE id = ?', [accessToken, existing.id]);
     } else {
-      db.prepare(
-        'INSERT INTO shopify_stores (name, shop_domain, access_token, api_key, api_secret) VALUES (?, ?, ?, ?, ?)'
-      ).run(stored.storeName, shop, accessToken, clientId, clientSecret);
+      await execute(
+        'INSERT INTO shopify_stores (name, shop_domain, access_token, api_key, api_secret) VALUES (?, ?, ?, ?, ?)',
+        [stored.storeName, shop, accessToken, clientId, clientSecret]
+      );
     }
 
     return NextResponse.redirect(new URL('/settings?success=connected', req.url));

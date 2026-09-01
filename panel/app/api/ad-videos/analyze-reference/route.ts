@@ -1,14 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
-import db from '@/lib/db';
+import { execute, getSettings } from '@/lib/db';
 import { logUsage } from '@/lib/usage';
-
-function getSettings() {
-  const rows = db.prepare('SELECT key, value FROM settings').all() as { key: string; value: string }[];
-  const s: Record<string, string> = {};
-  rows.forEach(r => (s[r.key] = r.value));
-  return s;
-}
 
 type ClaudeBlock = { type: string; text?: string };
 type ClaudeImageSource = { type: 'base64'; media_type: string; data: string };
@@ -29,7 +22,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'frames array required' }, { status: 400 });
   }
 
-  const settings = getSettings();
+  const settings = await getSettings();
   const claudeKey = settings['claude_api_key'];
   if (!claudeKey) return NextResponse.json({ error: 'Claude API key not set' }, { status: 400 });
 
@@ -90,7 +83,7 @@ Return ONLY this JSON (no markdown):
       usage?: { input_tokens: number; output_tokens: number };
     };
 
-    logUsage('claude', 'analyze-reference-video', {
+    await logUsage('claude', 'analyze-reference-video', {
       tokensIn: claudeData.usage?.input_tokens ?? 0,
       tokensOut: claudeData.usage?.output_tokens ?? 0,
     });

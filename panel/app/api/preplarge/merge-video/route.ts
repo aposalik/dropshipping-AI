@@ -1,17 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
-import db from '@/lib/db';
+import { execute, getSettings } from '@/lib/db';
 import { writeFile, unlink, mkdtemp } from 'fs/promises';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { execSync } from 'child_process';
-
-function getSettings() {
-  const rows = db.prepare('SELECT key, value FROM settings').all() as { key: string; value: string }[];
-  const s: Record<string, string> = {};
-  rows.forEach(r => (s[r.key] = r.value));
-  return s;
-}
 
 export async function POST(req: NextRequest) {
   const session = await getSession();
@@ -49,7 +42,7 @@ export async function POST(req: NextRequest) {
     );
 
     // Upload to Cloudinary
-    const settings = getSettings();
+    const settings = await getSettings();
     const cloudName = settings['cloudinary_cloud_name'];
     const cloudKey = settings['cloudinary_api_key'];
     const cloudSecret = settings['cloudinary_api_secret'];

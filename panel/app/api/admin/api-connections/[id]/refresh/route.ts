@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
-import db from '@/lib/db';
+import { execute } from '@/lib/db';
 
 interface ApiConnectionRow {
   provider: string;
@@ -43,14 +43,15 @@ export async function POST(
   const numId = parseInt(id, 10);
   if (isNaN(numId)) return NextResponse.json({ error: 'Invalid id' }, { status: 400 });
 
-  const row = db.prepare('SELECT provider, api_key FROM api_connections WHERE id = ?').get(numId) as ApiConnectionRow | undefined;
+  const row = (await execute('SELECT provider, api_key FROM api_connections WHERE id = ?', [numId])).rows[0] as unknown as ApiConnectionRow | undefined;
   if (!row) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
   const { balance, unit } = await fetchBalance(row.provider, row.api_key);
 
-  db.prepare(
-    'UPDATE api_connections SET balance = ?, balance_unit = ?, last_checked = datetime(\'now\') WHERE id = ?'
-  ).run(balance, unit, numId);
+  await execute(
+    "UPDATE api_connections SET balance = ?, balance_unit = ?, last_checked = datetime('now') WHERE id = ?",
+    [balance, unit, numId]
+  );
 
   return NextResponse.json({ balance, unit });
 }

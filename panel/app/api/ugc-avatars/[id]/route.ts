@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
-import db from '@/lib/db';
+import { execute } from '@/lib/db';
 
 export async function DELETE(
   _req: NextRequest,
@@ -13,9 +13,9 @@ export async function DELETE(
   const avatarId = parseInt(id, 10);
   if (isNaN(avatarId)) return NextResponse.json({ error: 'Invalid id' }, { status: 400 });
 
-  const existing = db.prepare('SELECT id FROM ugc_avatars WHERE id = ?').get(avatarId);
+  const existing = (await execute('SELECT id FROM ugc_avatars WHERE id = ?', [avatarId])).rows[0];
   if (!existing) return NextResponse.json({ error: 'Avatar not found' }, { status: 404 });
 
-  db.prepare('DELETE FROM ugc_avatars WHERE id = ?').run(avatarId);
+  await execute('DELETE FROM ugc_avatars WHERE id = ?', [avatarId]);
   return NextResponse.json({ ok: true });
 }

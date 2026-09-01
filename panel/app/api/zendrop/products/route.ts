@@ -1,17 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
-import db from '@/lib/db';
+import { execute, getSetting, getSettings } from '@/lib/db';
 import { cacheGet, cacheSet, cacheInvalidate } from '@/lib/buffer-cache';
 
 const ZENDROP_BASE_DEFAULT = 'https://api.zendrop.com/v1';
 
-function getSetting(key: string): string | null {
-  const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key) as { value: string } | undefined;
-  return row?.value?.trim() || null;
-}
-
-function getZendropBase(): string {
-  return getSetting('zendrop_api_base') || ZENDROP_BASE_DEFAULT;
+async function getZendropBase(): Promise<string> {
+  return (await getSetting('zendrop_api_base')) || ZENDROP_BASE_DEFAULT;
 }
 
 interface ZendropProduct {
@@ -82,19 +77,19 @@ export async function GET(req: NextRequest) {
   const page = parseInt(searchParams.get('page') ?? '1');
   const refresh = searchParams.get('refresh') === '1';
 
-  const token = getSetting('zendrop_api_key');
+  const token = await getSetting('zendrop_api_key');
   if (!token) return NextResponse.json({ error: 'Zendrop API token not configured', products: [] });
 
   const cacheKey = `zendrop:products:${q}:${page}`;
-  if (refresh) cacheInvalidate('zendrop:products:%');
-  const cached = cacheGet<unknown[]>(cacheKey);
+  if (refresh) await cacheInvalidate('zendrop:products:%');
+  const cached = await cacheGet<unknown[]>(cacheKey);
   if (cached && !refresh) return NextResponse.json({ products: cached, _cached: true });
 
   try {
     const params = new URLSearchParams({ limit: '30', page: String(page) });
     if (q) params.set('query', q);
 
-    const ZENDROP_BASE = getZendropBase();
+    const ZENDROP_BASE = await getZendropBase();
     const res = await fetch(`${ZENDROP_BASE}/catalog?${params}`, {
       headers: {
         'Authorization': `Bearer ${token}`,
@@ -154,7 +149,7 @@ export async function GET(req: NextRequest) {
       };
     }).sort((a, b) => b.score - a.score);
 
-    cacheSet(cacheKey, products);
+    await cacheSet(cacheKey, products);
     return NextResponse.json({ products, hasMore, total, source: 'zendrop' });
   } catch (e: unknown) {
     return NextResponse.json({ error: e instanceof Error ? e.message : 'Zendrop fetch failed', products: [] });

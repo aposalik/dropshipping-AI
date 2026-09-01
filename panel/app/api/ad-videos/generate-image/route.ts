@@ -1,14 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
-import db from '@/lib/db';
+import { execute, getSettings } from '@/lib/db';
 import { logUsage } from '@/lib/usage';
-
-function getSettings() {
-  const rows = db.prepare('SELECT key, value FROM settings').all() as { key: string; value: string }[];
-  const s: Record<string, string> = {};
-  rows.forEach(r => (s[r.key] = r.value));
-  return s;
-}
 
 export async function POST(req: NextRequest) {
   const session = await getSession();
@@ -17,7 +10,7 @@ export async function POST(req: NextRequest) {
   const { prompt, productImageUrl, avatarReferenceUrl } = await req.json();
   if (!prompt?.trim()) return NextResponse.json({ error: 'Prompt required' }, { status: 400 });
 
-  const settings = getSettings();
+  const settings = await getSettings();
   const apiKey = settings['openai_api_key'];
   if (!apiKey) return NextResponse.json({ error: 'OpenAI API key not set in Settings' }, { status: 400 });
 
@@ -92,7 +85,7 @@ export async function POST(req: NextRequest) {
     if (!b64) throw new Error('No image data in response');
 
     const url = `data:image/png;base64,${b64}`;
-    logUsage('openai', 'ad-image-generated', { images: 1 });
+    await logUsage('openai', 'ad-image-generated', { images: 1 });
     return NextResponse.json({ url });
   } catch (e: unknown) {
     return NextResponse.json(

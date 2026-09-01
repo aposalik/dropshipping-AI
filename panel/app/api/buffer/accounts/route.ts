@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
-import db from '@/lib/db';
+import { execute } from '@/lib/db';
 import { bufferQuery, Q_ACCOUNT } from '@/lib/buffer';
 
 export async function GET() {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const accounts = db.prepare('SELECT id, name, created_at FROM buffer_accounts ORDER BY created_at DESC').all();
+  const accounts = (await execute('SELECT id, name, created_at FROM buffer_accounts ORDER BY created_at DESC')).rows;
   return NextResponse.json({ accounts });
 }
 
@@ -32,9 +32,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const { lastInsertRowid } = db
-    .prepare('INSERT INTO buffer_accounts (name, api_key) VALUES (?, ?)')
-    .run(name.trim(), apiKey.trim());
+  const result = await execute('INSERT INTO buffer_accounts (name, api_key) VALUES (?, ?)', [name.trim(), apiKey.trim()]);
 
-  return NextResponse.json({ id: lastInsertRowid, name: name.trim() });
+  return NextResponse.json({ id: Number(result.lastInsertRowid), name: name.trim() });
 }

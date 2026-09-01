@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
-import db from '@/lib/db';
+import { execute } from '@/lib/db';
 import { bufferQuery, Q_ACCOUNT } from '@/lib/buffer';
 import { cacheGet, cacheSet } from '@/lib/buffer-cache';
 
@@ -43,9 +43,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ acco
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   const { accountId } = await params;
-  const account = db
-    .prepare('SELECT api_key FROM buffer_accounts WHERE id = ?')
-    .get(accountId) as { api_key: string } | undefined;
+  const account = (await execute('SELECT api_key FROM buffer_accounts WHERE id = ?', [accountId])).rows[0] as unknown as { api_key: string } | undefined;
   if (!account) return NextResponse.json({ error: 'Account not found' }, { status: 404 });
 
   const { searchParams } = new URL(req.url);
@@ -53,20 +51,20 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ acco
   if (!channelId) return NextResponse.json({ error: 'channelId required' }, { status: 400 });
 
   const cacheKey = `analytics:${accountId}:${channelId}`;
-  const cached = cacheGet<{ posts: unknown[]; totals: ReturnType<typeof emptyTotals> }>(cacheKey);
+  const cached = await cacheGet<{ posts: unknown[]; totals: ReturnType<typeof emptyTotals> }>(cacheKey);
   if (cached) return NextResponse.json({ ...cached, _cached: true });
 
   try {
     // Step 1 — get org ID (reuse cached value if available)
     const orgCacheKey = `orgid:${accountId}`;
-    let orgId = cacheGet<string>(orgCacheKey);
+    let orgId = await cacheGet<string>(orgCacheKey);
 
     if (!orgId) {
       const accResult = await bufferQuery<{
         account: { organizations: { id: string }[] };
       }>(account.api_key, Q_ACCOUNT);
       orgId = accResult.data?.account?.organizations?.[0]?.id ?? null;
-      if (orgId) cacheSet(orgCacheKey, orgId);
+      if (orgId) await cacheSet(orgCacheKey, orgId);
     }
 
     if (!orgId) return NextResponse.json({ posts: [], totals: emptyTotals() });
@@ -133,7 +131,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ acco
     );
 
     const response = { posts, totals };
-    cacheSet(cacheKey, response);
+    await cacheSet(cacheKey, response);
     return NextResponse.json(response);
   } catch (e: unknown) {
     return NextResponse.json({ error: e instanceof Error ? e.message : 'Failed' }, { status: 500 });

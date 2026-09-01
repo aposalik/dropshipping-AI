@@ -1,28 +1,23 @@
 import { NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
-import db from '@/lib/db';
+import { execute, getSetting, getSettings } from '@/lib/db';
 
 const CJ_BASE = 'https://developers.cjdropshipping.com/api2.0';
-
-function getSetting(key: string): string | null {
-  const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key) as { value: string } | undefined;
-  return row?.value?.trim() || null;
-}
 
 export async function GET() {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const apiKey = getSetting('cj_api_key');
-  const email = getSetting('cj_email');
-  const password = getSetting('cj_password');
+  const apiKey = await getSetting('cj_api_key');
+  const email = await getSetting('cj_email');
+  const password = await getSetting('cj_password');
 
   if (!apiKey && (!email || !password)) {
     return NextResponse.json({ ok: false, step: 'settings', error: 'No CJ credentials found in DB. Save your API Key in Settings first.' });
   }
 
   // Clear cached token to force a fresh auth
-  db.prepare("DELETE FROM buffer_cache WHERE cache_key = 'cj_access_token'").run();
+  await execute("DELETE FROM buffer_cache WHERE cache_key = 'cj_access_token'");
 
   // Build auth body
   const authBody = apiKey ? { apiKey } : { email, password };

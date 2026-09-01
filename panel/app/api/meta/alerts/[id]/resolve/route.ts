@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
-import db from '@/lib/db';
+import { execute } from '@/lib/db';
 
 export async function POST(
   _req: NextRequest,
@@ -10,6 +10,6 @@ export async function POST(
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   const { id } = await params;
-  db.prepare('UPDATE ad_alerts SET resolved = 1 WHERE id = ?').run(parseInt(id, 10));
+  await execute('UPDATE ad_alerts SET resolved = 1 WHERE id = ?', [parseInt(id, 10)]);
   return NextResponse.json({ ok: true });
 }

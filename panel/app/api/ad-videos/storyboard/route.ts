@@ -1,14 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
-import db from '@/lib/db';
+import { execute, getSettings } from '@/lib/db';
 import { logUsage } from '@/lib/usage';
-
-function getSettings() {
-  const rows = db.prepare('SELECT key, value FROM settings').all() as { key: string; value: string }[];
-  const s: Record<string, string> = {};
-  rows.forEach(r => (s[r.key] = r.value));
-  return s;
-}
 
 const UGC_PROMPT = (productName: string, productSummary: string, primaryUseCase: string, angle: any, actorPrefs: string) =>
   `You are a performance marketing creative director generating a UGC "Product in Hand" ad storyboard.
@@ -272,7 +265,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
   }
 
-  const settings = getSettings();
+  const settings = await getSettings();
   const apiKey = settings['claude_api_key'];
   if (!apiKey) return NextResponse.json({ error: 'Claude API key not set in Settings' }, { status: 400 });
 
@@ -318,7 +311,7 @@ export async function POST(req: NextRequest) {
       throw new Error('Response was too long and got cut off. Try shortening actor description.');
     }
 
-    logUsage('claude', 'ad-storyboard', {
+    await logUsage('claude', 'ad-storyboard', {
       tokensIn: data.usage?.input_tokens ?? 0,
       tokensOut: data.usage?.output_tokens ?? 0,
     });

@@ -1,10 +1,9 @@
 import Anthropic from '@anthropic-ai/sdk';
 import type { TemplateSpec, SchemaFieldMeta } from './theme-analyzer';
 import { COLOR_ROLE_MAP, resolveMapping, type PaletteRoles } from './palette';
-import db from './db';
-
-function getClaudeApiKey(): string {
-  const rows = db.prepare('SELECT key, value FROM settings').all() as { key: string; value: string }[];
+import { execute } from './db';
+async function getClaudeApiKey(): Promise<string> {
+  const rows = (await execute('SELECT key, value FROM settings')).rows as unknown as { key: string; value: string }[];
   const settings = Object.fromEntries(rows.map(r => [r.key, r.value]));
   const key = settings['claude_api_key'];
   if (!key) throw new Error('Claude API key not configured — add it in Settings');
@@ -370,7 +369,7 @@ export async function generateAllCopy(
   spec: TemplateSpec,
   templates: ParsedTemplate[],
 ): Promise<SectionCopyResult[]> {
-  const client = new Anthropic({ apiKey: getClaudeApiKey() });
+  const client = new Anthropic({ apiKey: await getClaudeApiKey() });
   const results: SectionCopyResult[] = [];
 
   // sectionType → blockType → [blockId, ...] (ordered from template JSONs)

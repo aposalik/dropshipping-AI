@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { cacheGet, cacheSet } from '@/lib/buffer-cache';
-import db from '@/lib/db';
+import { execute, getSetting, getSettings } from '@/lib/db';
 
 interface TrendResult {
   score: number;
@@ -9,11 +9,6 @@ interface TrendResult {
   peak: number;
   failed?: boolean;
   source?: string;
-}
-
-function getSetting(key: string): string | null {
-  const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key) as { value: string } | undefined;
-  return row?.value?.trim() || null;
 }
 
 // ── SerpAPI: real Google Trends, 250 req/month free ──────────────────────────
@@ -111,17 +106,17 @@ export async function GET(req: NextRequest) {
   if (!keyword) return NextResponse.json({ score: 0, direction: 'unknown', data: [], peak: 0, failed: true } satisfies TrendResult);
 
   const cacheKey = `trends:${keyword.toLowerCase().slice(0, 80)}`;
-  const cached = cacheGet<TrendResult>(cacheKey);
+  const cached = await cacheGet<TrendResult>(cacheKey);
   if (cached) return NextResponse.json({ ...cached, _cached: true });
 
-  const serpApiKey = getSetting('serpapi_key');
-  const ebayAppId = getSetting('ebay_app_id');
+  const serpApiKey = await getSetting('serpapi_key');
+  const ebayAppId = await getSetting('ebay_app_id');
 
   // Try SerpAPI first (best data, 250 free/month)
   if (serpApiKey) {
     const result = await fetchViaSerpApi(keyword, serpApiKey);
     if (result) {
-      cacheSet(cacheKey, result);
+      await cacheSet(cacheKey, result);
       return NextResponse.json(result);
     }
   }
@@ -130,7 +125,7 @@ export async function GET(req: NextRequest) {
   if (ebayAppId) {
     const result = await fetchViaEbay(keyword, ebayAppId);
     if (result) {
-      cacheSet(cacheKey, result);
+      await cacheSet(cacheKey, result);
       return NextResponse.json(result);
     }
   }

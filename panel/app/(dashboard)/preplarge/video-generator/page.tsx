@@ -80,6 +80,7 @@ interface ModelOption {
   unit: 'image' | 'second';
   quality: string;
   badge?: string;
+  hasAudio?: boolean;
 }
 
 const IMAGE_MODELS: ModelOption[] = [
@@ -89,16 +90,20 @@ const IMAGE_MODELS: ModelOption[] = [
   { id: 'fal-flux-dev', name: 'Flux Dev', provider: 'fal.ai', costLabel: '$0.025', costPerUnit: 0.025, unit: 'image', quality: 'İyi kalite' },
   { id: 'fal-flux-schnell', name: 'Flux Schnell', provider: 'fal.ai', costLabel: '$0.003', costPerUnit: 0.003, unit: 'image', quality: 'Hızlı, düşük maliyet' },
   { id: 'imagen-4', name: 'Imagen 4', provider: 'Google', costLabel: '$0.02', costPerUnit: 0.02, unit: 'image', quality: 'İyi kalite' },
+  { id: 'imagen-4-fast-muapi', name: 'Imagen 4 Fast', provider: 'MuApi', costLabel: '$0.02', costPerUnit: 0.02, unit: 'image', quality: 'Hızlı, ucuz' },
 ];
 
 const VIDEO_MODELS: ModelOption[] = [
-  { id: 'seedance-2', name: 'Seedance 2.0', provider: 'fal.ai', costLabel: '$0.14/s', costPerUnit: 0.14, unit: 'second', quality: 'En iyi', badge: 'Sesli' },
-  { id: 'kling-1.6-pro', name: 'Kling 1.6 Pro', provider: 'fal.ai', costLabel: '$0.10/s', costPerUnit: 0.10, unit: 'second', quality: 'Yüksek' },
-  { id: 'grok-imagine-video', name: 'Grok Imagine 1.5', provider: 'fal.ai', costLabel: '$0.08/s', costPerUnit: 0.08, unit: 'second', quality: 'İyi', badge: 'Sesli' },
-  { id: 'kling-1.6-std', name: 'Kling 1.6 Std', provider: 'fal.ai', costLabel: '$0.06/s', costPerUnit: 0.06, unit: 'second', quality: 'İyi' },
-  { id: 'minimax', name: 'MiniMax Video', provider: 'fal.ai', costLabel: '$0.05/s', costPerUnit: 0.05, unit: 'second', quality: 'İyi' },
-  { id: 'hailuo', name: 'Hailuo AI', provider: 'fal.ai', costLabel: '$0.05/s', costPerUnit: 0.05, unit: 'second', quality: 'İyi' },
-  { id: 'wan-i2v', name: 'Wan I2V', provider: 'fal.ai', costLabel: '$0.02/s', costPerUnit: 0.02, unit: 'second', quality: 'Hızlı, ucuz' },
+  { id: 'seedance-2', name: 'Seedance 2.0', provider: 'fal.ai', costLabel: '$0.14/s', costPerUnit: 0.14, unit: 'second', quality: 'En iyi', badge: 'Sesli', hasAudio: true },
+  { id: 'kling-1.6-pro', name: 'Kling 1.6 Pro', provider: 'fal.ai', costLabel: '$0.10/s', costPerUnit: 0.10, unit: 'second', quality: 'Yüksek', badge: '+ElevenLabs' },
+  { id: 'grok-imagine-video', name: 'Grok Imagine 1.5', provider: 'fal.ai', costLabel: '$0.08/s', costPerUnit: 0.08, unit: 'second', quality: 'İyi', badge: 'Sesli', hasAudio: true },
+  { id: 'kling-1.6-std', name: 'Kling 1.6 Std', provider: 'fal.ai', costLabel: '$0.06/s', costPerUnit: 0.06, unit: 'second', quality: 'İyi', badge: '+ElevenLabs' },
+  { id: 'minimax', name: 'MiniMax Video', provider: 'fal.ai', costLabel: '$0.05/s', costPerUnit: 0.05, unit: 'second', quality: 'İyi', badge: '+ElevenLabs' },
+  { id: 'hailuo', name: 'Hailuo AI', provider: 'fal.ai', costLabel: '$0.05/s', costPerUnit: 0.05, unit: 'second', quality: 'İyi', badge: '+ElevenLabs' },
+  { id: 'wan-i2v', name: 'Wan I2V', provider: 'fal.ai', costLabel: '$0.02/s', costPerUnit: 0.02, unit: 'second', quality: 'Hızlı, ucuz', badge: '+ElevenLabs' },
+  { id: 'grok-muapi', name: 'Grok I2V (MuApi)', provider: 'MuApi', costLabel: '$0.025/s', costPerUnit: 0.025, unit: 'second', quality: 'İyi', badge: 'Sesli', hasAudio: true },
+  { id: 'seedance-pro-fast-muapi', name: 'Seedance Pro Fast', provider: 'MuApi', costLabel: '$0.06/clip', costPerUnit: 0.012, unit: 'second', quality: 'Hızlı' },
+  { id: 'runway-act-two-muapi', name: 'Runway Act Two', provider: 'MuApi', costLabel: '$0.07/clip', costPerUnit: 0.014, unit: 'second', quality: 'İyi', badge: 'Yüz transfer' },
 ];
 
 function estimateCost(sceneCount: number, totalDuration: number, imgModel: ModelOption, vidModel: ModelOption): CostEstimate {
@@ -215,6 +220,7 @@ export default function PreplargeVideoGeneratorPage() {
   // Model selection
   const [selectedImageModel, setSelectedImageModel] = useState<ModelOption>(IMAGE_MODELS[0]);
   const [selectedVideoModel, setSelectedVideoModel] = useState<ModelOption>(VIDEO_MODELS[0]);
+  const [selectedResolution, setSelectedResolution] = useState('480p');
 
   // Pipeline state
   const [step, setStep] = useState<'input' | 'estimate' | 'generating' | 'preview'>('input');
@@ -447,13 +453,20 @@ export default function PreplargeVideoGeneratorPage() {
     const videos: Record<number, string> = {};
 
     try {
+      // Step 1: Generate images for each scene
       for (let i = 0; i < scenePlan.scenes.length; i++) {
         setProgress({ step: 'images', current: i + 1, total: scenePlan.scenes.length });
         const scene = scenePlan.scenes[i];
         const res = await fetch('/api/preplarge/generate-image', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ prompt: scene.imagePrompt, format, model: selectedImageModel.id }),
+          body: JSON.stringify({
+            prompt: scene.imagePrompt,
+            format,
+            model: selectedImageModel.id,
+            referenceUrls: selectedLibraryItems,
+            avatarUrl: selectedAvatar,
+          }),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || `Image generation failed for scene ${i + 1}`);
@@ -461,10 +474,13 @@ export default function PreplargeVideoGeneratorPage() {
         setSceneImages({ ...images });
       }
 
+      // Step 2: Generate videos — submit then poll
       for (let i = 0; i < scenePlan.scenes.length; i++) {
         setProgress({ step: 'video', current: i + 1, total: scenePlan.scenes.length });
         const scene = scenePlan.scenes[i];
-        const res = await fetch('/api/preplarge/generate-video', {
+
+        // Submit video job
+        const submitRes = await fetch('/api/preplarge/generate-video', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -473,14 +489,65 @@ export default function PreplargeVideoGeneratorPage() {
             duration: scene.duration,
             format,
             model: selectedVideoModel.id,
+            narrationTR: scene.narrationTR,
+            resolution: selectedResolution,
           }),
         });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || `Video generation failed for scene ${i + 1}`);
-        videos[i] = data.url;
+        const submitData = await submitRes.json();
+        if (!submitRes.ok) throw new Error(submitData.error || `Video submit failed for scene ${i + 1}`);
+
+        if (submitData.status !== 'IN_QUEUE') {
+          throw new Error(submitData.error || `Unexpected submit status: ${submitData.status}`);
+        }
+
+        // Poll until complete
+        const params = new URLSearchParams({
+          requestId: submitData.requestId,
+          ...(submitData.statusUrl && { statusUrl: submitData.statusUrl }),
+          ...(submitData.responseUrl && { responseUrl: submitData.responseUrl }),
+          model: submitData.model || '',
+          videoModel: submitData.videoModel || selectedVideoModel.id,
+          durationSec: String(scene.duration),
+          resolution: submitData.resolution || '480p',
+          ...(submitData.provider && { provider: submitData.provider }),
+        });
+
+        let videoUrl = '';
+        for (let attempt = 0; attempt < 120; attempt++) {
+          await new Promise(r => setTimeout(r, 5000));
+          const pollRes = await fetch(`/api/preplarge/generate-video?${params.toString()}`);
+          const pollData = await pollRes.json();
+
+          if (pollData.status === 'COMPLETED' && pollData.videoUrl) {
+            videoUrl = pollData.videoUrl;
+            break;
+          }
+          if (pollData.status === 'FAILED') {
+            throw new Error(pollData.error || `Video generation failed for scene ${i + 1}`);
+          }
+          // IN_QUEUE or IN_PROGRESS — keep polling
+        }
+
+        if (!videoUrl) throw new Error(`Video generation timed out for scene ${i + 1}`);
+
+        // For non-audio models, add Turkish voiceover via ElevenLabs + ffmpeg
+        if (!selectedVideoModel.hasAudio && scene.narrationTR) {
+          const voRes = await fetch('/api/preplarge/add-voiceover', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ videoUrl, narrationTR: scene.narrationTR }),
+          });
+          const voData = await voRes.json();
+          if (voRes.ok && voData.url) {
+            videoUrl = voData.url;
+          }
+        }
+
+        videos[i] = videoUrl;
         setSceneVideos({ ...videos });
       }
 
+      // Step 3: Merge all clips
       setProgress({ step: 'compose', current: 1, total: 1 });
       const clipUrls = scenePlan.scenes.map((_, i) => videos[i]).filter(Boolean);
       const mergeRes = await fetch('/api/preplarge/merge-video', {
@@ -519,6 +586,60 @@ export default function PreplargeVideoGeneratorPage() {
     setSceneVideos({});
     setError('');
   }
+
+  // ─── Scene manipulation helpers ───
+
+  function updateScenePlan(updater: (scenes: ScenePlan['scenes']) => ScenePlan['scenes']) {
+    if (!scenePlan) return;
+    const newScenes = updater([...scenePlan.scenes]);
+    const newDuration = newScenes.reduce((sum, s) => sum + s.duration, 0);
+    const updated = { ...scenePlan, scenes: newScenes, totalDuration: newDuration };
+    setScenePlan(updated);
+    setCostEstimate(estimateCost(newScenes.length, newDuration, selectedImageModel, selectedVideoModel));
+  }
+
+  function deleteScene(idx: number) {
+    updateScenePlan(scenes => scenes.filter((_, i) => i !== idx));
+  }
+
+  function mergeScenes(idx: number) {
+    updateScenePlan(scenes => {
+      if (idx >= scenes.length - 1) return scenes;
+      const a = scenes[idx];
+      const b = scenes[idx + 1];
+      const merged = {
+        label: `${a.label} + ${b.label}`,
+        duration: a.duration + b.duration,
+        description: `${a.description} ${b.description}`,
+        imagePrompt: `${a.imagePrompt}. Then transition to: ${b.imagePrompt}`,
+        videoPrompt: `${a.videoPrompt}. Then: ${b.videoPrompt}`,
+        narrationTR: [a.narrationTR, b.narrationTR].filter(Boolean).join(' '),
+      };
+      const result = [...scenes];
+      result.splice(idx, 2, merged);
+      return result;
+    });
+  }
+
+  function moveScene(idx: number, dir: -1 | 1) {
+    updateScenePlan(scenes => {
+      const target = idx + dir;
+      if (target < 0 || target >= scenes.length) return scenes;
+      const result = [...scenes];
+      [result[idx], result[target]] = [result[target], result[idx]];
+      return result;
+    });
+  }
+
+  function setSceneDuration(idx: number, dur: number) {
+    updateScenePlan(scenes => {
+      const result = [...scenes];
+      result[idx] = { ...result[idx], duration: Math.max(2, Math.min(dur, 15)) };
+      return result;
+    });
+  }
+
+  const [editingDuration, setEditingDuration] = useState<number | null>(null);
 
   const stepLabels: Record<string, string> = {
     analyze: t('preplarge.stepAnalyze'),
@@ -930,28 +1051,115 @@ export default function PreplargeVideoGeneratorPage() {
                 </button>
               </div>
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                 {scenePlan.scenes.map((scene, i) => (
-                  <div
-                    key={i}
-                    style={{
-                      padding: '14px 16px', borderRadius: 10,
-                      border: '1px solid var(--border)', background: 'var(--bg)',
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-                      <span style={{ fontWeight: 700, fontSize: 13 }}>Sahne {i + 1}</span>
-                      <span style={{ fontSize: 11, color: 'var(--text-muted)', background: 'var(--surface)', padding: '2px 8px', borderRadius: 20, border: '1px solid var(--border)' }}>
-                        {scene.duration}s
-                      </span>
-                      <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--accent)' }}>{scene.label}</span>
+                  <div key={i}>
+                    <div
+                      style={{
+                        padding: '12px 14px', borderRadius: 10,
+                        border: '1px solid var(--border)', background: 'var(--bg)',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
+                        {/* Move arrows */}
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                          <button
+                            onClick={() => moveScene(i, -1)}
+                            disabled={i === 0}
+                            style={{
+                              width: 18, height: 14, border: 'none', background: 'transparent', cursor: i === 0 ? 'default' : 'pointer',
+                              color: i === 0 ? 'var(--border)' : 'var(--text-muted)', fontSize: 10, padding: 0,
+                              display: 'flex', alignItems: 'center', justifyContent: 'center',
+                            }}
+                            title="Yukarı taşı"
+                          >▲</button>
+                          <button
+                            onClick={() => moveScene(i, 1)}
+                            disabled={i === scenePlan.scenes.length - 1}
+                            style={{
+                              width: 18, height: 14, border: 'none', background: 'transparent',
+                              cursor: i === scenePlan.scenes.length - 1 ? 'default' : 'pointer',
+                              color: i === scenePlan.scenes.length - 1 ? 'var(--border)' : 'var(--text-muted)', fontSize: 10, padding: 0,
+                              display: 'flex', alignItems: 'center', justifyContent: 'center',
+                            }}
+                            title="Aşağı taşı"
+                          >▼</button>
+                        </div>
+
+                        <span style={{ fontWeight: 700, fontSize: 13 }}>Sahne {i + 1}</span>
+
+                        {/* Editable duration */}
+                        {editingDuration === i ? (
+                          <input
+                            type="number"
+                            min={2}
+                            max={15}
+                            defaultValue={scene.duration}
+                            autoFocus
+                            onBlur={e => { setSceneDuration(i, Number(e.target.value) || scene.duration); setEditingDuration(null); }}
+                            onKeyDown={e => { if (e.key === 'Enter') { setSceneDuration(i, Number((e.target as HTMLInputElement).value) || scene.duration); setEditingDuration(null); } }}
+                            style={{
+                              width: 42, fontSize: 11, padding: '2px 6px', borderRadius: 6,
+                              border: '1px solid var(--accent)', background: 'var(--surface)', color: 'var(--text)',
+                              textAlign: 'center', outline: 'none',
+                            }}
+                          />
+                        ) : (
+                          <button
+                            onClick={() => setEditingDuration(i)}
+                            title="Süreyi düzenle"
+                            style={{
+                              fontSize: 11, color: 'var(--text-muted)', background: 'var(--surface)', padding: '2px 8px',
+                              borderRadius: 20, border: '1px solid var(--border)', cursor: 'pointer',
+                            }}
+                          >
+                            {scene.duration}s
+                          </button>
+                        )}
+
+                        <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--accent)', flex: 1 }}>{scene.label}</span>
+
+                        {/* Delete button */}
+                        {scenePlan.scenes.length > 1 && (
+                          <button
+                            onClick={() => deleteScene(i)}
+                            title="Sahneyi sil"
+                            style={{
+                              width: 24, height: 24, borderRadius: 6, border: 'none', cursor: 'pointer',
+                              background: 'transparent', color: 'var(--text-muted)', fontSize: 14,
+                              display: 'flex', alignItems: 'center', justifyContent: 'center',
+                            }}
+                            onMouseEnter={e => { e.currentTarget.style.color = '#ef4444'; e.currentTarget.style.background = 'rgba(239,68,68,0.1)'; }}
+                            onMouseLeave={e => { e.currentTarget.style.color = 'var(--text-muted)'; e.currentTarget.style.background = 'transparent'; }}
+                          >×</button>
+                        )}
+                      </div>
+
+                      <div style={{ fontSize: 13, color: 'var(--text-muted)', lineHeight: 1.5, paddingLeft: 24 }}>
+                        {scene.description}
+                      </div>
+                      {scene.narrationTR && (
+                        <div style={{ marginTop: 6, marginLeft: 24, fontSize: 12, fontStyle: 'italic', color: 'var(--text)', padding: '6px 10px', background: 'rgba(140,180,61,0.06)', borderRadius: 6, border: '1px solid rgba(140,180,61,0.15)' }}>
+                          🎙️ "{scene.narrationTR}"
+                        </div>
+                      )}
                     </div>
-                    <div style={{ fontSize: 13, color: 'var(--text-muted)', lineHeight: 1.5 }}>
-                      {scene.description}
-                    </div>
-                    {scene.narrationTR && (
-                      <div style={{ marginTop: 6, fontSize: 12, fontStyle: 'italic', color: 'var(--text)', padding: '6px 10px', background: 'rgba(140,180,61,0.06)', borderRadius: 6, border: '1px solid rgba(140,180,61,0.15)' }}>
-                        🎙️ "{scene.narrationTR}"
+
+                    {/* Merge button between scenes */}
+                    {i < scenePlan.scenes.length - 1 && (
+                      <div style={{ display: 'flex', justifyContent: 'center', padding: '2px 0' }}>
+                        <button
+                          onClick={() => mergeScenes(i)}
+                          title={`Sahne ${i + 1} ve ${i + 2}'yi birleştir`}
+                          style={{
+                            fontSize: 10, color: 'var(--text-muted)', background: 'transparent', border: '1px dashed var(--border)',
+                            borderRadius: 6, padding: '2px 10px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4,
+                          }}
+                          onMouseEnter={e => { e.currentTarget.style.borderColor = 'var(--accent)'; e.currentTarget.style.color = 'var(--accent)'; }}
+                          onMouseLeave={e => { e.currentTarget.style.borderColor = 'var(--border)'; e.currentTarget.style.color = 'var(--text-muted)'; }}
+                        >
+                          ⟷ Birleştir
+                        </button>
                       </div>
                     )}
                   </div>
@@ -1026,6 +1234,25 @@ export default function PreplargeVideoGeneratorPage() {
                     );
                   })}
                 </div>
+                {selectedVideoModel.id === 'grok-muapi' && (
+                  <div style={{ marginTop: 8, display: 'flex', gap: 6, alignItems: 'center' }}>
+                    <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)' }}>Çözünürlük:</span>
+                    {[{ v: '480p', cost: '$0.025/s' }, { v: '720p', cost: '$0.05/s' }].map(r => (
+                      <button
+                        key={r.v}
+                        onClick={() => setSelectedResolution(r.v)}
+                        style={{
+                          padding: '4px 12px', borderRadius: 6, fontSize: 11, fontWeight: 600, cursor: 'pointer',
+                          border: `1.5px solid ${selectedResolution === r.v ? 'var(--accent)' : 'var(--border)'}`,
+                          background: selectedResolution === r.v ? 'rgba(140,180,61,0.1)' : 'transparent',
+                          color: selectedResolution === r.v ? 'var(--accent)' : 'var(--text)',
+                        }}
+                      >
+                        {r.v} — {r.cost}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
 

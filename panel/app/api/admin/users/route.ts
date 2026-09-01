@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getSession, listUsers, createUser, getUserPermissions } from '@/lib/auth';
+import { getSession, listUsers, createUser, getUserPermissions, setUserPermissions } from '@/lib/auth';
 import { ALL_SECTIONS } from '@/lib/db';
 
 async function requireAdmin() {
@@ -12,10 +12,11 @@ export async function GET() {
   const admin = await requireAdmin();
   if (!admin) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
-  const users = listUsers().map(u => ({
+  const rawUsers = await listUsers();
+  const users = await Promise.all(rawUsers.map(async u => ({
     ...u,
-    permissions: getUserPermissions(u.id),
-  }));
+    permissions: await getUserPermissions(u.id),
+  })));
 
   return NextResponse.json({ users });
 }
@@ -31,15 +32,14 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const result = createUser(email, password, name, role || 'customer', language || 'tr', theme || 'dark');
-    const userId = result.lastInsertRowid as number;
+    const result = await createUser(email, password, name, role || 'customer', language || 'tr', theme || 'dark');
+    const userId = Number(result.lastInsertRowid);
 
-    const { setUserPermissions } = await import('@/lib/auth');
     const perms: Record<string, boolean> = {};
     for (const section of ALL_SECTIONS) {
       perms[section] = permissions?.[section] ?? (role === 'admin');
     }
-    setUserPermissions(userId, perms);
+    await setUserPermissions(userId, perms);
 
     return NextResponse.json({ ok: true, userId });
   } catch (err: unknown) {

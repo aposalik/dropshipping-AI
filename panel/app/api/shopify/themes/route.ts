@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
-import db from '@/lib/db';
+import { execute } from '@/lib/db';
 import { listThemes } from '@/lib/shopify-graphql';
 
 interface StoreRow {
@@ -15,7 +15,7 @@ export async function GET(req: NextRequest) {
   const storeId = searchParams.get('store_id');
   if (!storeId) return NextResponse.json({ error: 'store_id required' }, { status: 400 });
 
-  const store = db.prepare('SELECT * FROM shopify_stores WHERE id = ?').get(storeId) as StoreRow | undefined;
+  const store = (await execute('SELECT * FROM shopify_stores WHERE id = ?', [storeId])).rows[0] as unknown as StoreRow | undefined;
   if (!store) return NextResponse.json({ error: 'Store not found' }, { status: 404 });
 
   try {

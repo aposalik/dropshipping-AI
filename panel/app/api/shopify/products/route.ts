@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
-import db from '@/lib/db';
+import { execute } from '@/lib/db';
 
 interface ShopifyStore {
   id: number;
@@ -77,8 +77,8 @@ export async function GET(req: NextRequest) {
     : 'SELECT id, name, shop_domain, access_token FROM shopify_stores WHERE active = 1';
 
   const stores = storeId
-    ? (db.prepare(query).all(storeId) as ShopifyStore[])
-    : (db.prepare(query).all() as ShopifyStore[]);
+    ? (await execute(query, [storeId])).rows as unknown as ShopifyStore[]
+    : (await execute(query)).rows as unknown as ShopifyStore[];
 
   if (stores.length === 0) {
     return NextResponse.json({ products: [], stores: [], total: 0 });

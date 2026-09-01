@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
-import db from '@/lib/db';
+import { execute, getSetting, getSettings } from '@/lib/db';
 import { cacheGet, cacheSet, cacheInvalidate } from '@/lib/buffer-cache';
 
 const CJ_BASE = 'https://developers.cjdropshipping.com/api2.0';
@@ -40,18 +40,13 @@ interface CJTokenCache {
   expiry: number;
 }
 
-function getSetting(key: string): string | null {
-  const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key) as { value: string } | undefined;
-  return row?.value?.trim() || null;
-}
-
 async function getAccessToken(): Promise<string | null> {
   const cacheKey = 'cj_access_token';
-  const cached = cacheGet<CJTokenCache>(cacheKey);
+  const cached = await cacheGet<CJTokenCache>(cacheKey);
   if (cached && cached.expiry > Date.now() + 60_000) return cached.token;
 
   // Option 1: apiKey field (format: CJxxxxxxx@api@xxx)
-  const apiKey = getSetting('cj_api_key');
+  const apiKey = await getSetting('cj_api_key');
   if (apiKey) {
     const res = await fetch(`${CJ_BASE}/v1/authentication/getAccessToken`, {
       method: 'POST',
@@ -63,13 +58,13 @@ async function getAccessToken(): Promise<string | null> {
     if (data.code !== 200 && String(data.code) !== '200') return null;
     const token: string = data.data?.accessToken;
     const expiry = new Date(data.data?.accessTokenExpiryDate ?? 0).getTime();
-    if (token) cacheSet(cacheKey, { token, expiry });
+    if (token) await cacheSet(cacheKey, { token, expiry });
     return token ?? null;
   }
 
   // Option 2: email + password
-  const email = getSetting('cj_email');
-  const password = getSetting('cj_password');
+  const email = await getSetting('cj_email');
+  const password = await getSetting('cj_password');
   if (!email || !password) return null;
 
   const res = await fetch(`${CJ_BASE}/v1/authentication/getAccessToken`, {
@@ -82,7 +77,7 @@ async function getAccessToken(): Promise<string | null> {
   if (data.code !== 200 && String(data.code) !== '200') return null;
   const token: string = data.data?.accessToken;
   const expiry = new Date(data.data?.accessTokenExpiryDate ?? data.data?.tokenExpiryDate ?? 0).getTime();
-  if (token) cacheSet(cacheKey, { token, expiry });
+  if (token) await cacheSet(cacheKey, { token, expiry });
   return token ?? null;
 }
 
@@ -192,11 +187,11 @@ export async function GET(req: NextRequest) {
   const refresh = searchParams.get('refresh') === '1';
 
   const cacheKey = `cj:products:${niche}:${q}:${page}`;
-  if (refresh) cacheInvalidate(`cj:products:${niche}:%`);
-  const cached = cacheGet<unknown[]>(cacheKey);
+  if (refresh) await cacheInvalidate(`cj:products:${niche}:%`);
+  const cached = await cacheGet<unknown[]>(cacheKey);
   if (cached && !refresh) return NextResponse.json({ products: cached, _cached: true });
 
-  const noConfig = !getSetting('cj_api_key') && (!getSetting('cj_email') || !getSetting('cj_password'));
+  const noConfig = !await getSetting('cj_api_key') && (!await getSetting('cj_email') || !await getSetting('cj_password'));
   if (noConfig) {
     return NextResponse.json({
       error: 'CJ API not configured. Add your CJ API Key in Settings.',
@@ -280,7 +275,7 @@ export async function GET(req: NextRequest) {
     const rest = mapped.slice(TOP).map(p => ({ ...p, _raw: undefined }));
     const products = [...enriched, ...rest].sort((a, b) => b.score - a.score);
 
-    cacheSet(cacheKey, products);
+    await cacheSet(cacheKey, products);
     return NextResponse.json({ products, hasMore, total });
   } catch (e: unknown) {
     return NextResponse.json({ error: e instanceof Error ? e.message : 'CJ fetch failed', products: [] });

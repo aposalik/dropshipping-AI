@@ -1,13 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
-import db from '@/lib/db';
-
-function getSettings() {
-  const rows = db.prepare('SELECT key, value FROM settings').all() as { key: string; value: string }[];
-  const s: Record<string, string> = {};
-  rows.forEach(r => (s[r.key] = r.value));
-  return s;
-}
+import { execute, getSettings } from '@/lib/db';
 
 const PROMPT = (niche: string) => `You are a world-class Shopify store designer.
 Design a complete, professional e-commerce website for a ${niche} dropshipping store.
@@ -36,7 +29,7 @@ export async function POST(req: NextRequest) {
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   const { niche, vendor } = await req.json();
-  const settings = getSettings();
+  const settings = await getSettings();
 
   let design: object | null = null;
 

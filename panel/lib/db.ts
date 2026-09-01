@@ -1,16 +1,14 @@
-import Database from 'better-sqlite3';
-import path from 'path';
-import fs from 'fs';
-import { hashSync } from 'bcryptjs';
+import { createClient, type Client, type InArgs } from '@libsql/client';
 
-const DATA_DIR = path.join(process.cwd(), 'data');
-if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+const db: Client = createClient({
+  url: process.env.TURSO_DATABASE_URL || 'file:data/panel.db',
+  authToken: process.env.TURSO_AUTH_TOKEN,
+});
 
-const db = new Database(path.join(DATA_DIR, 'panel.db'));
+// ─── Schema bootstrap ────────────────────────────────────────────────────────
+// Runs once on first import. Turso supports CREATE TABLE IF NOT EXISTS fine.
 
-db.pragma('journal_mode = WAL');
-
-db.exec(`
+const SCHEMA = `
   CREATE TABLE IF NOT EXISTS settings (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -168,6 +166,7 @@ db.exec(`
     draft_theme_id           TEXT,
     preview_url              TEXT,
     error                    TEXT,
+    brand_name               TEXT,
     created_at               TEXT NOT NULL DEFAULT (datetime('now')),
     FOREIGN KEY (shop_id)     REFERENCES shopify_stores(id),
     FOREIGN KEY (template_id) REFERENCES store_builder_templates(id)
@@ -185,67 +184,104 @@ db.exec(`
   );
 
   CREATE INDEX IF NOT EXISTS idx_sb_build_logs ON store_builder_build_logs(build_id, created_at);
-`);
 
-// Additive migrations
-try { db.exec(`ALTER TABLE store_builder_builds ADD COLUMN brand_name TEXT`); } catch { /* already exists */ }
+  CREATE TABLE IF NOT EXISTS ugc_avatars (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    label       TEXT NOT NULL,
+    country     TEXT NOT NULL,
+    description TEXT NOT NULL,
+    image_url   TEXT NOT NULL,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+  );
 
-try {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS ugc_avatars (
-      id          INTEGER PRIMARY KEY AUTOINCREMENT,
-      label       TEXT NOT NULL,
-      country     TEXT NOT NULL,
-      description TEXT NOT NULL,
-      image_url   TEXT NOT NULL,
-      created_at  TEXT NOT NULL DEFAULT (datetime('now'))
-    )
-  `);
-} catch { /* already exists */ }
+  CREATE TABLE IF NOT EXISTS api_connections (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    provider     TEXT NOT NULL,
+    label        TEXT NOT NULL,
+    api_key      TEXT NOT NULL,
+    top_up_usd   REAL,
+    balance      REAL,
+    balance_unit TEXT,
+    last_checked TEXT,
+    added_at     TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+`;
 
-try {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS api_connections (
-      id           INTEGER PRIMARY KEY AUTOINCREMENT,
-      provider     TEXT NOT NULL,
-      label        TEXT NOT NULL,
-      api_key      TEXT NOT NULL,
-      top_up_usd   REAL,
-      balance      REAL,
-      balance_unit TEXT,
-      last_checked TEXT,
-      added_at     TEXT NOT NULL DEFAULT (datetime('now'))
-    )
-  `);
-} catch { /* already exists */ }
+let _bootstrapped = false;
 
-try { db.exec(`ALTER TABLE api_connections ADD COLUMN top_up_usd REAL`); } catch { /* already exists */ }
+async function bootstrap() {
+  if (_bootstrapped) return;
+  _bootstrapped = true;
+  const stmts = SCHEMA.split(';').map(s => s.trim()).filter(Boolean);
+  for (const sql of stmts) {
+    await db.execute(sql);
+  }
+}
+
+// ─── Async helpers ───────────────────────────────────────────────────────────
+// These replace the copy-pasted getSettings/getSetting in 44+ route files.
+
+export async function getSettings(): Promise<Record<string, string>> {
+  await bootstrap();
+  const result = await db.execute('SELECT key, value FROM settings');
+  const s: Record<string, string> = {};
+  for (const row of result.rows) {
+    s[row['key'] as string] = row['value'] as string;
+  }
+  return s;
+}
+
+export async function getSetting(key: string): Promise<string | null> {
+  await bootstrap();
+  const result = await db.execute({ sql: 'SELECT value FROM settings WHERE key = ?', args: [key] });
+  return (result.rows[0]?.['value'] as string) ?? null;
+}
+
+export async function execute(sql: string, args: InArgs = []) {
+  await bootstrap();
+  return db.execute({ sql, args });
+}
+
+export async function executeBatch(stmts: Array<{ sql: string; args?: InArgs }>) {
+  await bootstrap();
+  return db.batch(stmts.map(s => ({ sql: s.sql, args: s.args ?? [] })));
+}
 
 // Seed default admin if users table is empty
-const ALL_SECTIONS = [
+export async function seedAdmin() {
+  await bootstrap();
+  const result = await db.execute('SELECT COUNT(*) as cnt FROM users');
+  const cnt = Number(result.rows[0]?.['cnt'] ?? 0);
+  if (cnt > 0) return;
+
+  const { hashSync } = await import('bcryptjs');
+  const adminEmail = process.env.ADMIN_EMAIL || 'admin@sellora.com';
+  const adminPass = process.env.ADMIN_PASSWORD || 'admin123';
+  const hash = hashSync(adminPass, 10);
+
+  const ins = await db.execute({
+    sql: 'INSERT INTO users (email, password_hash, name, role, language, theme) VALUES (?, ?, ?, ?, ?, ?)',
+    args: [adminEmail, hash, 'Admin', 'admin', 'en', 'dark'],
+  });
+
+  const adminId = Number(ins.lastInsertRowid);
+  const ALL_SECTIONS = [
+    'dashboard', 'shopify-products', 'products', 'niche-scraper',
+    'store-builder', 'create-ad-videos',
+    'ad-manager', 'social-media',
+  ];
+  for (const section of ALL_SECTIONS) {
+    await db.execute({
+      sql: 'INSERT INTO user_permissions (user_id, section, enabled) VALUES (?, ?, 1)',
+      args: [adminId, section],
+    });
+  }
+}
+
+export const ALL_SECTIONS = [
   'dashboard', 'shopify-products', 'products', 'niche-scraper',
   'store-builder', 'create-ad-videos',
   'ad-manager', 'social-media',
 ];
 
-const userCount = (db.prepare('SELECT COUNT(*) as cnt FROM users').get() as { cnt: number }).cnt;
-if (userCount === 0) {
-  const adminEmail = process.env.ADMIN_EMAIL || 'admin@sellora.com';
-  const adminPass = process.env.ADMIN_PASSWORD || 'admin123';
-  const hash = hashSync(adminPass, 10);
-
-  const result = db.prepare(
-    'INSERT INTO users (email, password_hash, name, role, language, theme) VALUES (?, ?, ?, ?, ?, ?)'
-  ).run(adminEmail, hash, 'Admin', 'admin', 'en', 'dark');
-
-  const adminId = result.lastInsertRowid;
-  const insertPerm = db.prepare(
-    'INSERT INTO user_permissions (user_id, section, enabled) VALUES (?, ?, 1)'
-  );
-  for (const section of ALL_SECTIONS) {
-    insertPerm.run(adminId, section);
-  }
-}
-
-export { ALL_SECTIONS };
 export default db;

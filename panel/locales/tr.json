@@ -24,7 +24,8 @@
     "admin": "Yönetici",
     "users": "Kullanıcı Yönetimi",
     "preplarge": "PrepLarge",
-    "preplargeVideo": "Video Oluşturucu"
+    "preplargeVideo": "Video Oluşturucu",
+    "preplargePost": "Sosyal Medya Görseli"
   },
   "auth": {
     "signIn": "Giriş Yap",

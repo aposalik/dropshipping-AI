@@ -24,7 +24,8 @@
     "admin": "Admin",
     "users": "User Management",
     "preplarge": "PrepLarge",
-    "preplargeVideo": "Video Generator"
+    "preplargeVideo": "Video Generator",
+    "preplargePost": "Social Media Post"
   },
   "auth": {
     "signIn": "Sign In",

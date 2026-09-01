@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
-import db from '@/lib/db';
+import { execute } from '@/lib/db';
 
 export async function PATCH(
   req: NextRequest,
@@ -16,10 +16,10 @@ export async function PATCH(
   if (isNaN(numId)) return NextResponse.json({ error: 'Invalid id' }, { status: 400 });
 
   const body = await req.json() as { top_up_usd?: number | null };
-  db.prepare('UPDATE api_connections SET top_up_usd = ? WHERE id = ?').run(
+  await execute('UPDATE api_connections SET top_up_usd = ? WHERE id = ?', [
     body.top_up_usd ?? null,
     numId
-  );
+  ]);
   return NextResponse.json({ ok: true });
 }
 
@@ -36,6 +36,6 @@ export async function DELETE(
   const numId = parseInt(id, 10);
   if (isNaN(numId)) return NextResponse.json({ error: 'Invalid id' }, { status: 400 });
 
-  db.prepare('DELETE FROM api_connections WHERE id = ?').run(numId);
+  await execute('DELETE FROM api_connections WHERE id = ?', [numId]);
   return NextResponse.json({ ok: true });
 }

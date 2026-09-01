@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
-import db from '@/lib/db';
+import { execute } from '@/lib/db';
 
 interface SessionRow {
   id: number;
@@ -24,9 +24,9 @@ export async function GET(req: NextRequest) {
   const latest = searchParams.get('latest');
 
   if (latest) {
-    const row = db.prepare(
+    const row = (await execute(
       'SELECT * FROM niche_scrape_sessions ORDER BY id DESC LIMIT 1'
-    ).get() as SessionRow | undefined;
+    )).rows[0] as unknown as SessionRow | undefined;
     if (!row) return NextResponse.json({ error: 'No saved sessions found' }, { status: 404 });
     return NextResponse.json({
       meta: { id: row.id, niche: row.niche, sources: JSON.parse(row.sources), video_count: row.video_count, cluster_count: row.cluster_count, created_at: row.created_at },
@@ -35,9 +35,9 @@ export async function GET(req: NextRequest) {
   }
 
   if (id) {
-    const row = db.prepare(
-      'SELECT * FROM niche_scrape_sessions WHERE id = ?'
-    ).get(Number(id)) as SessionRow | undefined;
+    const row = (await execute(
+      'SELECT * FROM niche_scrape_sessions WHERE id = ?', [Number(id)]
+    )).rows[0] as unknown as SessionRow | undefined;
     if (!row) return NextResponse.json({ error: 'Session not found' }, { status: 404 });
     return NextResponse.json({
       meta: { id: row.id, niche: row.niche, sources: JSON.parse(row.sources), video_count: row.video_count, cluster_count: row.cluster_count, created_at: row.created_at },
@@ -46,9 +46,9 @@ export async function GET(req: NextRequest) {
   }
 
   // List — omit data_json (could be large)
-  const rows = db.prepare(
+  const rows = (await execute(
     'SELECT id, niche, sources, video_count, cluster_count, created_at FROM niche_scrape_sessions ORDER BY id DESC LIMIT 20'
-  ).all() as SessionRow[];
+  )).rows as unknown as SessionRow[];
 
   return NextResponse.json(rows.map(r => ({
     id: r.id,
@@ -68,6 +68,6 @@ export async function DELETE(req: NextRequest) {
   const id = req.nextUrl.searchParams.get('id');
   if (!id) return NextResponse.json({ error: 'id required' }, { status: 400 });
 
-  db.prepare('DELETE FROM niche_scrape_sessions WHERE id = ?').run(Number(id));
+  await execute('DELETE FROM niche_scrape_sessions WHERE id = ?', [Number(id)]);
   return NextResponse.json({ ok: true });
 }

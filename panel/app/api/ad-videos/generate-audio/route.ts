@@ -1,14 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
-import db from '@/lib/db';
+import { execute, getSettings } from '@/lib/db';
 import { logUsage } from '@/lib/usage';
-
-function getSettings() {
-  const rows = db.prepare('SELECT key, value FROM settings').all() as { key: string; value: string }[];
-  const s: Record<string, string> = {};
-  rows.forEach(r => (s[r.key] = r.value));
-  return s;
-}
 
 const DEFAULT_VOICE_ID = 'pNInz6obpgDQGcFmaJgB'; // Adam — ElevenLabs default
 
@@ -19,7 +12,7 @@ export async function POST(req: NextRequest) {
   const { script } = await req.json();
   if (!script?.trim()) return NextResponse.json({ error: 'script required' }, { status: 400 });
 
-  const settings = getSettings();
+  const settings = await getSettings();
   const apiKey = settings['elevenlabs_api_key'];
   if (!apiKey) return NextResponse.json({ error: 'ElevenLabs API key not set' }, { status: 400 });
 
@@ -53,7 +46,7 @@ export async function POST(req: NextRequest) {
     const arrayBuffer = await res.arrayBuffer();
     const b64 = Buffer.from(arrayBuffer).toString('base64');
 
-    logUsage('openai', 'tts-generated', { tokensIn: script.length, tokensOut: 0 });
+    await logUsage('openai', 'tts-generated', { tokensIn: script.length, tokensOut: 0 });
     return NextResponse.json({ audioBase64: `data:audio/mpeg;base64,${b64}` });
   } catch (e: unknown) {
     return NextResponse.json(

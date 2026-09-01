@@ -1,7 +1,7 @@
 import jwt from 'jsonwebtoken';
 import { cookies } from 'next/headers';
 import { compareSync, hashSync } from 'bcryptjs';
-import db from './db';
+import { execute, executeBatch } from './db';
 
 const SECRET = process.env.JWT_SECRET || 'sellora-panel-secret-change-in-prod';
 
@@ -38,10 +38,9 @@ export function verifyToken(token: string): TokenPayload | null {
   }
 }
 
-export function validateCredentials(email: string, password: string): User | null {
-  const user = db.prepare(
-    'SELECT * FROM users WHERE email = ? AND active = 1'
-  ).get(email) as (User & { password_hash: string }) | undefined;
+export async function validateCredentials(email: string, password: string): Promise<User | null> {
+  const result = await execute('SELECT * FROM users WHERE email = ? AND active = 1', [email]);
+  const user = result.rows[0] as unknown as (User & { password_hash: string }) | undefined;
 
   if (!user) return null;
   if (!compareSync(password, user.password_hash)) return null;
@@ -61,30 +60,32 @@ export async function getCurrentUser(): Promise<User | null> {
   const session = await getSession();
   if (!session) return null;
 
-  const user = db.prepare(
-    'SELECT id, email, name, role, language, theme, active, created_at FROM users WHERE id = ? AND active = 1'
-  ).get(session.userId) as User | undefined;
-
-  return user || null;
+  const result = await execute(
+    'SELECT id, email, name, role, language, theme, active, created_at FROM users WHERE id = ? AND active = 1',
+    [session.userId]
+  );
+  return (result.rows[0] as unknown as User) || null;
 }
 
-export function getUserPermissions(userId: number): string[] {
-  const rows = db.prepare(
-    'SELECT section FROM user_permissions WHERE user_id = ? AND enabled = 1'
-  ).all(userId) as { section: string }[];
-  return rows.map(r => r.section);
+export async function getUserPermissions(userId: number): Promise<string[]> {
+  const result = await execute(
+    'SELECT section FROM user_permissions WHERE user_id = ? AND enabled = 1',
+    [userId]
+  );
+  return result.rows.map(r => r['section'] as string);
 }
 
-export function createUser(email: string, password: string, name: string, role: 'admin' | 'customer', language: string = 'tr', theme: string = 'dark') {
+export async function createUser(email: string, password: string, name: string, role: 'admin' | 'customer', language: string = 'tr', theme: string = 'dark') {
   const hash = hashSync(password, 10);
-  return db.prepare(
-    'INSERT INTO users (email, password_hash, name, role, language, theme) VALUES (?, ?, ?, ?, ?, ?)'
-  ).run(email, hash, name, role, language, theme);
+  return execute(
+    'INSERT INTO users (email, password_hash, name, role, language, theme) VALUES (?, ?, ?, ?, ?, ?)',
+    [email, hash, name, role, language, theme]
+  );
 }
 
-export function updateUser(id: number, fields: { name?: string; email?: string; role?: string; language?: string; theme?: string; active?: number }) {
+export async function updateUser(id: number, fields: { name?: string; email?: string; role?: string; language?: string; theme?: string; active?: number }) {
   const sets: string[] = [];
-  const values: unknown[] = [];
+  const values: (string | number)[] = [];
 
   for (const [key, val] of Object.entries(fields)) {
     if (val !== undefined) {
@@ -95,36 +96,33 @@ export function updateUser(id: number, fields: { name?: string; email?: string; 
 
   if (sets.length === 0) return;
   values.push(id);
-  db.prepare(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`).run(...values);
+  await execute(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`, values);
 }
 
-export function updateUserPassword(id: number, password: string) {
+export async function updateUserPassword(id: number, password: string) {
   const hash = hashSync(password, 10);
-  db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hash, id);
+  await execute('UPDATE users SET password_hash = ? WHERE id = ?', [hash, id]);
 }
 
-export function setUserPermissions(userId: number, sections: Record<string, boolean>) {
-  const upsert = db.prepare(
-    'INSERT INTO user_permissions (user_id, section, enabled) VALUES (?, ?, ?) ON CONFLICT(user_id, section) DO UPDATE SET enabled = excluded.enabled'
-  );
-
-  const tx = db.transaction(() => {
-    for (const [section, enabled] of Object.entries(sections)) {
-      upsert.run(userId, section, enabled ? 1 : 0);
-    }
-  });
-
-  tx();
+export async function setUserPermissions(userId: number, sections: Record<string, boolean>) {
+  const stmts = Object.entries(sections).map(([section, enabled]) => ({
+    sql: 'INSERT INTO user_permissions (user_id, section, enabled) VALUES (?, ?, ?) ON CONFLICT(user_id, section) DO UPDATE SET enabled = excluded.enabled',
+    args: [userId, section, enabled ? 1 : 0] as (string | number)[],
+  }));
+  await executeBatch(stmts);
 }
 
-export function listUsers(): User[] {
-  return db.prepare(
+export async function listUsers(): Promise<User[]> {
+  const result = await execute(
     'SELECT id, email, name, role, language, theme, active, created_at FROM users ORDER BY created_at DESC'
-  ).all() as User[];
+  );
+  return result.rows as unknown as User[];
 }
 
-export function getUser(id: number): User | null {
-  return (db.prepare(
-    'SELECT id, email, name, role, language, theme, active, created_at FROM users WHERE id = ?'
-  ).get(id) as User) || null;
+export async function getUser(id: number): Promise<User | null> {
+  const result = await execute(
+    'SELECT id, email, name, role, language, theme, active, created_at FROM users WHERE id = ?',
+    [id]
+  );
+  return (result.rows[0] as unknown as User) || null;
 }

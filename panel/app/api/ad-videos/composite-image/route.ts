@@ -1,14 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
-import db from '@/lib/db';
+import { execute, getSettings } from '@/lib/db';
 import { logUsage } from '@/lib/usage';
-
-function getSettings() {
-  const rows = db.prepare('SELECT key, value FROM settings').all() as { key: string; value: string }[];
-  const s: Record<string, string> = {};
-  rows.forEach(r => (s[r.key] = r.value));
-  return s;
-}
 
 // Convert a URL or existing base64 data URL to a Blob for FormData
 async function toBlob(urlOrData: string, filename: string): Promise<Blob> {
@@ -35,7 +28,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'avatarImageUrl and productImageUrl required' }, { status: 400 });
   }
 
-  const settings = getSettings();
+  const settings = await getSettings();
   const openaiKey = settings['openai_api_key'];
   if (!openaiKey) return NextResponse.json({ error: 'OpenAI API key not set' }, { status: 400 });
 
@@ -88,7 +81,7 @@ IMPORTANT RULES:
     const b64 = data.data?.[0]?.b64_json;
     if (!b64) throw new Error('No image data in response');
 
-    logUsage('openai', 'composite-image-generated', { images: 1 });
+    await logUsage('openai', 'composite-image-generated', { images: 1 });
     return NextResponse.json({ imageUrl: `data:image/png;base64,${b64}` });
   } catch (e: unknown) {
     return NextResponse.json(

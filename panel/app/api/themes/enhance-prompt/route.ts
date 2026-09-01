@@ -1,20 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
-import db from '@/lib/db';
-
-function getSettings() {
-  const rows = db.prepare('SELECT key, value FROM settings').all() as { key: string; value: string }[];
-  const s: Record<string, string> = {};
-  rows.forEach(r => (s[r.key] = r.value));
-  return s;
-}
+import { execute, getSettings } from '@/lib/db';
 
 export async function POST(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   const { niche, currentDescription } = await req.json() as { niche: string; currentDescription: string };
-  const settings = getSettings();
+  const settings = await getSettings();
   const apiKey = settings['gemini_api_key'];
 
   if (!apiKey) return NextResponse.json({ error: 'Gemini API key required' }, { status: 400 });

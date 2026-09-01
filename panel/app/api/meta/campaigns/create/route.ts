@@ -1,13 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
-import db from '@/lib/db';
+import { execute, getSetting, getSettings } from '@/lib/db';
 
 const META_API = 'https://graph.facebook.com/v21.0';
-
-function getSetting(key: string): string {
-  const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key) as { value: string } | undefined;
-  return row?.value ?? '';
-}
 
 async function metaPost<T>(path: string, token: string, body: Record<string, unknown>): Promise<T> {
   const url = new URL(`${META_API}${path}`);
@@ -28,8 +23,8 @@ export async function POST(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const rawAccountId = getSetting('meta_account_id').replace(/^act_/, '').trim();
-  const token = getSetting('meta_system_user_token').trim();
+  const rawAccountId = ((await getSetting('meta_account_id')) ?? '').replace(/^act_/, '').trim();
+  const token = ((await getSetting('meta_system_user_token')) ?? '').trim();
 
   if (!rawAccountId || !token) {
     return NextResponse.json({ error: 'Meta Ads not configured' }, { status: 400 });

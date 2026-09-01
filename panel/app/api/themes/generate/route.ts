@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
-import db from '@/lib/db';
+import { execute, getSettings } from '@/lib/db';
 import { readFile } from 'fs/promises';
 import { join } from 'path';
 import JSZip from 'jszip';
@@ -13,16 +13,8 @@ const VALID_PREFIXES = ['assets/', 'config/', 'layout/', 'locales/', 'sections/'
 
 // ── DB helpers ────────────────────────────────────────────────────────────────
 
-function getSettings() {
-  const rows = db.prepare('SELECT key, value FROM settings').all() as { key: string; value: string }[];
-  const s: Record<string, string> = {};
-  rows.forEach(r => (s[r.key] = r.value));
-  return s;
-}
-
-function getStore(storeId: number) {
-  return db.prepare('SELECT * FROM shopify_stores WHERE id = ?').get(storeId) as
-    { id: number; name: string; shop_domain: string; access_token: string } | undefined;
+async function getStore(storeId: number) {
+  return (await execute('SELECT * FROM shopify_stores WHERE id = ?', [storeId])).rows[0] as unknown as { id: number; name: string; shop_domain: string; access_token: string } | undefined;
 }
 
 // ── ZIP helpers ───────────────────────────────────────────────────────────────
@@ -422,10 +414,10 @@ export async function POST(req: NextRequest) {
   if (!themeFile) return NextResponse.json({ error: 'No theme file selected' }, { status: 400 });
   if (!niche && !description) return NextResponse.json({ error: 'Niche or description required' }, { status: 400 });
 
-  const store = getStore(storeId);
+  const store = await getStore(storeId);
   if (!store) return NextResponse.json({ error: 'Store not found' }, { status: 400 });
 
-  const settings = getSettings();
+  const settings = await getSettings();
   const geminiKey = settings['gemini_api_key'];
   const pexelsKey = settings['pexels_api_key'];
 
