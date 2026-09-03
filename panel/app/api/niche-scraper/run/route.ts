@@ -18,8 +18,13 @@ export const maxDuration = 55;
    We fence it three ways: `count`, `limitPerSource`, and the
    platform-level `maxItems` query param on the run endpoint.
    ─────────────────────────────────────────────────────────────── */
-const MAX_ADS_PASS1 = 2000;
-const MAX_ADS_PASS2 = 2000;
+const MAX_ADS_PASS1 = 1000;
+const MAX_ADS_PASS2 = 1000;
+
+/* Must be >= the scrape caps above, or we pay to collect ads that are
+   never read back — the reason this was previously buying 2000 ads per
+   pass and analysing the first 500. Keep these numbers in step. */
+const DATASET_READ_LIMIT = Math.max(MAX_ADS_PASS1, MAX_ADS_PASS2);
 
 const MARKETPLACE_CODES: Record<string, string> = {
   US: 'US', GB: 'GB', DE: 'DE', FR: 'FR', AU: 'AU', CA: 'CA',
@@ -294,15 +299,15 @@ function contentTokens(s: string): Set<string> {
   return new Set(s.toLowerCase().split(/\s+/).filter(t => t.length > 2));
 }
 
-function contentTokenCount(s: string): number {
-  return contentTokens(s).size;
-}
-
-function sharedTokenCount(a: string, b: string): number {
-  const tokA = contentTokens(a);
-  const tokB = contentTokens(b);
+/* The comparison helpers below take pre-tokenized Sets rather than raw
+   strings. The clustering loop is O(n²) over store groups, so tokenizing
+   inside it re-split the same strings thousands of times; callers build
+   each Set once up front instead. */
+function sharedTokenCountSet(a: Set<string>, b: Set<string>): number {
+  // Iterate the smaller set — Set.has is O(1), so cost tracks the smaller side.
+  const [small, large] = a.size <= b.size ? [a, b] : [b, a];
   let n = 0;
-  for (const t of tokA) if (tokB.has(t)) n++;
+  for (const t of small) if (large.has(t)) n++;
   return n;
 }
 
@@ -321,21 +326,17 @@ const GENERIC_MODIFIERS = new Set([
 
 /* Titles match only if they share a token that actually names the product,
    not just its adjectives. */
-function sharesDistinctiveToken(a: string, b: string): boolean {
-  const tokB = contentTokens(b);
-  for (const t of contentTokens(a)) {
-    if (tokB.has(t) && !GENERIC_MODIFIERS.has(t)) return true;
+function sharesDistinctiveTokenSet(a: Set<string>, b: Set<string>): boolean {
+  const [small, large] = a.size <= b.size ? [a, b] : [b, a];
+  for (const t of small) {
+    if (large.has(t) && !GENERIC_MODIFIERS.has(t)) return true;
   }
   return false;
 }
 
-function tokenOverlap(a: string, b: string): number {
-  const tokA = contentTokens(a);
-  const tokB = contentTokens(b);
-  if (tokA.size === 0 || tokB.size === 0) return 0;
-  let overlap = 0;
-  for (const t of tokA) if (tokB.has(t)) overlap++;
-  return overlap / Math.min(tokA.size, tokB.size);
+function tokenOverlapSet(a: Set<string>, b: Set<string>): number {
+  if (a.size === 0 || b.size === 0) return 0;
+  return sharedTokenCountSet(a, b) / Math.min(a.size, b.size);
 }
 
 /* ═══════════════════════════════════════════════════════════════
@@ -605,6 +606,12 @@ function clusterStoreGroups(groups: StoreGroup[]): StoreGroup[][] {
 
   const uf = new UnionFind(n);
 
+  // Tokenize once per group, not once per pair. With ~600 groups the pair
+  // loop runs ~180k times; rebuilding these Sets inside it was the dominant
+  // cost at full-dataset volumes.
+  const titleTokens = groups.map(g => contentTokens(g.titleNormalized));
+  const copyTokens = groups.map(g => contentTokens(g.adCopyNormalized));
+
   for (let i = 0; i < n; i++) {
     for (let j = i + 1; j < n; j++) {
       // Same domain → same cluster (same store, different products is fine)
@@ -627,13 +634,13 @@ function clusterStoreGroups(groups: StoreGroup[]): StoreGroup[][] {
       // different footage is the common dropshipping case.
       // Requires >= 2 shared content words so a single generic token
       // ("pet", "portable") can't merge unrelated products.
-      const ti = groups[i].titleNormalized;
-      const tj = groups[j].titleNormalized;
+      const ti = titleTokens[i];
+      const tj = titleTokens[j];
       if (
-        ti && tj &&
-        sharedTokenCount(ti, tj) >= 2 &&
-        sharesDistinctiveToken(ti, tj) &&
-        tokenOverlap(ti, tj) >= TITLE_MATCH_THRESHOLD
+        ti.size > 0 && tj.size > 0 &&
+        sharedTokenCountSet(ti, tj) >= 2 &&
+        sharesDistinctiveTokenSet(ti, tj) &&
+        tokenOverlapSet(ti, tj) >= TITLE_MATCH_THRESHOLD
       ) {
         uf.union(i, j);
         continue;
@@ -645,9 +652,9 @@ function clusterStoreGroups(groups: StoreGroup[]): StoreGroup[][] {
       // trivially clearing the lower bar.
       if (!groups[i].imageHash || !groups[j].imageHash) {
         if (
-          contentTokenCount(groups[i].adCopyNormalized) >= MIN_COPY_TOKENS &&
-          contentTokenCount(groups[j].adCopyNormalized) >= MIN_COPY_TOKENS &&
-          tokenOverlap(groups[i].adCopyNormalized, groups[j].adCopyNormalized) >= COPY_MATCH_THRESHOLD
+          copyTokens[i].size >= MIN_COPY_TOKENS &&
+          copyTokens[j].size >= MIN_COPY_TOKENS &&
+          tokenOverlapSet(copyTokens[i], copyTokens[j]) >= COPY_MATCH_THRESHOLD
         ) {
           uf.union(i, j);
         }
@@ -1020,7 +1027,7 @@ export async function GET(req: NextRequest) {
     if (!pass1DatasetId) return NextResponse.json({ error: 'Missing pass1DatasetId' }, { status: 400 });
     try {
       const dataRes = await fetch(
-        `https://api.apify.com/v2/datasets/${pass1DatasetId}/items?token=${encodeURIComponent(apifyToken)}&limit=500&clean=true`,
+        `https://api.apify.com/v2/datasets/${pass1DatasetId}/items?token=${encodeURIComponent(apifyToken)}&limit=${DATASET_READ_LIMIT}&clean=true`,
       );
       if (!dataRes.ok) throw new Error(`Dataset fetch failed ${dataRes.status}`);
       const pass1Ads = await dataRes.json() as Record<string, unknown>[];
@@ -1069,7 +1076,7 @@ export async function GET(req: NextRequest) {
     try {
       // Fetch dataset(s)
       const dataRes = await fetch(
-        `https://api.apify.com/v2/datasets/${datasetId}/items?token=${encodeURIComponent(apifyToken)}&limit=500&clean=true`,
+        `https://api.apify.com/v2/datasets/${datasetId}/items?token=${encodeURIComponent(apifyToken)}&limit=${DATASET_READ_LIMIT}&clean=true`,
       );
       if (!dataRes.ok) throw new Error(`Dataset fetch failed ${dataRes.status}`);
       let allAds = await dataRes.json() as Record<string, unknown>[];
@@ -1077,7 +1084,7 @@ export async function GET(req: NextRequest) {
       if (twoPass && pass1DatasetId && pass1DatasetId !== datasetId) {
         try {
           const pass1Res = await fetch(
-            `https://api.apify.com/v2/datasets/${pass1DatasetId}/items?token=${encodeURIComponent(apifyToken)}&limit=500&clean=true`,
+            `https://api.apify.com/v2/datasets/${pass1DatasetId}/items?token=${encodeURIComponent(apifyToken)}&limit=${DATASET_READ_LIMIT}&clean=true`,
           );
           if (pass1Res.ok) {
             const pass1Ads = await pass1Res.json() as Record<string, unknown>[];
