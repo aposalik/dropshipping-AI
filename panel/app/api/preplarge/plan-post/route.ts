@@ -1,14 +1,52 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
-import { execute, getSettings } from '@/lib/db';
+import { getSettings } from '@/lib/db';
 import { logUsage } from '@/lib/usage';
 
-type ReferenceAnalysis = Record<string, unknown> | null;
+/*
+ * Planning is now GPT-driven end to end.
+ *
+ * OLD pipeline: reference image → Gemini vision → a JSON descriptor whose field
+ * names did NOT match what the compositor's normalizeSpec() reads, so ~80% of the
+ * analysed layout was silently discarded and replaced with house defaults. On top
+ * of that, the planner never saw the image — only the lossy JSON.
+ *
+ * NEW pipeline: the reference image goes straight to GPT-4o vision in this call,
+ * exactly like pasting it into the ChatGPT app. GPT returns the post copy AND a
+ * styleSpec whose keys are the EXACT keys normalizeSpec() consumes, so the layout
+ * survives intact to the compositor.
+ */
+
+/* The style-spec contract. These keys must stay in lockstep with
+ * lib/post-composer.ts → normalizeSpec(). */
+const STYLE_SPEC_SCHEMA = `"styleSpec": {
+    "archetype": "photo-hero-minimal" | "text-over-photo" | "split-text-photo" | "stacked-text-top" | "stacked-text-bottom",
+    "hasHeadline": boolean,
+    "hasSubtext": boolean,
+    "hasCtaButton": boolean,
+    "hasAccentLine": boolean,
+    "logoPosition": "top-left" | "top-center" | "top-right" | "bottom-left" | "bottom-center" | "bottom-right" | "none",
+    "logoWidthRatio": number (0.08-0.40, fraction of canvas width the logo occupies),
+    "textAlign": "left" | "center",
+    "textBlockAnchor": "top" | "center" | "bottom",
+    "headlineSizeRatio": number (0.04-0.14, headline cap-height as fraction of canvas width),
+    "subtextSizeRatio": number (0.018-0.045),
+    "overlayStyle": "none" | "bottom-gradient" | "top-gradient" | "left-gradient" | "full-scrim",
+    "overlayStrength": number (0-1, how dark the scrim over the photo is),
+    "isLightBackground": boolean (true if the text sits on a light/white area),
+    "headlineColor": "#RRGGBB (sampled from the reference's headline text)",
+    "subtextColor": "#RRGGBB",
+    "accentColor": "#RRGGBB (the accent line / highlight colour)",
+    "ctaBgColor": "#RRGGBB (the CTA button fill)",
+    "ctaTextColor": "#RRGGBB",
+    "heroTreatment": "one English sentence describing the reference photo's lighting, colour grade, contrast, depth of field and camera angle — photography only, ignore any text/logos in it",
+    "detailedDescription": "one English sentence on the overall composition and spatial hierarchy"
+  }`;
 
 function buildPlanPrompt(
   description: string,
   format: string,
-  referenceAnalysis: ReferenceAnalysis,
+  hasReference: boolean,
   libraryUrls: string[]
 ): string {
   const formatLabel = format === '3:4'
@@ -23,10 +61,8 @@ ${description}
 
 POST FORMAT: ${formatLabel}
 
-${referenceAnalysis ? `REFERENCE IMAGE STYLE ANALYSIS — the generated post must follow this style:
-${JSON.stringify(referenceAnalysis, null, 2)}
-` : ''}
-${libraryUrls.length > 0 ? `BRAND LIBRARY: Logo and brand assets available at: ${libraryUrls.join(', ')}
+${hasReference ? `A REFERENCE IMAGE IS ATTACHED. Study it like a designer: its layout archetype, where text sits versus the photo, text alignment and vertical anchor, the exact colours (sample them), whether there is an accent line / CTA button, the logo placement and relative size, and the photographic treatment. Reproduce THIS structure in the styleSpec below. Do NOT copy its literal text or logo — only its design system.
+` : ''}${libraryUrls.length > 0 ? `BRAND LIBRARY: Logo and brand assets available at: ${libraryUrls.join(', ')}
 ` : ''}
 
 ABOUT PREPLARGE:
@@ -48,19 +84,24 @@ Return ONLY valid JSON (no markdown, no explanation):
   "layout": "split-left-text-right-visual" | "top-text-bottom-visual" | "overlay-text-on-visual",
   "heroImageSource": "pexels" | "ai-generated",
   "pexelsQuery": "ALWAYS provide: specific English Pexels search query. Be precise — include person type, action, setting, mood. Example: 'stressed warehouse worker surrounded by cardboard boxes frustrated expression'",
-  "heroImagePrompt": "ALWAYS provide: detailed English prompt for AI image generation. Photorealistic, NO text in image. Include: subject, action, setting, lighting, style. Example: 'photorealistic young Turkish man in blue denim shirt stressed at warehouse desk surrounded by scattered cardboard boxes, cinematic lighting, professional photography'",
-  "captionText": "Full Instagram caption in Turkish: 2-3 engaging sentences + 5-8 relevant hashtags. Include PrepLarge brand mention."
+  "heroImagePrompt": "ALWAYS provide: detailed English prompt for AI image generation. Photorealistic, NO text in image. Include: subject, action, setting, lighting, style.",
+  "captionText": "Full Instagram caption in Turkish: 2-3 engaging sentences + 5-8 relevant hashtags. Include PrepLarge brand mention.",
+  ${hasReference ? STYLE_SPEC_SCHEMA : `"styleSpec": null`}
 }`;
 }
+
+type VisionContent =
+  | { type: 'image_url'; image_url: { url: string; detail: 'high' | 'low' } }
+  | { type: 'text'; text: string };
 
 export async function POST(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const { description, format, referenceAnalysis, libraryUrls } = await req.json() as {
+  const { description, format, referenceImageUrl, libraryUrls } = await req.json() as {
     description: string;
     format: string;
-    referenceAnalysis: ReferenceAnalysis;
+    referenceImageUrl?: string | null;
     libraryUrls: string[];
   };
 
@@ -69,19 +110,84 @@ export async function POST(req: NextRequest) {
   }
 
   const settings = await getSettings();
-  const claudeKey = settings['claude_api_key'];
   const openaiKey = settings['openai_api_key'];
+  const claudeKey = settings['claude_api_key'];
 
-  if (!claudeKey && !openaiKey) {
-    return NextResponse.json({ error: 'Claude or OpenAI API key required in Settings' }, { status: 400 });
+  const hasReference = !!referenceImageUrl;
+  const libUrls = libraryUrls || [];
+  const prompt = buildPlanPrompt(description, format || '3:4', hasReference, libUrls);
+
+  // A reference image REQUIRES GPT-4o vision — it is the whole point of the new
+  // pipeline. Without a reference we still prefer GPT; Claude is only a text-only
+  // last resort when no OpenAI key is configured.
+  if (hasReference && !openaiKey) {
+    return NextResponse.json(
+      { error: 'Referans görseli için OpenAI API anahtarı gerekli (GPT-4o görsel analizi). Ayarlar sayfasından ekleyin.' },
+      { status: 400 }
+    );
+  }
+  if (!openaiKey && !claudeKey) {
+    return NextResponse.json({ error: 'OpenAI or Claude API key required in Settings' }, { status: 400 });
   }
 
-  const libUrls = libraryUrls || [];
-  const prompt = buildPlanPrompt(description, format || '3:4', referenceAnalysis || null, libUrls);
-
   try {
-    // Prefer Claude; fall back to OpenAI if Claude key not set
-    if (claudeKey) {
+    if (openaiKey) {
+      const model = settings['openai_post_model'] || 'gpt-4o';
+
+      const userContent: VisionContent[] = [];
+      // The reference goes in first so the model treats the following text as
+      // instructions about the image it just saw.
+      if (referenceImageUrl) {
+        userContent.push({ type: 'image_url', image_url: { url: referenceImageUrl, detail: 'high' } });
+      }
+      // Brand-library images (logo etc.) as low-detail context.
+      for (const url of libUrls) {
+        if (/\.(jpg|jpeg|png|gif|webp)(\?|$)/i.test(url)) {
+          userContent.push({ type: 'image_url', image_url: { url, detail: 'low' } });
+        }
+      }
+      userContent.push({ type: 'text', text: prompt });
+
+      const res = await fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${openaiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model,
+          max_tokens: 2048,
+          temperature: 0.7,
+          messages: [{ role: 'user', content: userContent }],
+          response_format: { type: 'json_object' },
+        }),
+      });
+
+      const data = await res.json() as {
+        choices?: { message: { content: string } }[];
+        usage?: { prompt_tokens: number; completion_tokens: number };
+        error?: { message: string };
+      };
+
+      if (!res.ok || data.error) throw new Error(data.error?.message || `OpenAI error ${res.status}`);
+
+      await logUsage('openai', 'preplarge-post-plan', {
+        tokensIn: data.usage?.prompt_tokens ?? 0,
+        tokensOut: data.usage?.completion_tokens ?? 0,
+      });
+
+      const raw = data.choices?.[0]?.message?.content ?? '';
+      if (!raw.trim()) throw new Error('GPT boş yanıt döndürdü. Tekrar deneyin.');
+      const match = raw.match(/\{[\s\S]*\}/);
+      if (!match) throw new Error('GPT yanıtında JSON bulunamadı. Tekrar deneyin.');
+
+      const parsed = JSON.parse(match[0]) as Record<string, unknown>;
+      const styleSpec = parsed.styleSpec ?? null;
+      delete parsed.styleSpec;
+      return NextResponse.json({ postPlan: parsed, styleSpec });
+
+    } else {
+      // Text-only Claude fallback (no reference image — guarded above).
       const res = await fetch('https://api.anthropic.com/v1/messages', {
         method: 'POST',
         headers: {
@@ -104,7 +210,6 @@ export async function POST(req: NextRequest) {
       };
 
       if (!res.ok || data.error) throw new Error(data.error?.message || `Claude error ${res.status}`);
-
       if (data.stop_reason === 'max_tokens') {
         throw new Error('Plan yanıtı kesildi. Daha kısa bir açıklama deneyin.');
       }
@@ -116,60 +221,14 @@ export async function POST(req: NextRequest) {
 
       const raw = (data.content ?? []).find(b => b.type === 'text')?.text ?? '';
       if (!raw.trim()) throw new Error('Claude boş yanıt döndürdü. Tekrar deneyin.');
+      const match = raw.match(/\{[\s\S]*\}/);
+      if (!match) throw new Error('Claude yanıtında JSON bulunamadı. Tekrar deneyin.');
 
-      // Extract the JSON object — tolerates any preamble Claude might add
-      const jsonMatch = raw.match(/\{[\s\S]*\}/);
-      if (!jsonMatch) throw new Error('Claude yanıtında JSON bulunamadı. Tekrar deneyin.');
-
-      const postPlan = JSON.parse(jsonMatch[0]);
-      return NextResponse.json({ postPlan });
-
-    } else {
-      // OpenAI fallback — supports vision for brand library
-      const userContent: ({ type: 'image_url'; image_url: { url: string; detail: 'low' } } | { type: 'text'; text: string })[] = [];
-      for (const url of libUrls) {
-        if (url.match(/\.(jpg|jpeg|png|gif|webp)(\?|$)/i)) {
-          userContent.push({ type: 'image_url', image_url: { url, detail: 'low' } });
-        }
-      }
-      userContent.push({ type: 'text', text: prompt });
-
-      const res = await fetch('https://api.openai.com/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${openaiKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          model: settings['openai_post_model'] || 'gpt-4o',
-          max_tokens: 1024,
-          temperature: 0.7,
-          messages: [{ role: 'user', content: userContent }],
-          response_format: { type: 'json_object' },
-        }),
-      });
-
-      const data = await res.json() as {
-        choices?: { message: { content: string } }[];
-        usage?: { prompt_tokens: number; completion_tokens: number };
-        error?: { message: string };
-      };
-
-      if (!res.ok || data.error) throw new Error(data.error?.message || `OpenAI error ${res.status}`);
-
-      await logUsage('openai', 'preplarge-post-plan', {
-        tokensIn: data.usage?.prompt_tokens ?? 0,
-        tokensOut: data.usage?.completion_tokens ?? 0,
-      });
-
-      const oaiRaw = data.choices?.[0]?.message?.content ?? '';
-      if (!oaiRaw.trim()) throw new Error('OpenAI boş yanıt döndürdü. Tekrar deneyin.');
-      const oaiMatch = oaiRaw.match(/\{[\s\S]*\}/);
-      if (!oaiMatch) throw new Error('OpenAI yanıtında JSON bulunamadı.');
-      const postPlan = JSON.parse(oaiMatch[0]);
-      return NextResponse.json({ postPlan });
+      const parsed = JSON.parse(match[0]) as Record<string, unknown>;
+      const styleSpec = parsed.styleSpec ?? null;
+      delete parsed.styleSpec;
+      return NextResponse.json({ postPlan: parsed, styleSpec });
     }
-
   } catch (e: unknown) {
     return NextResponse.json(
       { error: e instanceof Error ? e.message : 'Post plan generation failed' },

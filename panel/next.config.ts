@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  serverExternalPackages: ['@libsql/client'],
+  serverExternalPackages: ['@libsql/client', 'sharp', '@napi-rs/canvas'],
   turbopack: {},
   allowedDevOrigins: [
     '100.117.235.76',

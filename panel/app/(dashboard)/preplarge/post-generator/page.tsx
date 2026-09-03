@@ -265,40 +265,28 @@ export default function PostGeneratorPage() {
         setReferenceCloudUrl(refUrl);
       }
 
-      // Gemini analyzes reference image (if provided)
-      let analysis: Record<string, unknown> | null = null;
-      if (refUrl) {
-        const analysisRes = await fetch('/api/preplarge/analyze-post-reference', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ imageUrl: refUrl }),
-        });
-        if (analysisRes.ok) {
-          const analysisData = await analysisRes.json();
-          analysis = analysisData.analysis || null;
-          setReferenceAnalysis(analysis);
-        }
-      }
-
-      // GPT-5 creates the post plan
+      // GPT-4o sees the reference image directly (no lossy Gemini→JSON hop) and
+      // returns both the copy and a styleSpec matching the compositor's contract.
       const planRes = await fetch('/api/preplarge/plan-post', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           description,
           format,
-          referenceAnalysis: analysis,
+          referenceImageUrl: refUrl,
           libraryUrls: selectedLibraryUrls,
         }),
       });
 
       if (!planRes.ok) {
-        const err = await planRes.json();
+        const err = await planRes.json().catch(() => ({})) as { error?: string };
         throw new Error(err.error || 'Plan oluşturulamadı');
       }
 
-      const { postPlan: plan } = await planRes.json();
+      const { postPlan: plan, styleSpec } = await planRes.json();
       setPostPlan(plan);
+      // styleSpec drives the compositor layout; null → HOUSE_SPEC default.
+      setReferenceAnalysis(styleSpec || null);
 
       // Set hero source from GPT recommendation (user can override in UI)
       const recommended: 'pexels' | 'ai' = plan.heroImageSource === 'pexels' ? 'pexels' : 'ai';

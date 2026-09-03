@@ -1,63 +1,67 @@
 'use client';
-import { useState, useCallback } from 'react';
+import { useState, useCallback, Fragment } from 'react';
 import { useTranslation } from '@/lib/i18n';
 import TopBar from '@/components/TopBar';
 
 /* ─── Types ─────────────────────────────────────────────────── */
-type SourceId = 'tiktok_shop' | 'meta_ads' | 'tiktok_search' | 'reddit' | 'instagram_reels';
-type ClassLabel = 'test' | 'investigate' | 'watch' | 'reject' | 'all';
-type ViewMode = 'clusters' | 'grid';
-
-interface TikTokVideo {
+interface MetaProduct {
   id: string;
-  webVideoUrl: string;
-  coverUrl: string;
-  text: string;
-  createTimeISO: string;
-  authorName: string;
-  authorAvatar: string;
-  authorNickname: string;
-  authorUniqueId?: string;
-  playCount: number;
-  diggCount: number;
-  shareCount: number;
-  commentCount: number;
-  collectCount: number;
-  duration: number;
-  musicName: string;
-  musicAuthor: string;
-  hashtags: string[];
-  engagement?: number;
-  productRelevance?: number;
-  signal?: ClassLabel;
+  name: string;
+  image: string;
+  score: number;
+  why: string;
+  signal: 'test' | 'investigate' | 'watch' | 'skip';
+  adCount: number;
+  adVariants: number;
+  daysRunning: number;
+  storeLink: string;
+  storeDomain: string;
+  currentMarketplace: string;
+  recommendedMarketplace: string;
+  pageName: string;
+  pageLikes: number;
+  hasVideo: boolean;
+  adCopy: string;
+  adLibraryUrl: string;
+  ctaText: string;
+  distinctDomains: number;
+  domains: string[];
+  euReach: number | null;
+  collationDelta: number | null;
 }
 
-interface ProductCluster {
-  id: string;
-  tag: string | null;
-  videoIds: string[];
-  videos: TikTokVideo[];
-  uniqueAuthors: number;
-  totalPlays: number;
-  avgEngagement: number;
-  bestEngagement: number;
-  signal: string;
-  clusterScore: number;
+interface RejectionStats {
+  domain: number;
+  offerType: Record<string, number>;
 }
 
 interface RunStats {
-  tiktok_search: number;
-  tiktok_shop: number;
-  meta_ads: number;
-  instagram_reels: number;
-  total_candidates: number;
-  test: number;
+  totalAdsScraped: number;
+  distinctAdvertisers: number;
+  productsFound: number;
+  multiSellerProducts: number;
+  testNow: number;
   investigate: number;
   watch: number;
-  reject: number;
+  rejected?: RejectionStats;
 }
 
+type Signal = 'all' | 'test' | 'investigate' | 'watch' | 'skip';
+
 /* ─── Constants ─────────────────────────────────────────────── */
+const MARKETPLACES = [
+  { code: 'US', label: 'United States', flag: '🇺🇸' },
+  { code: 'GB', label: 'United Kingdom', flag: '🇬🇧' },
+  { code: 'DE', label: 'Germany', flag: '🇩🇪' },
+  { code: 'FR', label: 'France', flag: '🇫🇷' },
+  { code: 'AU', label: 'Australia', flag: '🇦🇺' },
+  { code: 'CA', label: 'Canada', flag: '🇨🇦' },
+  { code: 'NL', label: 'Netherlands', flag: '🇳🇱' },
+  { code: 'IT', label: 'Italy', flag: '🇮🇹' },
+  { code: 'ES', label: 'Spain', flag: '🇪🇸' },
+  { code: 'BR', label: 'Brazil', flag: '🇧🇷' },
+];
+
 const NICHES = [
   'All Niches', 'Pet Care', 'Baby & New Parents', 'Home Gadgets', 'Kitchen',
   'Beauty & Wellness', 'Fitness', 'Car Accessories', 'Travel',
@@ -65,735 +69,776 @@ const NICHES = [
   'Kids & Education', 'Personal Safety',
 ];
 
-const SIGNAL_CONFIG: Record<ClassLabel, { color: string; bg: string; border: string; emoji: string; label: string; explain: string }> = {
-  test: {
-    color: '#34d399', bg: 'rgba(52,211,153,0.15)', border: 'rgba(52,211,153,0.4)',
-    emoji: '🔥', label: 'Test Now',
-    explain: 'Strong signal. Multiple validation points. Low competition. Worth spending ad budget on this.',
-  },
-  investigate: {
-    color: '#5b9af5', bg: 'rgba(91,154,245,0.15)', border: 'rgba(91,154,245,0.4)',
-    emoji: '🔍', label: 'Investigate',
-    explain: 'Interesting signal but missing some validation. Research the product more before testing.',
-  },
-  watch: {
-    color: '#fbbf24', bg: 'rgba(251,191,36,0.15)', border: 'rgba(251,191,36,0.4)',
-    emoji: '👁', label: 'Watch',
-    explain: 'Too early or not enough data. Keep an eye on it — could develop into a real opportunity.',
-  },
-  reject: {
-    color: '#f87171', bg: 'rgba(248,113,113,0.12)', border: 'rgba(248,113,113,0.3)',
-    emoji: '✕', label: 'Skip',
-    explain: 'Failed a hard gate: too many sellers, declining trend, brand-owned, or bad economics.',
-  },
-  all: { color: 'var(--accent)', bg: 'rgba(140,180,61,0.1)', border: 'rgba(140,180,61,0.3)', emoji: '◈', label: 'All', explain: '' },
+const SIGNAL_CONFIG: Record<string, { color: string; bg: string; border: string; label: string; icon: string }> = {
+  test:        { color: '#10b981', bg: 'rgba(16,185,129,0.12)', border: 'rgba(16,185,129,0.3)', label: 'Test Now', icon: '🔥' },
+  investigate: { color: '#6366f1', bg: 'rgba(99,102,241,0.12)', border: 'rgba(99,102,241,0.3)', label: 'Investigate', icon: '🔍' },
+  watch:       { color: '#f59e0b', bg: 'rgba(245,158,11,0.12)', border: 'rgba(245,158,11,0.3)', label: 'Watch', icon: '👁' },
+  skip:        { color: '#6b7280', bg: 'rgba(107,114,128,0.12)', border: 'rgba(107,114,128,0.3)', label: 'Skip', icon: '—' },
 };
 
-/* ─── Helpers ────────────────────────────────────────────────── */
-function formatCount(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
-  return String(n);
+/* ─── Signal Badge ──────────────────────────────────────────── */
+function SignalBadge({ signal }: { signal: string }) {
+  const cfg = SIGNAL_CONFIG[signal] ?? SIGNAL_CONFIG.skip;
+  return (
+    <span
+      className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold"
+      style={{ background: cfg.bg, color: cfg.color, border: `1px solid ${cfg.border}` }}
+    >
+      {cfg.icon} {cfg.label}
+    </span>
+  );
 }
 
-function timeAgo(iso: string): string {
-  if (!iso) return '';
-  const ms = Date.now() - new Date(iso).getTime();
-  const mins = Math.floor(ms / 60000);
-  const hrs = Math.floor(mins / 60);
-  const days = Math.floor(hrs / 24);
-  if (days >= 30) return `${Math.floor(days / 30)}mo ago`;
-  if (days >= 1) return `${days}d ago`;
-  if (hrs >= 1) return `${hrs}h ago`;
-  return `${mins}m ago`;
+/* ─── Product Image ─────────────────────────────────────────── */
+function ProductImage({ src, name }: { src: string; name: string }) {
+  const [err, setErr] = useState(false);
+  if (!src || err) {
+    return (
+      <div
+        className="flex items-center justify-center rounded-lg text-lg"
+        style={{ width: 56, height: 56, background: 'var(--surface-2)', color: 'var(--text-muted)', flexShrink: 0 }}
+      >
+        {name?.[0]?.toUpperCase() ?? '?'}
+      </div>
+    );
+  }
+  return (
+    <img
+      src={src}
+      alt={name}
+      onError={() => setErr(true)}
+      className="rounded-lg object-cover"
+      style={{ width: 56, height: 56, flexShrink: 0 }}
+    />
+  );
 }
 
-function formatDate(iso: string): string {
-  if (!iso) return '';
-  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+/* ─── Marketplace Selector Cards ────────────────────────────── */
+function MarketplaceSelector({
+  selected,
+  onSelect,
+}: {
+  selected: string;
+  onSelect: (code: string) => void;
+}) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      {MARKETPLACES.map(m => (
+        <button
+          key={m.code}
+          onClick={() => onSelect(m.code)}
+          className="flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium transition-all cursor-pointer"
+          style={{
+            background: selected === m.code ? 'var(--accent-light)' : 'var(--surface)',
+            border: `1.5px solid ${selected === m.code ? 'var(--accent)' : 'var(--border)'}`,
+            color: selected === m.code ? 'var(--accent)' : 'var(--text-secondary)',
+          }}
+        >
+          <span className="text-base">{m.flag}</span>
+          <span>{m.label}</span>
+        </button>
+      ))}
+    </div>
+  );
 }
 
-/* ─── Signal Legend Modal ────────────────────────────────────── */
-function SignalLegend({ onClose }: { onClose: () => void }) {
+/* ─── Stat Card ─────────────────────────────────────────────── */
+function StatCard({ label, value, accent }: { label: string; value: number | string; accent?: boolean }) {
   return (
     <div
-      onClick={onClose}
+      className="rounded-xl px-5 py-3.5"
       style={{
-        position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)',
-        zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center',
+        background: accent ? 'var(--accent-light)' : 'var(--surface)',
+        border: `1px solid ${accent ? 'var(--accent)' : 'var(--border)'}`,
       }}
     >
+      <div className="text-[11px] font-medium uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>
+        {label}
+      </div>
       <div
-        onClick={e => e.stopPropagation()}
-        style={{
-          background: 'var(--surface)', border: '1px solid var(--border)',
-          borderRadius: 16, padding: 28, maxWidth: 460, width: '90%',
-        }}
+        className="text-xl font-bold mt-0.5"
+        style={{ color: accent ? 'var(--accent)' : 'var(--text)' }}
       >
-        <div style={{ fontSize: 16, fontWeight: 700, marginBottom: 20 }}>What do the signals mean?</div>
-        {(['test', 'investigate', 'watch', 'reject'] as ClassLabel[]).map(k => {
-          const s = SIGNAL_CONFIG[k];
-          return (
-            <div key={k} style={{
-              display: 'flex', gap: 14, marginBottom: 18, alignItems: 'flex-start',
-            }}>
-              <div style={{
-                width: 36, height: 36, borderRadius: 8, flexShrink: 0,
-                background: s.bg, border: `1px solid ${s.border}`,
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                fontSize: 18,
-              }}>{s.emoji}</div>
-              <div>
-                <div style={{ fontWeight: 700, color: s.color, marginBottom: 3 }}>{s.label}</div>
-                <div style={{ fontSize: 13, color: 'var(--text-muted)', lineHeight: 1.5 }}>{s.explain}</div>
-              </div>
-            </div>
-          );
-        })}
-        <button onClick={onClose} className="s-btn s-btn-secondary w-full mt-1">Got it</button>
+        {value}
       </div>
     </div>
   );
 }
 
-/* ─── TikTok Video Card ──────────────────────────────────────── */
-function TikTokCard({ video }: { video: TikTokVideo }) {
-  const [hovered, setHovered] = useState(false);
-  const [imgErr, setImgErr] = useState(false);
-  const signal = video.signal ? SIGNAL_CONFIG[video.signal] : null;
-  const dateStr = formatDate(video.createTimeISO);
-  const agoStr = timeAgo(video.createTimeISO);
+/* ─── Progress Steps ────────────────────────────────────────── */
+function ScrapeProgress({ step, twoPass }: { step: number; twoPass: boolean }) {
+  const steps = twoPass
+    ? [
+        { label: 'Building search queries', icon: '🔍' },
+        { label: 'Pass 1: Scraping ads', icon: '📡' },
+        { label: 'Pass 2: Product noun search', icon: '🎯' },
+        { label: 'Clustering & scoring', icon: '📊' },
+      ]
+    : [
+        { label: 'Building search queries', icon: '🔍' },
+        { label: 'Scraping Meta Ad Library', icon: '📡' },
+        { label: 'Filtering & hashing', icon: '🧠' },
+        { label: 'Clustering & scoring', icon: '📊' },
+      ];
 
   return (
     <div
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-      style={{
-        position: 'relative', borderRadius: 12, overflow: 'hidden',
-        aspectRatio: '9/16', background: '#111',
-        border: hovered ? '2px solid var(--accent)' : '2px solid transparent',
-        cursor: 'pointer', transition: 'border-color 0.15s',
-        boxShadow: hovered ? '0 0 0 1px rgba(140,180,61,0.3)' : 'none',
-      }}
+      className="rounded-xl p-8 flex flex-col items-center gap-6"
+      style={{ background: 'var(--surface)', border: '1px solid var(--border)' }}
     >
-      {/* Thumbnail */}
-      {video.coverUrl && !imgErr ? (
-        <img
-          src={video.coverUrl}
-          alt=""
-          onError={() => setImgErr(true)}
-          style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-        />
-      ) : (
-        <div style={{
-          width: '100%', height: '100%',
-          background: 'linear-gradient(160deg, #1a1a2e, #16213e)',
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-          fontSize: 40, color: 'var(--border)',
-        }}>
-          ▶
+      <div className="s-spinner" style={{ width: 40, height: 40 }} />
+      <div className="text-center">
+        <div className="text-base font-semibold mb-1" style={{ color: 'var(--text)' }}>
+          Discovering winning products...
         </div>
-      )}
-
-      {/* Dark gradient overlay */}
-      <div style={{
-        position: 'absolute', inset: 0,
-        background: 'linear-gradient(to top, rgba(0,0,0,0.9) 0%, rgba(0,0,0,0.3) 50%, rgba(0,0,0,0.1) 100%)',
-      }} />
-
-      {/* Signal badge top-left */}
-      {signal && (
-        <div style={{
-          position: 'absolute', top: 8, left: 8,
-          background: signal.bg, border: `1px solid ${signal.border}`,
-          borderRadius: 6, padding: '3px 8px',
-          fontSize: 10, fontWeight: 700, color: signal.color,
-          backdropFilter: 'blur(4px)',
-        }}>
-          {signal.emoji} {signal.label}
+        <div className="text-sm" style={{ color: 'var(--text-muted)' }}>
+          This may take 2-4 minutes. Quality over speed.
         </div>
-      )}
-
-      {/* Date top-right */}
-      {agoStr && (
-        <div style={{
-          position: 'absolute', top: 8, right: 8,
-          background: 'rgba(0,0,0,0.6)', borderRadius: 6,
-          padding: '3px 7px', fontSize: 10, color: 'rgba(255,255,255,0.8)',
-          backdropFilter: 'blur(4px)',
-        }}>
-          {agoStr}
-        </div>
-      )}
-
-      {/* Right side stats */}
-      <div style={{
-        position: 'absolute', right: 8, bottom: 100,
-        display: 'flex', flexDirection: 'column', gap: 14, alignItems: 'center',
-      }}>
-        {[
-          { icon: '❤️', val: video.diggCount },
-          { icon: '💬', val: video.commentCount },
-          { icon: '↗', val: video.shareCount },
-          { icon: '🔖', val: video.collectCount },
-        ].map(s => (
-          <div key={s.icon} style={{ textAlign: 'center' }}>
-            <div style={{ fontSize: 18, lineHeight: 1 }}>{s.icon}</div>
-            <div style={{ fontSize: 10, color: '#fff', fontWeight: 700, marginTop: 2 }}>
-              {formatCount(s.val)}
-            </div>
+      </div>
+      <div className="flex gap-3 mt-2">
+        {steps.map((s, i) => (
+          <div
+            key={i}
+            className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium transition-all"
+            style={{
+              background: i <= step ? 'var(--accent-light)' : 'var(--surface-2)',
+              color: i <= step ? 'var(--accent)' : 'var(--text-muted)',
+              border: `1px solid ${i === step ? 'var(--accent)' : 'transparent'}`,
+            }}
+          >
+            <span>{s.icon}</span>
+            {s.label}
+            {i < step && <span className="text-green-500">✓</span>}
+            {i === step && <span className="s-spinner" style={{ width: 14, height: 14 }} />}
           </div>
         ))}
       </div>
-
-      {/* Bottom info */}
-      <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, padding: '0 10px 10px' }}>
-        {/* Author row */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
-          {video.authorAvatar ? (
-            <img
-              src={video.authorAvatar}
-              alt=""
-              style={{ width: 26, height: 26, borderRadius: '50%', border: '1.5px solid #fff', flexShrink: 0 }}
-            />
-          ) : (
-            <div style={{
-              width: 26, height: 26, borderRadius: '50%', background: 'var(--accent)',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              fontSize: 11, fontWeight: 700, color: '#fff', flexShrink: 0,
-            }}>
-              {(video.authorName?.[0] ?? '?').toUpperCase()}
-            </div>
-          )}
-          <span style={{ fontSize: 12, fontWeight: 600, color: '#fff' }}>
-            @{video.authorNickname || video.authorName}
-          </span>
-          <span style={{ fontSize: 10, color: 'rgba(255,255,255,0.5)', marginLeft: 'auto' }}>
-            {formatCount(video.playCount)} plays
-          </span>
-        </div>
-
-        {/* Caption */}
-        <div style={{
-          fontSize: 11, color: 'rgba(255,255,255,0.9)', lineHeight: 1.4,
-          display: '-webkit-box', WebkitLineClamp: hovered ? 4 : 2,
-          WebkitBoxOrient: 'vertical', overflow: 'hidden',
-          marginBottom: 8, transition: 'all 0.2s',
-        }}>
-          {video.text}
-        </div>
-
-        {/* On hover: date + product relevance score */}
-        {hovered && (
-          <div style={{ display: 'flex', gap: 8, marginBottom: 6, flexWrap: 'wrap' }}>
-            {dateStr && (
-              <span style={{ fontSize: 10, color: 'rgba(255,255,255,0.5)' }}>📅 {dateStr}</span>
-            )}
-            {video.productRelevance !== undefined && (
-              <span style={{
-                fontSize: 10, fontWeight: 700,
-                color: video.productRelevance >= 20 ? '#34d399' : video.productRelevance < 0 ? '#f87171' : '#fbbf24',
-              }}>
-                🛒 relevance {video.productRelevance > 0 ? '+' : ''}{video.productRelevance}
-              </span>
-            )}
-            {video.engagement !== undefined && (
-              <span style={{ fontSize: 10, color: 'rgba(255,255,255,0.5)' }}>
-                📊 {(video.engagement * 100).toFixed(1)}% eng
-              </span>
-            )}
-          </div>
-        )}
-
-        {/* Music */}
-        {video.musicName && (
-          <div style={{
-            fontSize: 10, color: 'rgba(255,255,255,0.6)',
-            display: 'flex', alignItems: 'center', gap: 4, marginBottom: 8,
-            whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-          }}>
-            <span>♪</span>
-            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {video.musicName} · {video.musicAuthor}
-            </span>
-          </div>
-        )}
-
-        {/* Action buttons */}
-        <div style={{ display: 'flex', gap: 6 }}>
-          <a
-            href={video.webVideoUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={e => e.stopPropagation()}
-            style={{
-              flex: 1, padding: '7px 0', textAlign: 'center',
-              background: 'rgba(255,255,255,0.15)', backdropFilter: 'blur(6px)',
-              border: '1px solid rgba(255,255,255,0.2)', borderRadius: 7,
-              color: '#fff', fontSize: 11, fontWeight: 600, textDecoration: 'none',
-              display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4,
-            }}
-          >
-            ▶ Watch
-          </a>
-          <button
-            onClick={e => e.stopPropagation()}
-            style={{
-              flex: 1, padding: '7px 0',
-              background: 'rgba(140,180,61,0.7)', backdropFilter: 'blur(6px)',
-              border: '1px solid rgba(140,180,61,0.5)', borderRadius: 7,
-              color: '#fff', fontSize: 11, fontWeight: 600, cursor: 'pointer',
-            }}
-          >
-            + Save
-          </button>
-        </div>
-      </div>
     </div>
   );
 }
 
-/* ─── Cluster Card ───────────────────────────────────────────── */
-function ClusterCard({ cluster }: { cluster: ProductCluster }) {
-  const [expanded, setExpanded] = useState(false);
-  const s = SIGNAL_CONFIG[cluster.signal as ClassLabel] ?? SIGNAL_CONFIG.watch;
-  const previews = cluster.videos.slice(0, 4);
-  const extraCount = cluster.videos.length - 4;
-
+/* ─── Product Row (expanded detail) ─────────────────────────── */
+function ProductDetail({ product, onClose }: { product: MetaProduct; onClose: () => void }) {
   return (
-    <div style={{
-      background: 'var(--surface)', border: `1px solid ${expanded ? s.border : 'var(--border)'}`,
-      borderRadius: 14, overflow: 'hidden', transition: 'border-color 0.15s',
-    }}>
-      {/* Header */}
-      <div
-        onClick={() => setExpanded(e => !e)}
-        style={{ padding: '14px 16px', cursor: 'pointer', display: 'flex', gap: 12, alignItems: 'flex-start' }}
-      >
-        {/* 2×2 thumbnail grid */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2, width: 80, height: 80, flexShrink: 0, borderRadius: 8, overflow: 'hidden' }}>
-          {previews.map((v, i) => (
-            <div key={i} style={{ background: '#1a1a2e', position: 'relative', overflow: 'hidden' }}>
-              {v.coverUrl ? (
-                <img src={v.coverUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
-              ) : (
-                <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, color: 'var(--border)' }}>▶</div>
+    <tr>
+      <td colSpan={10} style={{ padding: 0 }}>
+        <div
+          className="p-5 flex gap-5"
+          style={{ background: 'var(--surface-2)', borderBottom: '1px solid var(--border)' }}
+        >
+          {/* Image */}
+          {product.image && (
+            <img
+              src={product.image}
+              alt={product.name}
+              className="rounded-lg object-cover"
+              style={{ width: 120, height: 120, flexShrink: 0 }}
+            />
+          )}
+
+          {/* Info */}
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-3 mb-3">
+              <span className="text-base font-bold" style={{ color: 'var(--text)' }}>{product.pageName}</span>
+              <SignalBadge signal={product.signal} />
+              {product.pageLikes > 0 && (
+                <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                  {product.pageLikes.toLocaleString()} page likes
+                </span>
               )}
             </div>
-          ))}
-          {previews.length < 4 && Array.from({ length: 4 - previews.length }).map((_, i) => (
-            <div key={`empty_${i}`} style={{ background: 'var(--surface-2)' }} />
-          ))}
-        </div>
 
-        {/* Info */}
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 5, flexWrap: 'wrap' }}>
-            {cluster.tag ? (
-              <span style={{ fontWeight: 700, fontSize: 14 }}>#{cluster.tag}</span>
-            ) : (
-              <span style={{ fontWeight: 600, fontSize: 13, color: 'var(--text-muted)' }}>Unclustered video</span>
+            {/* Ad copy preview */}
+            {product.adCopy && (
+              <div
+                className="text-sm leading-relaxed mb-3 rounded-lg p-3"
+                style={{ color: 'var(--text-secondary)', background: 'var(--surface)', maxWidth: 600 }}
+              >
+                &ldquo;{product.adCopy.slice(0, 200)}{product.adCopy.length > 200 ? '...' : ''}&rdquo;
+              </div>
             )}
-            <span style={{
-              background: s.bg, border: `1px solid ${s.border}`,
-              borderRadius: 6, padding: '1px 7px', fontSize: 10, fontWeight: 700, color: s.color,
-            }}>
-              {s.emoji} {s.label}
-            </span>
-          </div>
 
-          {/* Metric pills */}
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            {[
-              { icon: '👥', val: `${cluster.uniqueAuthors} creator${cluster.uniqueAuthors !== 1 ? 's' : ''}` },
-              { icon: '🎬', val: `${cluster.videos.length} video${cluster.videos.length !== 1 ? 's' : ''}` },
-              { icon: '📊', val: `${(cluster.avgEngagement * 100).toFixed(1)}% eng.` },
-              { icon: '▶', val: formatCount(cluster.totalPlays) + ' plays' },
-            ].map(p => (
-              <span key={p.icon} style={{
-                background: 'var(--surface-2)', borderRadius: 6,
-                padding: '2px 7px', fontSize: 11, color: 'var(--text-muted)',
-                display: 'flex', alignItems: 'center', gap: 3,
-              }}>
-                {p.icon} {p.val}
+            {/* Meta pills */}
+            <div className="flex gap-2 flex-wrap">
+              <span className="s-badge s-badge-accent">
+                {product.adVariants}× ad variants
               </span>
-            ))}
-          </div>
-
-          {/* Why this cluster */}
-          {cluster.uniqueAuthors >= 2 && (
-            <div style={{ marginTop: 6, fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.4 }}>
-              {cluster.uniqueAuthors} independent creators posted about this →{' '}
-              {cluster.uniqueAuthors >= 3 ? 'strong product signal' : 'early signal, worth watching'}
+              <span className="s-badge s-badge-muted">
+                {product.daysRunning} days running
+              </span>
+              <span className="s-badge s-badge-muted">
+                {product.adCount} ad{product.adCount !== 1 ? 's' : ''}
+              </span>
+              {product.distinctDomains >= 2 && (
+                <span className="s-badge s-badge-accent">
+                  {product.distinctDomains} stores
+                </span>
+              )}
+              {product.euReach !== null && product.euReach > 0 && (
+                <span className="s-badge s-badge-accent">
+                  {product.euReach >= 1000 ? `${Math.round(product.euReach / 1000)}K` : product.euReach} EU reach
+                </span>
+              )}
+              {product.collationDelta !== null && product.collationDelta > 0 && (
+                <span className="s-badge s-badge-accent">
+                  +{product.collationDelta} stores vs last scan
+                </span>
+              )}
+              {product.hasVideo && (
+                <span className="s-badge s-badge-muted">📹 Video ad</span>
+              )}
+              {product.ctaText && (
+                <span className="s-badge s-badge-muted">CTA: {product.ctaText}</span>
+              )}
             </div>
-          )}
-        </div>
 
-        <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
-          {expanded ? '▲' : '▼'}
-        </div>
-      </div>
+            {/* Domains list */}
+            {product.domains && product.domains.length > 0 && (
+              <div className="flex gap-1.5 flex-wrap mt-2">
+                {product.domains.map(d => (
+                  <span
+                    key={d}
+                    className="text-[10px] rounded px-1.5 py-0.5 font-mono"
+                    style={{ background: 'var(--surface)', color: 'var(--text-secondary)', border: '1px solid var(--border)' }}
+                  >
+                    {d}
+                  </span>
+                ))}
+              </div>
+            )}
 
-      {/* Expanded video grid */}
-      {expanded && (
-        <div style={{ borderTop: '1px solid var(--border)', padding: 12 }}>
-          <div style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))',
-            gap: 10,
-          }}>
-            {cluster.videos.map(v => (
-              <TikTokCard key={v.id} video={v} />
-            ))}
-          </div>
-          {extraCount > 0 && (
-            <div style={{ textAlign: 'center', marginTop: 10, fontSize: 12, color: 'var(--text-muted)' }}>
-              + {extraCount} more
+            {/* Links */}
+            <div className="flex gap-3 mt-3">
+              {product.storeLink && (
+                <a
+                  href={product.storeLink}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="s-btn s-btn-sm s-btn-secondary"
+                >
+                  🔗 Visit Store
+                </a>
+              )}
+              {product.adLibraryUrl && (
+                <a
+                  href={product.adLibraryUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="s-btn s-btn-sm s-btn-ghost"
+                >
+                  📢 View Ad
+                </a>
+              )}
+              <button onClick={onClose} className="s-btn s-btn-sm s-btn-ghost ml-auto">
+                Close
+              </button>
             </div>
-          )}
+          </div>
         </div>
-      )}
-    </div>
+      </td>
+    </tr>
   );
 }
 
 /* ─── Main Page ──────────────────────────────────────────────── */
 export default function NicheScraperPage() {
   const { t } = useTranslation();
-  const [activeSources, setActiveSources] = useState<Set<SourceId>>(new Set(['tiktok_search']));
-  const [selectedNiche, setSelectedNiche] = useState('All Niches');
-  const [signal, setSignal] = useState<ClassLabel>('all');
-  const [viewMode, setViewMode] = useState<ViewMode>('clusters');
-  const [search, setSearch] = useState('');
-  const [videos, setVideos] = useState<TikTokVideo[]>([]);
-  const [clusters, setClusters] = useState<ProductCluster[]>([]);
+  const [market, setMarket] = useState('US');
+  const [niche, setNiche] = useState('All Niches');
+  const [products, setProducts] = useState<MetaProduct[]>([]);
   const [stats, setStats] = useState<RunStats | null>(null);
   const [running, setRunning] = useState(false);
-  const [loadingBackup, setLoadingBackup] = useState(false);
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [lastRun, setLastRun] = useState<string | null>(null);
-  const [backupMeta, setBackupMeta] = useState<{ niche: string; created_at: string; video_count: number } | null>(null);
-  const [showLegend, setShowLegend] = useState(false);
+  const [progressStep, setProgressStep] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [signalFilter, setSignalFilter] = useState<Signal>('all');
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [addedToPool, setAddedToPool] = useState<Set<string>>(new Set());
+  const [search, setSearch] = useState('');
+  const [twoPass, setTwoPass] = useState(false);
 
-  const SOURCES: { id: SourceId; label: string; icon: string; desc: string }[] = [
-    { id: 'tiktok_search', label: 'TikTok Videos', icon: '🎵', desc: 'Hashtags + problem queries' },
-    { id: 'tiktok_shop', label: 'TikTok Shop', icon: '🛒', desc: 'Rising listings, low sellers' },
-    { id: 'meta_ads', label: 'Meta Ad Library', icon: '📢', desc: 'Fresh active ecommerce ads' },
-    { id: 'instagram_reels', label: 'Instagram Reels', icon: '📸', desc: 'Cross-platform confirmation' },
-    { id: 'reddit', label: 'Reddit', icon: '💬', desc: 'Problem discovery' },
-  ];
-
-  const toggleSource = (id: SourceId) => {
-    setActiveSources(prev => {
-      const next = new Set(prev);
-      if (next.has(id)) { if (next.size > 1) next.delete(id); }
-      else next.add(id);
-      return next;
-    });
-  };
-
-  const handleRun = useCallback(async () => {
-    setRunning(true);
-    setErrors({});
-    try {
-      const res = await fetch('/api/niche-scraper/run', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          sources: Array.from(activeSources),
-          niche: selectedNiche === 'All Niches' ? 'all' : selectedNiche.toLowerCase(),
-          market: 'US',
-        }),
-      });
-      const data = await res.json() as {
-        tiktok_videos?: TikTokVideo[];
-        tiktok_clusters?: ProductCluster[];
-        candidates?: { classification: string; canonical_name: string }[];
-        stats?: RunStats;
-        errors?: Record<string, string>;
-        error?: string;
-      };
-
-      if (!res.ok) {
-        setErrors({ api: data.error ?? 'Run failed' });
-        return;
+  const pollUntilDone = useCallback(async (runId: string): Promise<string> => {
+    for (;;) {
+      await new Promise(r => setTimeout(r, 5000));
+      const res = await fetch(`/api/niche-scraper/run?action=status&runId=${runId}`);
+      const data = await res.json() as { status: string; datasetId?: string };
+      if (data.status === 'SUCCEEDED') return data.datasetId ?? '';
+      if (['FAILED', 'ABORTED', 'TIMED-OUT'].includes(data.status)) {
+        throw new Error(`Apify run ${data.status}`);
       }
-
-      const enrichedVideos = (data.tiktok_videos ?? []).map(v => ({
-        ...v,
-        signal: (v.signal ?? 'watch') as ClassLabel,
-      }));
-
-      setVideos(enrichedVideos);
-      setClusters(data.tiktok_clusters ?? []);
-      setStats(data.stats ?? null);
-      if (data.errors) setErrors(data.errors);
-      setLastRun(new Date().toLocaleTimeString());
-    } catch (e) {
-      setErrors({ api: (e as Error).message });
-    } finally {
-      setRunning(false);
-    }
-  }, [activeSources, selectedNiche]);
-
-  const handleLoadBackup = useCallback(async () => {
-    setLoadingBackup(true);
-    setErrors({});
-    try {
-      const res = await fetch('/api/niche-scraper/sessions?latest=1');
-      if (!res.ok) {
-        const d = await res.json() as { error?: string };
-        setErrors({ backup: d.error ?? 'No backup found' });
-        return;
-      }
-      const data = await res.json() as {
-        meta?: { niche: string; created_at: string; video_count: number };
-        tiktok_videos?: TikTokVideo[];
-        tiktok_clusters?: ProductCluster[];
-        stats?: RunStats;
-      };
-      const enriched = (data.tiktok_videos ?? []).map(v => ({ ...v, signal: (v.signal ?? 'watch') as ClassLabel }));
-      setVideos(enriched);
-      setClusters(data.tiktok_clusters ?? []);
-      setStats(data.stats ?? null);
-      setBackupMeta(data.meta ?? null);
-      setLastRun(null); // clear "last run" — this is a backup load
-    } catch (e) {
-      setErrors({ backup: (e as Error).message });
-    } finally {
-      setLoadingBackup(false);
     }
   }, []);
 
-  // Filter for grid view
-  const filteredVideos = videos.filter(v => {
-    if (signal !== 'all' && v.signal !== signal) return false;
-    if (search && !v.text.toLowerCase().includes(search.toLowerCase()) && !v.authorName.toLowerCase().includes(search.toLowerCase())) return false;
+  const handleRun = useCallback(async () => {
+    setRunning(true);
+    setError(null);
+    setProducts([]);
+    setStats(null);
+    setExpandedId(null);
+    setProgressStep(0);
+
+    try {
+      // Step 1: Start the actor (~2s)
+      setProgressStep(0);
+      const startRes = await fetch('/api/niche-scraper/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          niche: niche === 'All Niches' ? 'all' : niche.toLowerCase(),
+          market,
+          twoPass,
+        }),
+      });
+      const startData = await startRes.json() as {
+        runId?: string; datasetId?: string;
+        market?: string; niche?: string;
+        error?: string;
+      };
+      if (!startRes.ok || startData.error) {
+        setError(startData.error ?? 'Failed to start scraping');
+        return;
+      }
+
+      // Step 2: Poll until pass 1 finishes (2-5 min)
+      setProgressStep(1);
+      await pollUntilDone(startData.runId!);
+      const pass1DatasetId = startData.datasetId!;
+
+      // Step 3 (optional): Two-pass search
+      let finalDatasetId = pass1DatasetId;
+      if (twoPass) {
+        setProgressStep(2);
+        const pass2Res = await fetch(
+          `/api/niche-scraper/run?action=pass2&pass1DatasetId=${pass1DatasetId}&market=${startData.market}`,
+        );
+        const pass2Data = await pass2Res.json() as {
+          runId?: string; datasetId?: string;
+          skip?: boolean; error?: string;
+        };
+        if (pass2Data.runId && !pass2Data.skip) {
+          await pollUntilDone(pass2Data.runId);
+          finalDatasetId = pass2Data.datasetId!;
+        }
+      }
+
+      // Step 4: Fetch results and score (~5s)
+      setProgressStep(3);
+      const nicheKey = niche === 'All Niches' ? 'all' : niche.toLowerCase();
+      const resultsUrl = `/api/niche-scraper/run?action=results&datasetId=${finalDatasetId}&market=${startData.market}&niche=${encodeURIComponent(nicheKey)}&twoPass=${twoPass}&pass1DatasetId=${pass1DatasetId}`;
+      const resultsRes = await fetch(resultsUrl);
+      const resultsData = await resultsRes.json() as {
+        products?: MetaProduct[];
+        stats?: RunStats;
+        error?: string;
+      };
+
+      if (!resultsRes.ok || resultsData.error) {
+        setError(resultsData.error ?? 'Failed to process results');
+        return;
+      }
+
+      setProducts(resultsData.products ?? []);
+      setStats(resultsData.stats ?? null);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setRunning(false);
+    }
+  }, [market, niche, twoPass, pollUntilDone]);
+
+  const handleAddToPool = useCallback(async (product: MetaProduct) => {
+    try {
+      await fetch('/api/niche-scraper/pool', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          product_name: product.name,
+          product_image: product.image,
+          score: product.score,
+          signal: product.signal,
+          why: product.why,
+          ad_count: product.adCount,
+          replication_count: product.adVariants,
+          days_running: product.daysRunning,
+          store_link: product.storeLink,
+          store_domain: product.storeDomain,
+          current_marketplace: product.currentMarketplace,
+          recommended_marketplace: product.recommendedMarketplace,
+          page_name: product.pageName,
+          page_likes: product.pageLikes,
+          ad_copy: product.adCopy,
+          ad_library_url: product.adLibraryUrl,
+          meta_json: JSON.stringify({ distinctDomains: product.distinctDomains, domains: product.domains }),
+        }),
+      });
+      setAddedToPool(prev => new Set(prev).add(product.id));
+    } catch {
+      // Silently fail
+    }
+  }, []);
+
+  const filteredProducts = products.filter(p => {
+    if (signalFilter !== 'all' && p.signal !== signalFilter) return false;
+    if (search) {
+      const q = search.toLowerCase();
+      return p.name.toLowerCase().includes(q)
+        || p.pageName.toLowerCase().includes(q)
+        || p.storeDomain.toLowerCase().includes(q)
+        || p.adCopy.toLowerCase().includes(q);
+    }
     return true;
   });
 
-  // Filter for cluster view — exclude solo entries when filtering by signal
-  const filteredClusters = clusters.filter(c => {
-    if (signal !== 'all' && c.signal !== signal) return false;
-    if (search && c.tag && !c.tag.includes(search.toLowerCase())) return false;
-    return true;
-  });
-
-  const counts = {
-    all: viewMode === 'clusters' ? clusters.length : videos.length,
-    test: viewMode === 'clusters'
-      ? clusters.filter(c => c.signal === 'test').length
-      : videos.filter(v => v.signal === 'test').length,
-    investigate: viewMode === 'clusters'
-      ? clusters.filter(c => c.signal === 'investigate').length
-      : videos.filter(v => v.signal === 'investigate').length,
-    watch: viewMode === 'clusters'
-      ? clusters.filter(c => c.signal === 'watch').length
-      : videos.filter(v => v.signal === 'watch').length,
-    reject: viewMode === 'clusters'
-      ? clusters.filter(c => c.signal === 'reject').length
-      : videos.filter(v => v.signal === 'reject').length,
-  };
-
-  const hasData = videos.length > 0 || clusters.length > 0;
+  const hasResults = products.length > 0;
 
   return (
     <div>
-      <TopBar title={t('nicheScraper.title')} subtitle={t('nicheScraper.subtitle')} />
-      <div style={{ padding: 24 }}>
-      {showLegend && <SignalLegend onClose={() => setShowLegend(false)} />}
+      <TopBar title={t('nicheScraper.title')} subtitle="Meta Ad Library · Product Discovery" />
+      <div style={{ padding: '24px 28px', maxWidth: 1400 }}>
 
-      {/* Config row */}
-      <div className="s-card flex gap-4 flex-wrap items-center mb-4" style={{ padding: '16px 20px' }}>
-        {/* Source toggles */}
-        <div className="flex gap-1.5 flex-wrap">
-          {SOURCES.map(s => (
-            <button
-              key={s.id}
-              onClick={() => toggleSource(s.id)}
-              title={s.desc}
-              className="s-pill flex items-center gap-1.5"
-              data-active={activeSources.has(s.id)}
-            >
-              <span>{s.icon}</span> {s.label}
-            </button>
-          ))}
-        </div>
-
-        {/* Niche */}
-        <select
-          value={selectedNiche}
-          onChange={e => setSelectedNiche(e.target.value)}
-          className="s-input" style={{ width: 'auto' }}
+        {/* ─── Config Section ────────────────────────────── */}
+        <div
+          className="rounded-xl mb-6"
+          style={{ background: 'var(--surface)', border: '1px solid var(--border)' }}
         >
-          {NICHES.map(n => <option key={n}>{n}</option>)}
-        </select>
-
-        {/* Run */}
-        <button onClick={handleRun} disabled={running} className="s-btn s-btn-primary">
-          {running ? '⟳ Scraping...' : '▶ Run'}
-        </button>
-
-        {/* Load Backup */}
-        <button
-          onClick={handleLoadBackup}
-          disabled={loadingBackup || running}
-          title="Load the last saved scrape — free, no API calls"
-          className="s-btn s-btn-secondary s-btn-sm"
-        >
-          {loadingBackup ? '⟳' : '💾'} Load Backup
-        </button>
-
-        {lastRun && (
-          <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>Live · {lastRun}</span>
-        )}
-        {backupMeta && !lastRun && (
-          <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-            Backup · {backupMeta.niche} · {new Date(backupMeta.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
-          </span>
-        )}
-      </div>
-
-      {/* Errors */}
-      {Object.keys(errors).length > 0 && (
-        <div className="rounded-xl p-4 mb-4 text-[13px]" style={{ background: 'var(--danger-light)', border: '1px solid rgba(239,68,68,0.3)', color: 'var(--danger)' }}>
-          {Object.entries(errors).map(([k, v]) => (
-            <div key={k}><strong>{k}:</strong> {v}</div>
-          ))}
-          {errors.api?.includes('token not configured') && (
-            <div className="mt-1.5 text-xs">
-              Go to <a href="/settings" style={{ color: 'var(--accent)' }}>Settings</a> → Niche Scraper (Apify) and add your API token.
+          {/* Marketplace */}
+          <div className="p-5 pb-4" style={{ borderBottom: '1px solid var(--border)' }}>
+            <div className="flex items-center gap-3 mb-3">
+              <span className="text-sm font-semibold" style={{ color: 'var(--text)' }}>
+                Which marketplace do you want to research?
+              </span>
             </div>
-          )}
-        </div>
-      )}
-
-      {/* Stats row */}
-      {stats && (
-        <div className="flex gap-2.5 mb-4 flex-wrap">
-          {[
-            { label: 'Raw scraped', value: stats.tiktok_search + stats.tiktok_shop + stats.meta_ads + stats.instagram_reels, color: 'var(--text)' },
-            { label: 'TikTok Videos', value: stats.tiktok_search },
-            { label: 'Shop Listings', value: stats.tiktok_shop },
-            { label: 'Meta Ads', value: stats.meta_ads },
-          ].map(s => (
-            <div key={s.label} className="s-stat" style={{ padding: '8px 14px' }}>
-              <div className="s-stat-label" style={{ marginBottom: 2 }}>{s.label}</div>
-              <div className="s-stat-value" style={{ fontSize: 18, color: s.color ?? 'var(--text)' }}>{s.value}</div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Filter + search bar */}
-      {hasData && (
-        <div className="flex gap-2 mb-4 flex-wrap items-center">
-          {/* View mode toggle */}
-          <div className="flex gap-1">
-            {([
-              { id: 'clusters' as ViewMode, label: '◈ By Product', title: 'Group videos by hashtag cluster — shows creator independence' },
-              { id: 'grid' as ViewMode, label: '⊞ All Videos', title: 'Raw TikTok grid view' },
-            ]).map(v => (
-              <button key={v.id} onClick={() => setViewMode(v.id)} title={v.title} className="s-pill" data-active={viewMode === v.id}>
-                {v.label}
-              </button>
-            ))}
+            <MarketplaceSelector selected={market} onSelect={setMarket} />
           </div>
 
-          {/* Signal filters */}
-          <div className="flex gap-1 flex-wrap">
-            {(['all', 'test', 'investigate', 'watch', 'reject'] as ClassLabel[]).map(k => {
-              const s = SIGNAL_CONFIG[k];
-              const count = counts[k];
-              return (
-                <button
-                  key={k}
-                  onClick={() => setSignal(k)}
-                  className="s-pill flex items-center gap-1"
-                  data-active={signal === k}
-                  style={signal === k ? { borderColor: s.border, background: s.bg, color: s.color } : {}}
-                >
-                  {s.emoji} {k === 'all' ? 'All' : s.label}
-                  {count > 0 && (
-                    <span className="rounded-full px-1.5 min-w-4 text-center" style={{ background: 'var(--surface-2)' }}>
+          {/* Niche + Run */}
+          <div className="p-5 flex items-center gap-4 flex-wrap">
+            <div>
+              <label className="s-label">Niche</label>
+              <select
+                value={niche}
+                onChange={e => setNiche(e.target.value)}
+                className="s-input"
+                style={{ width: 220 }}
+              >
+                {NICHES.map(n => <option key={n}>{n}</option>)}
+              </select>
+            </div>
+
+            <div className="flex-1" />
+
+            <button
+              onClick={() => setTwoPass(!twoPass)}
+              disabled={running}
+              className="flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium transition-all cursor-pointer"
+              style={{
+                background: twoPass ? 'var(--accent-light)' : 'var(--surface-2)',
+                border: `1.5px solid ${twoPass ? 'var(--accent)' : 'var(--border)'}`,
+                color: twoPass ? 'var(--accent)' : 'var(--text-muted)',
+                opacity: running ? 0.5 : 1,
+              }}
+            >
+              <span style={{
+                display: 'inline-block',
+                width: 32, height: 18, borderRadius: 9,
+                background: twoPass ? 'var(--accent)' : 'var(--border)',
+                position: 'relative', transition: 'background 0.2s',
+              }}>
+                <span style={{
+                  display: 'block', width: 14, height: 14, borderRadius: '50%',
+                  background: '#fff', position: 'absolute', top: 2,
+                  left: twoPass ? 16 : 2, transition: 'left 0.2s',
+                }} />
+              </span>
+              Two-Pass Search
+            </button>
+
+            <button
+              onClick={handleRun}
+              disabled={running}
+              className="s-btn s-btn-primary"
+              style={{ padding: '12px 28px', fontSize: 15 }}
+            >
+              {running ? (
+                <>
+                  <span className="s-spinner" style={{ width: 16, height: 16 }} />
+                  Scraping...
+                </>
+              ) : (
+                <>▶ Start Research</>
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* ─── Error ────────────────────────────────────── */}
+        {error && (
+          <div
+            className="rounded-xl p-4 mb-6 text-sm"
+            style={{ background: 'var(--danger-light)', border: '1px solid rgba(239,68,68,0.3)', color: 'var(--danger)' }}
+          >
+            <strong>Error:</strong> {error}
+            {error.includes('token') && (
+              <div className="mt-1 text-xs">
+                Go to <a href="/settings" style={{ color: 'var(--accent)' }}>Settings</a> → add your Apify API token.
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ─── Loading State ────────────────────────────── */}
+        {running && <ScrapeProgress step={progressStep} twoPass={twoPass} />}
+
+        {/* ─── Stats Row ────────────────────────────────── */}
+        {stats && !running && (
+          <div className="flex gap-3 mb-5 flex-wrap">
+            <StatCard label="Ads Scraped" value={stats.totalAdsScraped} />
+            <StatCard label="Advertisers" value={stats.distinctAdvertisers} />
+            <StatCard label="Products Found" value={stats.productsFound} accent />
+            <StatCard label="Multi-Store" value={stats.multiSellerProducts} />
+            <StatCard label="Test Now" value={stats.testNow} />
+            <StatCard label="Investigate" value={stats.investigate} />
+            <StatCard label="Watch" value={stats.watch} />
+            {stats.rejected && (stats.rejected.domain > 0 || Object.keys(stats.rejected.offerType).length > 0) && (
+              <StatCard
+                label="Filtered Out"
+                value={stats.rejected.domain + Object.values(stats.rejected.offerType).reduce((a, b) => a + b, 0)}
+              />
+            )}
+          </div>
+        )}
+
+        {/* ─── Filters ──────────────────────────────────── */}
+        {hasResults && !running && (
+          <div className="flex items-center gap-3 mb-4 flex-wrap">
+            <div className="flex gap-1.5">
+              {(['all', 'test', 'investigate', 'watch', 'skip'] as Signal[]).map(s => {
+                const cfg = SIGNAL_CONFIG[s] ?? { color: 'var(--accent)', bg: 'var(--accent-light)', border: 'var(--accent)', label: 'All', icon: '◈' };
+                const count = s === 'all'
+                  ? products.length
+                  : products.filter(p => p.signal === s).length;
+                return (
+                  <button
+                    key={s}
+                    onClick={() => setSignalFilter(s)}
+                    className="s-pill flex items-center gap-1.5"
+                    data-active={signalFilter === s}
+                    style={signalFilter === s ? { borderColor: cfg.border, background: cfg.bg, color: cfg.color } : {}}
+                  >
+                    {s === 'all' ? '◈ All' : `${cfg.icon} ${cfg.label}`}
+                    <span
+                      className="rounded-full px-1.5 text-[10px] min-w-[18px] text-center"
+                      style={{ background: 'var(--surface-2)' }}
+                    >
                       {count}
                     </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-
-          <button onClick={() => setShowLegend(true)} className="s-btn s-btn-ghost s-btn-xs">? Signals</button>
-
-          <input
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-            placeholder={viewMode === 'clusters' ? 'Search by hashtag...' : 'Search caption or creator...'}
-            className="s-input" style={{ flex: 1, minWidth: 160, maxWidth: 260 }}
-          />
-
-          <span className="text-[11px] ml-auto" style={{ color: 'var(--text-muted)' }}>
-            {viewMode === 'clusters'
-              ? `${filteredClusters.filter(c => c.tag).length} clusters · ${filteredClusters.filter(c => !c.tag).length} solo`
-              : `${filteredVideos.length} of ${videos.length} videos`}
-          </span>
-        </div>
-      )}
-
-      {/* Results */}
-      {running ? (
-        <div className="s-empty" style={{ padding: '80px 32px' }}>
-          <div className="flex justify-center mb-4"><div className="s-spinner" style={{ width: 32, height: 32 }} /></div>
-          <div className="s-empty-title">
-            Scraping {[...activeSources].map(s => {
-              const found = SOURCES.find(x => x.id === s);
-              return found ? found.label : s;
-            }).join(', ')}...
-          </div>
-          <div className="s-empty-desc">
-            {activeSources.has('meta_ads') && !activeSources.has('tiktok_search')
-              ? 'Searching Meta Ad Library for active ecommerce ads. Takes 60–120 seconds.'
-              : activeSources.has('meta_ads')
-              ? 'Searching TikTok + Meta Ad Library. Meta takes longer — 60–120 seconds total.'
-              : 'Searching hashtags and problem queries. Clustering by creator overlap. 30–60 seconds.'}
-          </div>
-        </div>
-      ) : !hasData ? (
-        <div className="s-empty" style={{ padding: '80px 32px' }}>
-          <div className="s-empty-icon" style={{ fontSize: 48 }}>🎵</div>
-          <div className="s-empty-title" style={{ fontSize: 17 }}>Find your next winning product</div>
-          <div className="s-empty-desc" style={{ maxWidth: 440, marginBottom: 24, fontSize: 14 }}>
-            Select a niche, hit <strong style={{ color: 'var(--text)' }}>Run</strong>. The algorithm clusters videos by shared product hashtags
-            and scores each cluster by <strong style={{ color: 'var(--text)' }}>creator independence</strong> — 3+ creators posting
-            about the same product = real signal.
-          </div>
-          <div className="flex gap-2 justify-center flex-wrap">
-            {(['test', 'investigate', 'watch'] as ClassLabel[]).map(k => {
-              const s = SIGNAL_CONFIG[k];
-              return (
-                <div key={k} className="rounded-lg py-2 px-3.5 text-xs font-semibold" style={{ background: s.bg, border: `1px solid ${s.border}`, color: s.color }}>
-                  {s.emoji} {s.label} — {s.explain.slice(0, 45)}...
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      ) : viewMode === 'clusters' ? (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {filteredClusters.length === 0 ? (
-            <div className="s-empty">
-              <div className="s-empty-desc">No clusters match the current filter.</div>
+                  </button>
+                );
+              })}
             </div>
-          ) : (
-            filteredClusters.map(c => <ClusterCard key={c.id} cluster={c} />)
-          )}
-        </div>
-      ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 12 }}>
-          {filteredVideos.map(v => <TikTokCard key={v.id} video={v} />)}
-        </div>
-      )}
+
+            <input
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              placeholder="Search products..."
+              className="s-input"
+              style={{ flex: 1, maxWidth: 260, minWidth: 140 }}
+            />
+
+            <span className="text-xs ml-auto" style={{ color: 'var(--text-muted)' }}>
+              {filteredProducts.length} of {products.length} products
+            </span>
+          </div>
+        )}
+
+        {/* ─── Product Table ─────────────────────────────── */}
+        {hasResults && !running && (
+          <div
+            className="rounded-xl overflow-hidden"
+            style={{ background: 'var(--surface)', border: '1px solid var(--border)' }}
+          >
+            <table className="s-table" style={{ tableLayout: 'auto' }}>
+              <thead>
+                <tr>
+                  <th style={{ width: 56 }}></th>
+                  <th>Product</th>
+                  <th style={{ width: 80 }}>Score</th>
+                  <th>Why</th>
+                  <th style={{ width: 70 }}>Ads</th>
+                  <th style={{ width: 70 }}>Stores</th>
+                  <th>Store</th>
+                  <th style={{ width: 90 }}>Market</th>
+                  <th style={{ width: 110 }}>Rec. Market</th>
+                  <th style={{ width: 100 }}></th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredProducts.map((p) => (
+                  <Fragment key={p.id}>
+                    <tr
+                      onClick={() => setExpandedId(expandedId === p.id ? null : p.id)}
+                      style={{ cursor: 'pointer' }}
+                    >
+                      {/* Image */}
+                      <td style={{ padding: '10px 12px' }}>
+                        <ProductImage src={p.image} name={p.name} />
+                      </td>
+
+                      {/* Product name + signal */}
+                      <td style={{ padding: '10px 12px', maxWidth: 260 }}>
+                        <div className="font-semibold text-sm mb-0.5" style={{ color: 'var(--text)' }}>
+                          {p.name.slice(0, 50)}{p.name.length > 50 ? '...' : ''}
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <SignalBadge signal={p.signal} />
+                          <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                            {p.pageName}
+                          </span>
+                        </div>
+                      </td>
+
+                      {/* Score */}
+                      <td style={{ padding: '10px 12px' }}>
+                        <div
+                          className="text-lg font-bold"
+                          style={{
+                            color: p.score >= 50 ? '#10b981' : p.score >= 30 ? '#6366f1' : p.score >= 15 ? '#f59e0b' : 'var(--text-muted)',
+                          }}
+                        >
+                          {p.score}
+                        </div>
+                      </td>
+
+                      {/* Why */}
+                      <td style={{ padding: '10px 12px', maxWidth: 240 }}>
+                        <div className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+                          {p.why}
+                        </div>
+                      </td>
+
+                      {/* Ad count */}
+                      <td style={{ padding: '10px 12px', textAlign: 'center' }}>
+                        <span className="text-sm font-semibold" style={{ color: 'var(--text)' }}>
+                          {p.adCount}
+                        </span>
+                        {p.adVariants > 1 && (
+                          <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                            {p.adVariants}× variants
+                          </div>
+                        )}
+                      </td>
+
+                      {/* Stores (distinctDomains) */}
+                      <td
+                        style={{ padding: '10px 12px', textAlign: 'center' }}
+                        title={p.domains?.join(', ') || ''}
+                      >
+                        <span className="text-sm font-semibold" style={{ color: p.distinctDomains >= 3 ? 'var(--success)' : p.distinctDomains >= 2 ? 'var(--accent)' : 'var(--text-muted)' }}>
+                          {p.distinctDomains}
+                        </span>
+                      </td>
+
+                      {/* Store link */}
+                      <td style={{ padding: '10px 12px' }}>
+                        {p.storeLink ? (
+                          <a
+                            href={p.storeLink}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={e => e.stopPropagation()}
+                            className="text-xs font-medium hover:underline"
+                            style={{ color: 'var(--accent)' }}
+                          >
+                            {p.storeDomain || 'Visit →'}
+                          </a>
+                        ) : (
+                          <span className="text-xs" style={{ color: 'var(--text-muted)' }}>—</span>
+                        )}
+                      </td>
+
+                      {/* Current marketplace */}
+                      <td style={{ padding: '10px 12px' }}>
+                        <span className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+                          {MARKETPLACES.find(m => m.code === p.currentMarketplace)?.flag ?? ''}{' '}
+                          {p.currentMarketplace}
+                        </span>
+                      </td>
+
+                      {/* Recommended marketplace */}
+                      <td style={{ padding: '10px 12px' }}>
+                        <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                          {p.recommendedMarketplace || '—'}
+                        </span>
+                      </td>
+
+                      {/* Add to pool */}
+                      <td style={{ padding: '10px 12px' }}>
+                        {addedToPool.has(p.id) ? (
+                          <span className="text-xs font-medium" style={{ color: 'var(--success)' }}>
+                            ✓ Added
+                          </span>
+                        ) : (
+                          <button
+                            onClick={e => { e.stopPropagation(); handleAddToPool(p); }}
+                            className="s-btn s-btn-xs s-btn-accent-outline"
+                          >
+                            + Pool
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+
+                    {/* Expanded detail */}
+                    {expandedId === p.id && (
+                      <ProductDetail
+                        key={`detail_${p.id}`}
+                        product={p}
+                        onClose={() => setExpandedId(null)}
+                      />
+                    )}
+                  </Fragment>
+                ))}
+              </tbody>
+            </table>
+
+            {filteredProducts.length === 0 && (
+              <div className="p-8 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
+                No products match the current filter.
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ─── Empty State ───────────────────────────────── */}
+        {!hasResults && !running && !error && (
+          <div
+            className="rounded-xl p-12 text-center"
+            style={{ background: 'var(--surface)', border: '1px dashed var(--border)' }}
+          >
+            <div className="text-5xl mb-4 opacity-40">📢</div>
+            <div className="text-lg font-semibold mb-2" style={{ color: 'var(--text)' }}>
+              Discover Winning Products
+            </div>
+            <div className="text-sm mx-auto mb-6" style={{ color: 'var(--text-muted)', maxWidth: 480 }}>
+              Select a marketplace, choose your niche, and hit <strong style={{ color: 'var(--text)' }}>Start Research</strong>.
+              The pipeline scrapes Meta Ad Library, clusters ads by creative similarity, and scores products
+              by <strong style={{ color: 'var(--text)' }}>cross-store replication</strong>, <strong style={{ color: 'var(--text)' }}>run time</strong>, and <strong style={{ color: 'var(--text)' }}>ad variants</strong>.
+            </div>
+            <div className="flex justify-center gap-3 flex-wrap">
+              {(['test', 'investigate', 'watch'] as const).map(s => {
+                const cfg = SIGNAL_CONFIG[s];
+                return (
+                  <div
+                    key={s}
+                    className="rounded-lg px-3.5 py-2 text-xs font-semibold"
+                    style={{ background: cfg.bg, border: `1px solid ${cfg.border}`, color: cfg.color }}
+                  >
+                    {cfg.icon} {cfg.label}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -134,6 +134,31 @@ const SCHEMA = `
 
   CREATE INDEX IF NOT EXISTS idx_niche_sessions_created ON niche_scrape_sessions(created_at);
 
+  CREATE TABLE IF NOT EXISTS niche_progress_pool (
+    id                      INTEGER PRIMARY KEY AUTOINCREMENT,
+    product_name            TEXT NOT NULL,
+    product_image           TEXT,
+    score                   REAL NOT NULL DEFAULT 0,
+    signal                  TEXT NOT NULL DEFAULT 'watch',
+    why                     TEXT,
+    ad_count                INTEGER NOT NULL DEFAULT 0,
+    replication_count       INTEGER NOT NULL DEFAULT 0,
+    days_running            INTEGER NOT NULL DEFAULT 0,
+    store_link              TEXT,
+    store_domain            TEXT,
+    current_marketplace     TEXT,
+    recommended_marketplace TEXT,
+    page_name               TEXT,
+    page_likes              INTEGER DEFAULT 0,
+    ad_copy                 TEXT,
+    ad_library_url          TEXT,
+    meta_json               TEXT,
+    status                  TEXT NOT NULL DEFAULT 'new',
+    added_at                TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_niche_pool_status ON niche_progress_pool(status);
+
   CREATE TABLE IF NOT EXISTS store_builder_templates (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     name          TEXT NOT NULL,
@@ -184,6 +209,14 @@ const SCHEMA = `
   );
 
   CREATE INDEX IF NOT EXISTS idx_sb_build_logs ON store_builder_build_logs(build_id, created_at);
+
+  CREATE TABLE IF NOT EXISTS niche_image_hashes (
+    image_url  TEXT PRIMARY KEY,
+    dhash      TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_niche_hashes_dhash ON niche_image_hashes(dhash);
 
   CREATE TABLE IF NOT EXISTS ugc_avatars (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,

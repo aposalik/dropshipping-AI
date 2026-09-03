@@ -1,9 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { createHash } from 'crypto';
 import { getSession } from '@/lib/auth';
-import { execute, getSettings } from '@/lib/db';
+import { getSettings } from '@/lib/db';
 import { logUsage } from '@/lib/usage';
+import {
+  composePost, normalizeSpec, outputSize, ensureFonts,
+  HOUSE_SPEC, type LayoutSpec,
+} from '@/lib/post-composer';
 
-async function uploadToCloudinary(base64: string, settings: Record<string, string>): Promise<string | null> {
+export const maxDuration = 300;
+
+/* ─── Cloudinary ──────────────────────────────────────────────── */
+async function uploadToCloudinary(buffer: Buffer, settings: Record<string, string>): Promise<string | null> {
   const cloudName = settings['cloudinary_cloud_name'];
   const cloudKey = settings['cloudinary_api_key'];
   const cloudSecret = settings['cloudinary_api_secret'];
@@ -11,287 +19,205 @@ async function uploadToCloudinary(base64: string, settings: Record<string, strin
 
   const timestamp = Math.round(Date.now() / 1000);
   const folder = 'preplarge/posts';
-  const paramsToSign = `folder=${folder}&timestamp=${timestamp}`;
-  const { createHash } = await import('crypto');
-  const signature = createHash('sha1').update(paramsToSign + cloudSecret).digest('hex');
+  const signature = createHash('sha1')
+    .update(`folder=${folder}&timestamp=${timestamp}${cloudSecret}`).digest('hex');
 
   const fd = new FormData();
-  fd.append('file', `data:image/png;base64,${base64}`);
+  fd.append('file', new Blob([new Uint8Array(buffer)], { type: 'image/png' }), 'post.png');
   fd.append('timestamp', String(timestamp));
   fd.append('signature', signature);
   fd.append('api_key', cloudKey);
   fd.append('folder', folder);
 
-  const upRes = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
-    method: 'POST',
-    body: fd,
+  const res = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
+    method: 'POST', body: fd,
   });
-  const upData = await upRes.json() as { secure_url?: string };
-  return upData.secure_url || null;
+  const data = await res.json() as { secure_url?: string };
+  return data.secure_url || null;
 }
 
+/* ─── Types ───────────────────────────────────────────────────── */
 interface PostPlan {
   headline: string;
   subtext: string;
   ctaText: string;
-  layout: string;
-  heroImageSource: 'pexels' | 'ai-generated';
   heroImagePrompt?: string;
-  captionText: string;
 }
 
-type RefAnalysis = Record<string, unknown> | null | undefined;
+async function fetchBuffer(url: string): Promise<Buffer> {
+  const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+  if (!res.ok) throw new Error(`Fetch failed ${res.status} for ${url.slice(0, 80)}`);
+  return Buffer.from(await res.arrayBuffer());
+}
 
-// Derive concrete design tokens from Gemini's style analysis
-function deriveDesignTokens(ref: RefAnalysis) {
-  if (!ref) {
-    return {
-      isLight: false,
-      bgInstruction: 'Deep solid navy blue (#0d1b3e) background. Clean smooth gradient.',
-      headlineColor: '#FFFFFF',
-      headlineStyle: 'bold ALL CAPS white',
-      accentColor: '#f97316',
-      accentInstruction: 'Orange (#f97316) thin horizontal accent line below headline',
-      subtextColor: '#d1d5db',
-      logoVariant: 'light: white "Prep" text + orange "Large" + orange flame icon',
-      ctaStyle: 'Two pill buttons: orange (#f97316) primary CTA + green (#25D366) "İletişime Geç"',
-    };
+/* ─── Layer 1: the hero photograph, and NOTHING else ──────────── */
+/*
+ * The old pipeline asked one model for background + layout + Turkish
+ * typography + logo in a single shot. That is why text came out truncated,
+ * the CTA pill was empty, and the logo was a redrawn approximation that also
+ * got painted onto the cardboard box. Layer 1 now produces a clean plate.
+ */
+function buildHeroPrompt(plan: PostPlan, spec: LayoutSpec, hasStyleRef: boolean): string {
+  return `Produce a single photorealistic editorial photograph for a brand social media post.
+
+SUBJECT:
+${plan.heroImagePrompt || 'a modern logistics fulfilment warehouse scene, professional and clean'}
+
+PHOTOGRAPHIC TREATMENT:
+${spec.heroTreatment}
+${spec.detailedDescription ? `Compositional feel to echo: ${spec.detailedDescription}` : ''}
+
+FRAMING:
+Vertical portrait. Keep the ${spec.archetype === 'split-text-photo' ? 'left 45%' : spec.textBlockAnchor === 'bottom' ? 'lower third' : spec.textBlockAnchor === 'top' ? 'upper third' : 'left half'} visually calm and uncluttered — quiet tone, low detail, no important subject matter there. Graphics will be placed over that area later.
+
+${hasStyleRef ? `STYLE REFERENCE:
+The attached reference image is provided for PHOTOGRAPHY ONLY — match its lighting, colour grade, contrast, depth of field and camera angle.
+Completely ignore any text, logos, buttons, captions or interface elements in the reference. Do not reproduce them.
+
+` : ''}ABSOLUTE PROHIBITIONS — the output must contain NONE of the following:
+- No text, letters, words, numbers, captions or watermarks anywhere in the frame
+- No logos, brand marks, wordmarks, emblems or icons — not on products, packaging, boxes, vehicles, walls or signage
+- No buttons, badges, stickers, banners, frames or user interface elements
+- No collage, no split panels, no borders
+
+This is a clean photographic plate. Any text or logo in the output makes it unusable.`;
+}
+
+async function generateHero(
+  prompt: string, styleRefUrl: string | null, openaiKey: string, model: string,
+): Promise<{ buffer: Buffer; tokens: number }> {
+  const size = '1024x1536'; // gpt-image only supports 1024x1024 / 1024x1536 / 1536x1024
+  let res: Response;
+
+  if (styleRefUrl) {
+    const fd = new FormData();
+    fd.append('model', model);
+    fd.append('prompt', prompt);
+    fd.append('size', size);
+    fd.append('quality', 'high');
+    fd.append('n', '1');
+    fd.append('input_fidelity', 'high'); // without this, input detail is largely discarded
+    const buf = await fetchBuffer(styleRefUrl);
+    fd.append('image[]', new Blob([new Uint8Array(buf)], { type: 'image/png' }), 'style_ref.png');
+    res = await fetch('https://api.openai.com/v1/images/edits', {
+      method: 'POST', headers: { Authorization: `Bearer ${openaiKey}` }, body: fd,
+    });
+  } else {
+    res = await fetch('https://api.openai.com/v1/images/generations', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${openaiKey}`, 'Content-Type': 'application/json' },
+      // NOTE: no response_format — gpt-image rejects it and always returns b64_json.
+      body: JSON.stringify({ model, prompt, size, quality: 'high', n: 1 }),
+    });
   }
 
-  const bgStyle = (ref.backgroundStyle as string) || '';
-  const isLight = bgStyle.includes('light') || bgStyle.includes('white') || bgStyle.includes('cream');
-
-  const primaryColor = (ref.primaryColor as string) || (isLight ? '#1a3a8f' : '#0d1b3e');
-  const accentColor = (ref.accentColor as string) || '#f97316';
-  const typoStyle = (ref.typographyStyle as string) || 'bold-uppercase';
-
-  const bgInstruction = isLight
-    ? `Clean white or very light background (${primaryColor === '#1a3a8f' ? '#f0f4ff' : '#ffffff'} or pure white). Airy, minimal, professional — NO dark backgrounds.`
-    : `Dark background using ${primaryColor} or close to it. Rich, deep, professional.`;
-
-  const headlineColor = isLight ? primaryColor : '#FFFFFF';
-  const headlineStyle = typoStyle === 'light-minimal'
-    ? `bold, mixed case, color ${headlineColor}`
-    : `bold ALL CAPS, color ${headlineColor}`;
-
-  const subtextColor = isLight ? '#374151' : '#d1d5db';
-
-  const accentInstruction = `Thin horizontal accent line (${accentColor}) below headline, ~60px wide`;
-
-  const logoVariant = isLight
-    ? `dark version: "${primaryColor}" colored or dark navy "Prep" text + orange "Large" text + orange flame icon — legible on light background`
-    : `light version: white "Prep" text + orange "Large" text + orange flame icon — legible on dark background`;
-
-  const ctaStyle = `Two rounded pill buttons side by side: primary button in ${accentColor} with white bold text + secondary green WhatsApp button (#25D366 "İletişime Geç")`;
-
-  return { isLight, bgInstruction, headlineColor, headlineStyle, accentColor, accentInstruction, subtextColor, logoVariant, ctaStyle };
+  const data = await res.json() as {
+    data?: { b64_json?: string }[];
+    usage?: { total_tokens?: number };
+    error?: { message: string };
+  };
+  if (!res.ok || data.error) throw new Error(data.error?.message || `OpenAI image error ${res.status}`);
+  const b64 = data.data?.[0]?.b64_json;
+  if (!b64) throw new Error('OpenAI returned no image');
+  return { buffer: Buffer.from(b64, 'base64'), tokens: data.usage?.total_tokens ?? 0 };
 }
 
-function buildCompositionPrompt(
-  postPlan: PostPlan,
-  format: string,
-  heroSource: 'pexels' | 'ai',
-  hasHeroImage: boolean,
-  ref: RefAnalysis
-): string {
-  const isStory = format === '9:16';
-  const hasRef = !!ref;
-  const tokens = deriveDesignTokens(ref);
-
-  // Visual layout — prefer reference layout over plan layout
-  const refLayout = (ref?.layout as string) || '';
-  const planLayout = postPlan.layout || '';
-  const effectiveLayout = refLayout || planLayout;
-
-  const layoutDesc = effectiveLayout.includes('split') || effectiveLayout.includes('left-text-right')
-    ? `SPLIT: all text on LEFT 45%. Hero visual on RIGHT 55%, bleeding to edge.`
-    : effectiveLayout.includes('top') || effectiveLayout.includes('bottom')
-    ? `STACKED: text block at top ~40%. Hero visual fills the bottom ~60%.`
-    : `OVERLAY: hero visual fills the full canvas. Dark gradient on left for text legibility. Text sits on top of the gradient.`;
-
-  // Reference style block
-  const refBlock = hasRef ? `━━ REFERENCE STYLE — MUST FOLLOW EXACTLY ━━
-The reference image defines the design language. These are HARD RULES, not suggestions:
-- Background: ${tokens.bgInstruction}
-- Headline color: ${tokens.headlineColor} — use this EXACT color for the headline
-- Accent color: ${tokens.accentColor} — use for accent line, highlights
-- Typography: ${tokens.headlineStyle}
-- Detailed style notes: ${(ref?.detailedDescription as string) || ''}
-- Mood: ${(ref?.mood as string) || 'professional'}
-
-Do NOT default to dark navy just because this is PrepLarge. Match the reference background and colors.
-
-` : '';
-
-  // Hero visual block
-  const heroBlock = heroSource === 'pexels' && hasHeroImage
-    ? `━━ HERO VISUAL — PRESERVE STOCK PHOTO ━━
-image[0] is a real photograph selected by the user. DO NOT replace, redraw, or alter it.
-ONLY composite design elements over it:
-→ ${tokens.isLight
-    ? 'A soft white-to-transparent gradient on the left 40% to create a text area'
-    : 'A dark semi-transparent gradient overlay on the left 40% for text legibility'}
-→ All text and branding elements placed on the LEFT side only
-→ The RIGHT 55%+ of the image shows the photograph unobstructed
-`
-    : `━━ HERO VISUAL ━━
-Generate this scene within the composition:
-${postPlan.heroImagePrompt || 'photorealistic professional person in a modern logistics warehouse, cinematic lighting'}
-Photorealistic. NO text or typography inside the hero visual itself.
-`;
-
-  return `Create a professional Instagram ${isStory ? 'story' : 'post'} image. Ultra-clean, high-end, looks designed by a senior graphic designer. NOT AI-generated looking.
-
-FORMAT: ${isStory ? '9:16 vertical (1080×1920px)' : '3:4 portrait (1080×1350px)'}
-
-${refBlock}━━ BACKGROUND ━━
-${tokens.bgInstruction}
-
-━━ TOP — LOGO ━━
-PrepLarge logo, top-left corner.
-${tokens.logoVariant}.
-Small, clean, professional. Not oversized.
-
-━━ TYPOGRAPHY ━━
-Headline: "${postPlan.headline}"
-→ ${tokens.headlineStyle}
-→ Large, strong visual presence, left-aligned
-→ Natural line breaks, heavy sans-serif weight (Montserrat Black / Bebas Neue style)
-Accent separator: ${tokens.accentInstruction}
-Subtext: "${postPlan.subtext}"
-→ Smaller, ${tokens.subtextColor} color, regular weight, left-aligned, readable line-height
-
-━━ LAYOUT ━━
-${layoutDesc}
-
-${heroBlock}
-━━ CTA BUTTONS — BOTTOM ROW ━━
-${tokens.ctaStyle}
-Primary button text: "${postPlan.ctaText} →"
-
-━━ BOTTOM-RIGHT ━━
-Small PrepLarge secondary mark, subtle. ${tokens.logoVariant}
-
-━━ NON-NEGOTIABLE DESIGN RULES ━━
-- No sparkles, neon, glow halos, lens flares, or glowing orbs
-- No AI-looking gradient blobs or painterly textures
-- Typography crisp and pixel-perfect — every letter sharp
-- Elements on a clean grid with generous whitespace between sections
-- Background must be ${tokens.isLight ? 'LIGHT/WHITE — NOT dark navy' : 'DARK — deep and rich'}
-- The result must be indistinguishable from a professionally designed post in Canva Pro or Adobe Express`;
-}
-
+/* ─── Handler ─────────────────────────────────────────────────── */
 export async function POST(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const { postPlan, heroSource, heroImageUrl, referenceImageUrl, referenceAnalysis, libraryUrls, format } = await req.json() as {
+  const {
+    postPlan, heroSource, heroImageUrl, referenceImageUrl,
+    referenceAnalysis, libraryUrls, logoUrl, format,
+  } = await req.json() as {
     postPlan: PostPlan;
     heroSource?: 'pexels' | 'ai';
-    heroImageUrl?: string;
-    referenceImageUrl?: string;
-    referenceAnalysis?: Record<string, unknown> | null;
+    heroImageUrl?: string | null;
+    referenceImageUrl?: string | null;
+    referenceAnalysis?: unknown;
     libraryUrls?: string[];
-    format: string;
+    logoUrl?: string | null;
+    format?: string;
   };
 
   if (!postPlan) return NextResponse.json({ error: 'postPlan required' }, { status: 400 });
 
   const settings = await getSettings();
   const openaiKey = settings['openai_api_key'];
-  if (!openaiKey) return NextResponse.json({ error: 'OpenAI API key not configured in Settings' }, { status: 400 });
 
-  const source: 'pexels' | 'ai' = heroSource || (heroImageUrl ? 'pexels' : 'ai');
-  const hasHeroImage = source === 'pexels' && !!heroImageUrl;
-  const libUrls = (libraryUrls || []).filter(u => u.match(/\.(jpg|jpeg|png|gif|webp)(\?|$)/i));
-  const ref = referenceAnalysis || null;
+  // The reference now drives the layout literally, instead of being reduced
+  // to a light/dark boolean and two hex colours.
+  const spec: LayoutSpec = referenceAnalysis ? normalizeSpec(referenceAnalysis) : HOUSE_SPEC;
+  const { width, height } = outputSize(format || '3:4');
+  const fontsOk = ensureFonts();
 
-  const compositionPrompt = buildCompositionPrompt(postPlan, format || '3:4', source, hasHeroImage, ref);
-
-  // Image ordering:
-  // Pexels mode: [pexels_photo, reference_style?, ...library]  (photo must be image[0] to preserve it)
-  // AI mode:    [reference_style?, ...library]
-  const referenceUrls: string[] = [];
-  if (source === 'pexels' && heroImageUrl) {
-    referenceUrls.push(heroImageUrl);
-    if (referenceImageUrl) referenceUrls.push(referenceImageUrl);
-  } else {
-    if (referenceImageUrl) referenceUrls.push(referenceImageUrl);
-  }
-  for (const url of libUrls) referenceUrls.push(url);
+  const libImages = (libraryUrls || []).filter(u => /\.(jpg|jpeg|png|gif|webp)(\?|$)/i.test(u));
+  const logoSrc = logoUrl || libImages[0] || null;
+  const usePexels = heroSource === 'pexels' && !!heroImageUrl;
 
   try {
-    let imageBase64: string;
+    // ── Layer 1 — hero plate ──────────────────────────────────
+    let heroBuffer: Buffer;
+    let heroOrigin: string;
 
-    if (referenceUrls.length > 0) {
-      const formData = new FormData();
-      formData.append('model', 'gpt-image-1');
-      formData.append('prompt', compositionPrompt);
-      formData.append('size', format === '9:16' ? '1024x1792' : '1024x1536');
-      formData.append('quality', 'high');
-      formData.append('n', '1');
-
-      for (let i = 0; i < Math.min(referenceUrls.length, 4); i++) {
-        const imgRes = await fetch(referenceUrls[i]);
-        if (!imgRes.ok) continue;
-        const blob = await imgRes.blob();
-        const ext = referenceUrls[i].match(/\.(jpg|jpeg|png|webp)/i)?.[1] || 'jpg';
-        formData.append('image[]', blob, `ref_${i}.${ext}`);
-      }
-
-      const res = await fetch('https://api.openai.com/v1/images/edits', {
-        method: 'POST',
-        headers: { 'Authorization': `Bearer ${openaiKey}` },
-        body: formData,
-      });
-
-      const data = await res.json() as {
-        data?: { b64_json?: string }[];
-        usage?: { total_tokens: number };
-        error?: { message: string };
-      };
-
-      if (!res.ok || data.error) throw new Error(data.error?.message || `OpenAI image error ${res.status}`);
-      await logUsage('openai', 'preplarge-post-generate', { tokensIn: 0, tokensOut: data.usage?.total_tokens ?? 0 });
-      imageBase64 = data.data?.[0]?.b64_json || '';
-
+    if (usePexels) {
+      heroBuffer = await fetchBuffer(heroImageUrl!);
+      heroOrigin = 'pexels';
     } else {
-      const res = await fetch('https://api.openai.com/v1/images/generations', {
-        method: 'POST',
-        headers: { 'Authorization': `Bearer ${openaiKey}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model: 'gpt-image-1',
-          prompt: compositionPrompt,
-          size: format === '9:16' ? '1024x1792' : '1024x1536',
-          quality: 'high',
-          n: 1,
-          response_format: 'b64_json',
-        }),
-      });
-
-      const data = await res.json() as {
-        data?: { b64_json?: string }[];
-        usage?: { total_tokens: number };
-        error?: { message: string };
-      };
-
-      if (!res.ok || data.error) throw new Error(data.error?.message || `OpenAI image error ${res.status}`);
-      await logUsage('openai', 'preplarge-post-generate', { tokensIn: 0, tokensOut: data.usage?.total_tokens ?? 0 });
-      imageBase64 = data.data?.[0]?.b64_json || '';
+      if (!openaiKey) {
+        return NextResponse.json({ error: 'OpenAI API key not configured in Settings' }, { status: 400 });
+      }
+      const prompt = buildHeroPrompt(postPlan, spec, !!referenceImageUrl);
+      const preferred = settings['preplarge_image_model'] || 'gpt-image-2';
+      try {
+        const r = await generateHero(prompt, referenceImageUrl || null, openaiKey, preferred);
+        heroBuffer = r.buffer; heroOrigin = preferred;
+        await logUsage('openai', 'preplarge-post-hero', { tokensIn: 0, tokensOut: r.tokens });
+      } catch (e) {
+        if (preferred === 'gpt-image-1') throw e;
+        const r = await generateHero(prompt, referenceImageUrl || null, openaiKey, 'gpt-image-1');
+        heroBuffer = r.buffer; heroOrigin = 'gpt-image-1 (fallback)';
+        await logUsage('openai', 'preplarge-post-hero', { tokensIn: 0, tokensOut: r.tokens });
+      }
     }
 
-    if (!imageBase64) throw new Error('No image returned from OpenAI');
-
-    const cloudinaryUrl = await uploadToCloudinary(imageBase64, settings);
-    if (!cloudinaryUrl) {
-      return NextResponse.json({ imageUrl: `data:image/png;base64,${imageBase64}` });
+    // ── Layer 2 — deterministic composite ─────────────────────
+    let logoBuffer: Buffer | null = null;
+    if (logoSrc && spec.logoPosition !== 'none') {
+      try { logoBuffer = await fetchBuffer(logoSrc); } catch { logoBuffer = null; }
     }
-    return NextResponse.json({ imageUrl: cloudinaryUrl });
 
+    const png = await composePost({
+      heroBuffer, spec,
+      headline: postPlan.headline,
+      subtext: postPlan.subtext,
+      ctaText: postPlan.ctaText,
+      logoBuffer,
+      width, height,
+    });
+
+    const url = await uploadToCloudinary(png, settings);
+    return NextResponse.json({
+      imageUrl: url || `data:image/png;base64,${png.toString('base64')}`,
+      meta: {
+        heroOrigin,
+        archetype: spec.archetype,
+        rendered: {
+          headline: spec.hasHeadline,
+          subtext: spec.hasSubtext,
+          cta: spec.hasCtaButton,
+          accentLine: spec.hasAccentLine,
+          logo: !!logoBuffer,
+        },
+        size: `${width}x${height}`,
+        fontsOk,
+      },
+    });
   } catch (e: unknown) {
     return NextResponse.json(
       { error: e instanceof Error ? e.message : 'Post generation failed' },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }

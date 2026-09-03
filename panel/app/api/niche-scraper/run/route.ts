@@ -1,995 +1,1165 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
-import { execute, getSetting, getSettings } from '@/lib/db';
+import { execute, getSetting } from '@/lib/db';
+import sharp from 'sharp';
 
-// Meta Ads actor can take 90–120 seconds — extend route timeout
-export const maxDuration = 120;
+export const maxDuration = 55;
 
-const ACTOR_IDS: Record<string, string> = {
-  tiktok_shop: 'pratikdani/tiktok-shop-scraper',
-  meta_ads: 'apify/facebook-ads-scraper',
-  tiktok_search: 'GdWCkxBtKWOsKjdch',
-  instagram_reels: 'apify/instagram-scraper',
+/* ═══════════════════════════════════════════════════════════════
+   CONSTANTS
+   ═══════════════════════════════════════════════════════════════ */
+
+/* ─── Apify hard caps ────────────────────────────────────────────
+   The actor (curious_coder/facebook-ads-library-scraper) is billed
+   PRICE_PER_DATASET_ITEM at $0.00075/ad. Its input schema has NO
+   `max_ads` field — the real keys are `count` (total) and
+   `limitPerSource` (per URL). Leaving both blank means "scrape ALL
+   available ads", which bills until the account balance runs out.
+   We fence it three ways: `count`, `limitPerSource`, and the
+   platform-level `maxItems` query param on the run endpoint.
+   ─────────────────────────────────────────────────────────────── */
+const MAX_ADS_PASS1 = 2000;
+const MAX_ADS_PASS2 = 2000;
+
+const MARKETPLACE_CODES: Record<string, string> = {
+  US: 'US', GB: 'GB', DE: 'DE', FR: 'FR', AU: 'AU', CA: 'CA',
+  NL: 'NL', IT: 'IT', ES: 'ES', BR: 'BR', IN: 'IN', JP: 'JP',
 };
 
-// ─── Search terms ────────────────────────────────────────────────
-// These are PRODUCT-INTENT hashtags — used by people showcasing/reviewing
-// things they bought, not generic lifestyle/trending content.
-// #TikTokMadeMeBuyIt is the canonical product-purchase hashtag on TikTok.
-// We combine it with niche terms so TikTok's search returns product videos
-// in the right category, not random viral content.
-const NICHE_SEARCH_TERMS: Record<string, string[]> = {
+const META_AD_SEARCH_TERMS: Record<string, string[]> = {
   all: [
-    '#TikTokMadeMeBuyIt',
-    '#productreview',
-    '#amazonfinds',
-    '#gadgetreview',
-    '#worthit',
+    'shop now free shipping', 'finally solved', 'game changer you need',
+    '50% off today only', 'you need this', 'never clean again',
+    'in 30 seconds', 'myshopify.com',
   ],
   'pet care': [
-    '#TikTokMadeMeBuyIt pet',
-    '#petproductreview',
-    '#petgadget review',
-    '#dogtoy unboxing',
-    '#catproduct',
+    'pet hair remover', 'dog grooming tool', 'pet mess finally solved',
+    'pet stain remover', 'cat litter solution',
   ],
   'baby & new parents': [
-    '#TikTokMadeMeBuyIt baby',
-    '#babyproductreview',
-    '#newmomfinds',
-    '#babyessentials review',
-    '#momfinds',
+    'baby monitor smart', 'newborn must have', 'baby sleep solution',
+    'diaper bag organizer',
   ],
   'home gadgets': [
-    '#TikTokMadeMeBuyIt home',
-    '#homegadget review',
-    '#amazonhomefinds',
-    '#homeproduct',
-    '#smartgadget',
+    'never clean again', 'home hack you need', 'smart home gadget',
+    'home organizer game changer',
   ],
   kitchen: [
-    '#TikTokMadeMeBuyIt kitchen',
-    '#kitchengadget review',
-    '#amazonkitchenfinds',
-    '#kitchenproduct',
-    '#cookingproduct',
+    'kitchen gadget shop now', 'cooking hack you need',
+    'kitchen tool free shipping', 'meal prep easier',
   ],
   'beauty & wellness': [
-    '#TikTokMadeMeBuyIt beauty',
-    '#beautyproductreview',
-    '#skincareproduct',
-    '#beautygadget review',
-    '#beautyfinds',
+    'led face mask', 'skincare routine game changer',
+    'gua sha facial tool', 'beauty tool you need',
   ],
   fitness: [
-    '#TikTokMadeMeBuyIt fitness',
-    '#fitnessgadget review',
-    '#gymproduct',
-    '#homegymequipment',
-    '#workoutproduct',
+    'home gym equipment', 'resistance band set',
+    'posture corrector', 'workout from home',
   ],
   'car accessories': [
-    '#TikTokMadeMeBuyIt car',
-    '#caraccessories review',
-    '#cargadget',
-    '#carproduct',
-    '#carupgrade',
+    'car organizer shop now', 'dash cam free shipping',
+    'car gadget you need', 'tired of messy car',
   ],
   travel: [
-    '#TikTokMadeMeBuyIt travel',
-    '#travelproduct review',
-    '#travelgadget',
-    '#travelessentials review',
-    '#luggagereview',
+    'travel organizer shop now', 'packing cube set',
+    'carry on bag', 'travel hack you need',
   ],
   'cleaning & organization': [
-    '#TikTokMadeMeBuyIt cleaning',
-    '#cleaningproduct',
-    '#organizationproduct',
-    '#cleaninggadget',
-    '#homeorganization product',
+    'cleaning hack you need', 'organization solution',
+    'declutter game changer', 'never scrub again',
   ],
   'garden & outdoor': [
-    '#TikTokMadeMeBuyIt garden',
-    '#gardenproduct',
-    '#outdoorgadget',
-    '#gardentool review',
-    '#outdoorproduct',
+    'garden tool shop now', 'outdoor gadget you need',
+    'lawn care solution', 'plant care easy',
   ],
   'pain relief & comfort': [
-    '#TikTokMadeMeBuyIt pain',
-    '#painreliefproduct',
-    '#posturecorrector review',
-    '#backpain product',
-    '#comfortproduct',
+    'back pain relief device', 'posture corrector shop now',
+    'neck pain solution', 'pain relief finally',
   ],
   'kids & education': [
-    '#TikTokMadeMeBuyIt kids',
-    '#kidsproductreview',
-    '#educationaltoy review',
-    '#kidsgadget',
-    '#toysreview',
+    'kids learning toy', 'educational toy free shipping',
+    'stem toy you need', 'children activity set',
   ],
   'personal safety': [
-    '#TikTokMadeMeBuyIt safety',
-    '#safetygadget review',
-    '#selfdefenseproduct',
-    '#personalsafety gadget',
-    '#securityproduct',
+    'personal alarm shop now', 'safety gadget',
+    'gps tracker free shipping', 'security camera home',
   ],
 };
 
-// ─── Product relevance scoring ────────────────────────────────────
-// Runs on the caption text + hashtags of every scraped video.
-// Returns a score: >20 = product video, <0 = definitely not a product video.
-// This is the core fix: engagement alone doesn't mean product opportunity.
-function scoreProductRelevance(text: string, hashtags: string[]): number {
-  let score = 0;
-  const lower = text.toLowerCase();
-  const tagSet = new Set(hashtags);
+/* ─── Task 1a: Domain blocklist ──────────────────────────────── */
+const BLOCKED_DOMAINS = new Set([
+  'play.google.com', 'itunes.apple.com', 'apps.apple.com', 'apps.facebook.com',
+  'linktr.ee', 'facebook.com', 'instagram.com', 'm.me',
+  'clickfunnels.com', 'gohighlevel.com', 'systeme.io', 'kajabi.com', 'teachable.com',
+  'typeform.com', 'jotform.com', 'calendly.com', 'hubspot.com',
+]);
 
-  // Hard positive: TikTokMadeMeBuyIt is the canonical "I bought this" hashtag
-  if (tagSet.has('tiktokmademebuyit')) score += 50;
-
-  // Strong buy intent in caption
-  const buySignals = [
-    'link in bio', 'get yours', 'shop now', 'buy now', 'where to buy',
-    'dm for link', 'dm me for', 'order now', 'grab yours', 'click the link',
-    'link below', 'shop my', 'use code', 'promo code', 'discount code',
-    'on amazon', 'amazon link', 'etsy link', 'check bio',
-  ];
-  for (const s of buySignals) if (lower.includes(s)) { score += 30; break; } // one buy signal is enough
-
-  // Product-content format signals
-  const contentSignals = [
-    'review', 'unboxing', 'honest review', 'tried this', 'tested',
-    'worth it', 'game changer', 'life changing', 'obsessed with',
-    'found this', 'bought this', 'got this', 'i got the',
-    'amazon find', 'tiktok made me', 'tiktok finds',
-    'must have', 'you need this', 'changed my life',
-  ];
-  for (const s of contentSignals) if (lower.includes(s)) score += 20;
-
-  // Price mention — people showcasing products often mention the price
-  if (/\$\d+/.test(text)) score += 15;
-
-  // Product-specific hashtags
-  const productTags = ['productreview', 'unboxing', 'amazonfinds', 'amazonfinds2024',
-    'amazonfinds2025', 'shopwithme', 'gadgetreview', 'worthit', 'musthave'];
-  for (const t of productTags) if (tagSet.has(t)) score += 15;
-
-  // Anti-signals: clear non-product content
-  const antiSignals = [
-    'storytime', 'prank', 'react', 'reaction', 'vlog', 'day in my life',
-    'grwm', 'get ready with me', 'rant', 'exposed', 'drama', 'asmr',
-    'dance', 'challenge', 'trend', 'duet', 'stitch',
-  ];
-  for (const s of antiSignals) if (lower.includes(s)) { score -= 40; break; }
-
-  // Anti-hashtags
-  const antiTags = ['comedy', 'funny', 'meme', 'viral', 'trending', 'prank', 'dance', 'dancing'];
-  for (const t of antiTags) if (tagSet.has(t)) score -= 20;
-
-  return score;
+function isDomainBlocked(domain: string): boolean {
+  const d = domain.toLowerCase().replace(/^www\./, '');
+  if (BLOCKED_DOMAINS.has(d)) return true;
+  if (d.startsWith('amazon.') || d.includes('.amazon.')) return true;
+  for (const blocked of BLOCKED_DOMAINS) {
+    if (d.endsWith('.' + blocked)) return true;
+  }
+  return false;
 }
 
-// Niche hashtags kept for clustering logic (not for search anymore)
-const NICHE_HASHTAGS: Record<string, string[]> = {
-  all: ['gadget', 'lifehack', 'musthave', 'homehack', 'problemsolved', 'productreview', 'unboxing'],
-  'pet care': ['petgadget', 'doghack', 'cathack', 'petcleaninghack', 'doggrooming', 'pethair', 'petproduct'],
-  'baby & new parents': ['babygadget', 'newmomhack', 'momhack', 'parentinghack', 'babyessentials', 'babyproduct'],
-  'home gadgets': ['homegadget', 'smarthome', 'homeorganization', 'homefinds', 'homeproduct'],
-  kitchen: ['kitchengadget', 'kitchenhack', 'kitchenmusthave', 'kitchenproduct', 'cookingproduct'],
-  'beauty & wellness': ['beautygadget', 'beautyhack', 'skincaretools', 'beautyproduct', 'beautyfinds'],
-  fitness: ['gymgadget', 'fitnessgadget', 'homegym', 'fitnesshack', 'fitnessproduct'],
-  'car accessories': ['cargadget', 'caraccessories', 'carhack', 'carinterior', 'carproduct'],
-  travel: ['travelgadget', 'travelhack', 'travelmusthave', 'travelessentials', 'travelproduct'],
-  'cleaning & organization': ['cleaninghack', 'organizationhack', 'cleaningtiktok', 'declutter', 'cleaningproduct'],
-  'garden & outdoor': ['gardenhack', 'gardengadget', 'outdoorliving', 'gardeningtips', 'gardenproduct'],
-  'pain relief & comfort': ['painrelief', 'backpain', 'posturecorrector', 'sleepbetter', 'painproduct'],
-  'kids & education': ['kidsgadget', 'educationaltoy', 'learningtoy', 'kidshack', 'kidsproduct'],
-  'personal safety': ['safetygadget', 'personalsafety', 'selfdefense', 'carsafety', 'safetyproduct'],
-};
+/* ─── Task 1b: Offer-type classifier ─────────────────────────── */
+type OfferType = 'physical' | 'app' | 'supplement' | 'telehealth' | 'subscription' | 'leadgen' | 'info';
 
+const OFFER_PATTERNS: [OfferType, string[]][] = [
+  ['app', ['download the app', 'install now', 'get the app', 'app store', 'google play', 'free trial', 'play now', 'download free']],
+  ['supplement', ['capsules', 'gummies', 'supplement', 'doctor formulated', 'clinically studied', 'clinically proven', 'dietary', 'mg per serving', 'probiotic', 'ashwagandha', 'mushroom blend', 'nootropic']],
+  ['telehealth', ['prescription', 'licensed provider', 'consultation', 'telehealth', 'prescribed', 'doctor visit', 'treatment plan']],
+  ['subscription', ['subscribe & save', 'subscribe and save', 'cancel anytime', 'monthly plan', 'per month', 'membership', 'auto-refill', 'first month free']],
+  ['leadgen', ['book a call', 'free quote', 'schedule a demo', 'apply now', 'get a quote', 'sign up free']],
+  ['info', ['free ebook', 'masterclass', 'webinar', 'free training', 'course', 'coaching']],
+];
 
-async function callApifyActor(actorId: string, input: Record<string, unknown>, token: string, maxItems = 50): Promise<unknown[]> {
-  const encodedId = actorId.includes('/') ? actorId.replace('/', '~') : actorId;
-
-  // Step 1: start the run asynchronously (don't block waiting for it)
-  const startUrl = `https://api.apify.com/v2/acts/${encodedId}/runs?token=${encodeURIComponent(token)}`;
-  const startRes = await fetch(startUrl, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(input),
-  });
-  if (!startRes.ok) {
-    const text = await startRes.text().catch(() => '');
-    throw new Error(`Apify ${actorId} start failed ${startRes.status}: ${text.slice(0, 300)}`);
-  }
-  const startData = await startRes.json() as { data: { id: string; defaultDatasetId: string } };
-  const runId = startData.data.id;
-  const datasetId = startData.data.defaultDatasetId;
-
-  // Step 2: poll until SUCCEEDED or FAILED (max 110 seconds)
-  const deadline = Date.now() + 110_000;
-  while (Date.now() < deadline) {
-    await new Promise(r => setTimeout(r, 4000));
-    const statusRes = await fetch(`https://api.apify.com/v2/actor-runs/${runId}?token=${encodeURIComponent(token)}`);
-    if (!statusRes.ok) continue;
-    const statusData = await statusRes.json() as { data: { status: string } };
-    const status = statusData.data.status;
-    if (status === 'SUCCEEDED') break;
-    if (status === 'FAILED' || status === 'ABORTED' || status === 'TIMED-OUT') {
-      throw new Error(`Apify ${actorId} run ${status}`);
+function classifyOfferType(adCopy: string, ctaText: string, linkTitle: string): OfferType {
+  const text = `${adCopy} ${ctaText} ${linkTitle}`.toLowerCase();
+  for (const [type, patterns] of OFFER_PATTERNS) {
+    for (const p of patterns) {
+      if (text.includes(p)) return type;
     }
   }
+  return 'physical';
+}
 
-  // Step 3: fetch dataset items
-  const dataRes = await fetch(
-    `https://api.apify.com/v2/datasets/${datasetId}/items?token=${encodeURIComponent(token)}&limit=${maxItems}&clean=true`
+/* ═══════════════════════════════════════════════════════════════
+   HELPERS
+   ═══════════════════════════════════════════════════════════════ */
+
+function buildAdLibraryUrl(term: string, country: string): string {
+  return `https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=${country}&media_type=all&q=${encodeURIComponent(term)}&search_type=keyword_unordered`;
+}
+
+function extractImage(snapshot: Record<string, unknown>): string {
+  const images = snapshot.images as { original_image_url?: string; resized_image_url?: string }[] | undefined;
+  if (images?.[0]) return images[0].resized_image_url || images[0].original_image_url || '';
+  const videos = snapshot.videos as { video_preview_image_url?: string }[] | undefined;
+  if (videos?.[0]?.video_preview_image_url) return videos[0].video_preview_image_url;
+  return '';
+}
+
+function extractDomain(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '').replace(/\?.*/,'');
+  } catch {
+    return '';
+  }
+}
+
+function normalizeProductUrl(raw: string): string {
+  try {
+    const u = new URL(raw);
+    const host = u.hostname.replace(/^www\./, '').replace(/\?.*/, '');
+    const path = u.pathname.replace(/\/+$/, '').split('?')[0];
+    return `${host}${path}`.toLowerCase();
+  } catch {
+    return '';
+  }
+}
+
+function parseStartMs(raw: unknown): number | null {
+  if (!raw) return null;
+  const ms = typeof raw === 'number' ? raw * 1000 : new Date(String(raw)).getTime();
+  return isNaN(ms) ? null : ms;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   Task 3a: Perceptual hashing (dHash via sharp)
+   ═══════════════════════════════════════════════════════════════ */
+
+async function dHash(imageUrl: string): Promise<string | null> {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3000);
+    const res = await fetch(imageUrl, { signal: controller.signal });
+    clearTimeout(timer);
+    if (!res.ok) return null;
+    const buffer = Buffer.from(await res.arrayBuffer());
+    const pixels = await sharp(buffer).greyscale().resize(9, 8, { fit: 'fill' }).raw().toBuffer();
+    let hash = '';
+    for (let row = 0; row < 8; row++) {
+      let byte = 0;
+      for (let col = 0; col < 8; col++) {
+        if (pixels[row * 9 + col] > pixels[row * 9 + col + 1]) {
+          byte |= 1 << (7 - col);
+        }
+      }
+      hash += byte.toString(16).padStart(2, '0');
+    }
+    return hash;
+  } catch {
+    return null;
+  }
+}
+
+function hammingDistance(a: string, b: string): number {
+  if (a.length !== b.length) return 64;
+  let dist = 0;
+  for (let i = 0; i < a.length; i += 2) {
+    const va = parseInt(a.substring(i, i + 2), 16);
+    const vb = parseInt(b.substring(i, i + 2), 16);
+    let xor = va ^ vb;
+    while (xor) { dist++; xor &= xor - 1; }
+  }
+  return dist;
+}
+
+/* ─── Task 3b: DB-cached hash lookup ─────────────────────────── */
+async function getCachedHash(imageUrl: string): Promise<string | null> {
+  try {
+    const result = await execute(
+      'SELECT dhash FROM niche_image_hashes WHERE image_url = ?',
+      [imageUrl],
+    );
+    const row = (result.rows as unknown as Record<string, unknown>[])?.[0];
+    return row ? String(row.dhash) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function setCachedHash(imageUrl: string, hash: string): Promise<void> {
+  try {
+    await execute(
+      'INSERT OR IGNORE INTO niche_image_hashes (image_url, dhash) VALUES (?, ?)',
+      [imageUrl, hash],
+    );
+  } catch {
+    // Non-fatal
+  }
+}
+
+/* ─── Promise pool for bounded concurrency ───────────────────── */
+async function promisePool<T>(
+  items: T[],
+  concurrency: number,
+  fn: (item: T) => Promise<void>,
+): Promise<void> {
+  let idx = 0;
+  const workers = Array.from(
+    { length: Math.min(concurrency, items.length) },
+    async () => {
+      while (idx < items.length) {
+        const i = idx++;
+        await fn(items[i]);
+      }
+    },
   );
-  if (!dataRes.ok) {
-    const text = await dataRes.text().catch(() => '');
-    throw new Error(`Apify dataset fetch failed ${dataRes.status}: ${text.slice(0, 200)}`);
-  }
-  return await dataRes.json() as unknown[];
+  await Promise.all(workers);
 }
 
-async function scrapeTikTokSearch(token: string, niche: string, maxItems: number) {
-  // Use product-intent search terms, not generic niche hashtags
-  const searchTerms = (NICHE_SEARCH_TERMS[niche] ?? NICHE_SEARCH_TERMS.all).slice(0, 5);
+/* ─── Task 3c: Union-Find for clustering ─────────────────────── */
+class UnionFind {
+  parent: number[];
+  rank: number[];
 
-  const results: unknown[] = [];
-  for (const term of searchTerms) {
-    try {
-      const items = await callApifyActor(ACTOR_IDS.tiktok_search, {
-        searchQueries: [term],
-        resultsPerPage: Math.min(maxItems, 20),
-        shouldDownloadVideos: false,
-        shouldDownloadCovers: false,
-      }, token, Math.min(maxItems, 20));
-      results.push(...items);
-    } catch {
-      // continue with other terms
-    }
+  constructor(n: number) {
+    this.parent = Array.from({ length: n }, (_, i) => i);
+    this.rank = new Array(n).fill(0);
   }
 
-  return results;
-}
-
-async function scrapeTikTokShop(token: string, niche: string, maxItems: number) {
-  const keywords = NICHE_HASHTAGS[niche]?.slice(0, 3) ?? ['gadget', 'home', 'pet'];
-
-  const results: unknown[] = [];
-  for (const keyword of keywords) {
-    try {
-      const items = await callApifyActor(ACTOR_IDS.tiktok_shop, {
-        searchQuery: keyword,
-        maxItems: Math.min(maxItems, 30),
-        country: 'US',
-      }, token, Math.min(maxItems, 30));
-      results.push(...items);
-    } catch {
-      // continue
-    }
+  find(x: number): number {
+    if (this.parent[x] !== x) this.parent[x] = this.find(this.parent[x]);
+    return this.parent[x];
   }
 
-  return results;
-}
-
-// ─── Meta Ad Library search terms (per niche) ─────────────────────
-// These are phrases that actually appear in dropshipping ad copy —
-// problem-first hooks, solution language, and ecommerce CTAs.
-// Searching these via the official Graph API surfaces real ecommerce ads.
-const META_AD_SEARCH_TERMS: Record<string, string[]> = {
-  all: ['shop now free shipping', 'finally solved', 'tired of struggling', 'game changer you need', 'limited time offer'],
-  'pet care': ['dog paw cleaner', 'pet hair remover', 'cat litter solution', 'dog grooming tool', 'pet mess finally solved'],
-  'baby & new parents': ['baby monitor smart', 'newborn must have', 'baby sleep solution', 'diaper bag organizer', 'baby carrier free shipping'],
-  'home gadgets': ['never clean again', 'home hack you need', 'finally a solution for', 'smart home gadget', 'home organizer game changer'],
-  kitchen: ['kitchen gadget shop now', 'never struggle again kitchen', 'cooking hack you need', 'kitchen tool free shipping', 'meal prep easier'],
-  'beauty & wellness': ['skincare routine game changer', 'finally clear skin', 'gua sha facial tool', 'led face mask shop now', 'beauty tool you need'],
-  fitness: ['home gym equipment shop', 'workout from home finally', 'resistance band set', 'fitness tracker free shipping', 'never miss workout'],
-  'car accessories': ['car organizer shop now', 'tired of messy car', 'car gadget you need', 'dash cam free shipping', 'car hack finally'],
-  travel: ['travel organizer shop now', 'finally a travel solution', 'packing cube set free', 'travel hack you need', 'luggage organizer game changer'],
-  'cleaning & organization': ['cleaning hack you need', 'finally clean house', 'organization solution shop', 'declutter game changer', 'never scrub again'],
-  'garden & outdoor': ['garden tool shop now', 'outdoor gadget you need', 'plant care finally easy', 'lawn care solution', 'garden hack game changer'],
-  'pain relief & comfort': ['back pain finally solved', 'posture corrector shop now', 'pain relief device free shipping', 'neck pain solution', 'never suffer again'],
-  'kids & education': ['kids learning toy shop', 'educational toy free shipping', 'children activity set', 'stem toy you need', 'kids game changer'],
-  'personal safety': ['personal alarm shop now', 'safety gadget you need', 'gps tracker free shipping', 'security camera home', 'safety solution finally'],
-};
-
-// ─── Meta Ads via Apify (scrapes public facebook.com/ads/library) ──
-// The official Graph API requires ads_read which needs Meta Business Verification
-// + App Review — a multi-day process. Apify scrapes the same public Ad Library
-// website with residential proxies, so zero Meta permissions are needed.
-async function scrapeMetaAds(apifyToken: string, niche: string, maxItems: number) {
-  const searchTerms = (META_AD_SEARCH_TERMS[niche] ?? META_AD_SEARCH_TERMS.all).slice(0, 3);
-
-  const startUrls = searchTerms.map(term => ({
-    url: `https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=US&is_targeted_country=false&media_type=all&q=${encodeURIComponent(term)}&search_type=keyword_unordered`,
-  }));
-
-  const items = await callApifyActor(ACTOR_IDS.meta_ads, {
-    startUrls,
-    maxItems: Math.min(maxItems * searchTerms.length, 75),
-    proxyConfiguration: { useApifyProxy: true },
-  }, apifyToken, Math.min(maxItems * searchTerms.length, 75));
-
-  const results = items.map(item => {
-    const a = item as Record<string, unknown>;
-    const inputUrl = String(a.inputUrl ?? '');
-    const matchedTerm = searchTerms.find(t => inputUrl.includes(encodeURIComponent(t))) ?? searchTerms[0];
-    return { ...a, _searchTerm: matchedTerm };
-  });
-
-  // Count distinct advertisers per search term (3–8 = validated + not saturated)
-  const advertisersByTerm = new Map<string, Set<string>>();
-  for (const r of results) {
-    const item = r as Record<string, string>;
-    const term = item._searchTerm ?? '';
-    const page = item.pageName ?? item.page_name ?? '';
-    if (!advertisersByTerm.has(term)) advertisersByTerm.set(term, new Set());
-    if (page) advertisersByTerm.get(term)!.add(page);
+  union(x: number, y: number): void {
+    const px = this.find(x);
+    const py = this.find(y);
+    if (px === py) return;
+    if (this.rank[px] < this.rank[py]) this.parent[px] = py;
+    else if (this.rank[px] > this.rank[py]) this.parent[py] = px;
+    else { this.parent[py] = px; this.rank[px]++; }
   }
-
-  return results.map(r => {
-    const item = r as Record<string, unknown>;
-    const term = String(item._searchTerm ?? '');
-    return { ...item, _advertiserCount: advertisersByTerm.get(term)?.size ?? 1 };
-  });
 }
 
-async function scrapeInstagram(token: string, niche: string, maxItems: number) {
-  const hashtags = NICHE_HASHTAGS[niche]?.slice(0, 2) ?? ['gadget', 'musthave'];
+/* ─── Text similarity fallback ───────────────────────────────── */
 
-  const results: unknown[] = [];
-  for (const tag of hashtags) {
-    try {
-      const items = await callApifyActor(ACTOR_IDS.instagram_reels, {
-        hashtags: [tag],
-        resultsType: 'posts',
-        resultsLimit: Math.min(maxItems, 20),
-      }, token, Math.min(maxItems, 20));
-      results.push(...items);
-    } catch {
-      // continue
-    }
+/* Match thresholds. Titles are already brand- and marketing-stripped so
+   a high bar is safe there; ad copy is noisy, so it gets a lower bar
+   plus a minimum-length guard. */
+/* 0.5, not higher: real listings pad the product noun with different
+   filler ("Portable Neck Fan Cooling" vs "Wearable Neck Fan Rechargeable"
+   overlap at exactly 0.50). Safety comes from sharesDistinctiveToken,
+   not from a high threshold. */
+const TITLE_MATCH_THRESHOLD = 0.5;
+const COPY_MATCH_THRESHOLD = 0.45;
+const MIN_COPY_TOKENS = 8;
+
+function contentTokens(s: string): Set<string> {
+  return new Set(s.toLowerCase().split(/\s+/).filter(t => t.length > 2));
+}
+
+function contentTokenCount(s: string): number {
+  return contentTokens(s).size;
+}
+
+function sharedTokenCount(a: string, b: string): number {
+  const tokA = contentTokens(a);
+  const tokB = contentTokens(b);
+  let n = 0;
+  for (const t of tokA) if (tokB.has(t)) n++;
+  return n;
+}
+
+/* Adjectives that attach to half the products in the catalogue. Two
+   titles sharing only these describe different items — "portable mini
+   fan" vs "portable mini heater" overlaps at 0.67 and would otherwise
+   merge into one bogus multi-seller cluster. */
+const GENERIC_MODIFIERS = new Set([
+  'portable', 'mini', 'smart', 'wireless', 'electric', 'automatic', 'auto',
+  'adjustable', 'reusable', 'waterproof', 'rechargeable', 'professional',
+  'pro', 'magnetic', 'foldable', 'folding', 'silicone', 'stainless', 'steel',
+  'heavy', 'duty', 'multi', 'multifunctional', 'functional', 'large', 'small',
+  'set', 'kit', 'tool', 'device', 'gadget', 'system', 'home', 'travel',
+  'universal', 'digital', 'led', 'usb', 'soft', 'compact', 'lightweight',
+]);
+
+/* Titles match only if they share a token that actually names the product,
+   not just its adjectives. */
+function sharesDistinctiveToken(a: string, b: string): boolean {
+  const tokB = contentTokens(b);
+  for (const t of contentTokens(a)) {
+    if (tokB.has(t) && !GENERIC_MODIFIERS.has(t)) return true;
   }
-
-  return results;
+  return false;
 }
 
-interface ScrapedData {
-  tiktok_search: unknown[];
-  tiktok_shop: unknown[];
-  meta_ads: unknown[];
-  instagram_reels: unknown[];
-  reddit: unknown[];
+function tokenOverlap(a: string, b: string): number {
+  const tokA = contentTokens(a);
+  const tokB = contentTokens(b);
+  if (tokA.size === 0 || tokB.size === 0) return 0;
+  let overlap = 0;
+  for (const t of tokA) if (tokB.has(t)) overlap++;
+  return overlap / Math.min(tokA.size, tokB.size);
 }
 
-interface NormalizedCandidate {
+/* ═══════════════════════════════════════════════════════════════
+   TYPES
+   ═══════════════════════════════════════════════════════════════ */
+
+interface MetaProduct {
   id: string;
-  canonical_name: string;
-  category: string;
-  problem_solved: string;
-  classification: 'test' | 'investigate' | 'watch' | 'reject';
-  axes: { acceleration: string; independence: string; headroom: string; economics: string };
-  first_seen: string;
-  last_updated: string;
-  sources_found: string[];
-  tiktok_shop?: Record<string, unknown>;
-  meta_ads?: Record<string, unknown>;
-  tiktok_search?: Record<string, unknown>;
-  reddit?: Record<string, unknown>;
-  instagram?: Record<string, unknown>;
-  mega_tag_saturation: number;
-  failed_gates: string[];
-  evidence_links: string[];
+  name: string;
+  image: string;
+  score: number;
+  why: string;
+  signal: 'test' | 'investigate' | 'watch' | 'skip';
+  adVariants: number;
+  adCount: number;
+  daysRunning: number;
+  storeLink: string;
+  storeDomain: string;
+  currentMarketplace: string;
+  recommendedMarketplace: string;
+  pageName: string;
+  pageLikes: number;
+  hasVideo: boolean;
+  adCopy: string;
+  adLibraryUrl: string;
+  ctaText: string;
+  distinctDomains: number;
+  domains: string[];
+  euReach: number | null;
+  collationDelta: number | null;
 }
 
-function normalizeTikTokVideo(item: Record<string, unknown>): Partial<NormalizedCandidate> | null {
-  const text = String(item.text ?? '');
-  const createTime = String(item.createTimeISO ?? item.createTime ?? '');
-  const plays = Number(item.playCount ?? 0);
-  const shares = Number(item.shareCount ?? 0);
-  const comments = Number(item.commentCount ?? 0);
-  const bookmarks = Number(item.collectCount ?? 0);
-
-  if (!text || plays < 1000) return null;
-
-  const thirtyDaysAgo = new Date();
-  thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
-  if (createTime && new Date(createTime) < thirtyDaysAgo) return null;
-
-  const engagementRate = plays > 0 ? (shares + comments + bookmarks) / plays : 0;
-
-  return {
-    canonical_name: text.split(/[.!?\n#]/).filter(Boolean)[0]?.trim().slice(0, 80) || 'Unknown Product',
-    category: 'tiktok-discovery',
-    problem_solved: text.slice(0, 120),
-    sources_found: ['tiktok_search'],
-    tiktok_search: {
-      independent_creators: 1,
-      purchase_intent_ratio: engagementRate > 0.05 ? 0.2 : 0.05,
-      top_creator_view_share: 1.0,
-      plays,
-      shares,
-      comments,
-      bookmarks,
-      engagement_rate: engagementRate,
-    },
-    mega_tag_saturation: 0,
-    failed_gates: [],
-    evidence_links: [String(item.webVideoUrl ?? '')].filter(Boolean),
-  };
+interface RejectionStats {
+  domain: number;
+  offerType: Record<string, number>;
 }
 
-function normalizeTikTokShopItem(item: Record<string, unknown>): Partial<NormalizedCandidate> | null {
-  const title = String(item.title ?? item.productTitle ?? item.name ?? '');
-  const price = Number(item.price ?? item.currentPrice ?? 0);
-  const sold = Number(item.sold ?? item.salesCount ?? item.unitsSold ?? 0);
-  const sellers = Number(item.sellerCount ?? 1);
-
-  if (!title || price <= 0) return null;
-
-  return {
-    canonical_name: title.slice(0, 80),
-    category: String(item.category ?? 'tiktok-shop'),
-    problem_solved: title,
-    sources_found: ['tiktok_shop'],
-    tiktok_shop: {
-      sold_per_day: sold > 0 ? Math.round(sold / 30) : 0,
-      seller_count: sellers,
-      listing_age_days: 30,
-      acceleration: 1.0,
-      price,
-      total_sold: sold,
-    },
-    mega_tag_saturation: 0,
-    failed_gates: [],
-    evidence_links: [String(item.url ?? item.productUrl ?? '')].filter(Boolean),
-  };
+/* ─── Level 1 store group (one product listing on one store) ── */
+interface StoreGroup {
+  key: string;
+  domain: string;
+  ads: Record<string, unknown>[];
+  topAd: Record<string, unknown>;
+  imageUrl: string;
+  imageHash: string | null;
+  adCopyNormalized: string;
+  /* Product title with brand + marketing tokens stripped. Two stores
+     dropshipping the same item converge here far more reliably than in
+     ad copy, which every seller rewrites. */
+  titleNormalized: string;
+  adVariants: number;
+  earliestMs: number;
+  pageLikes: number;
+  hasVideo: boolean;
+  pageName: string;
+  linkUrl: string;
+  bodyText: string;
+  ctaText: string;
+  adArchiveId: string;
+  pageId: string;
 }
 
-function normalizeMetaAd(item: Record<string, unknown>): Partial<NormalizedCandidate> | null {
-  // apify/facebook-ads-scraper response structure:
-  // top-level: pageName, startDate (unix seconds), adArchiveId, snapshot{}
-  // snapshot.cards[]: { body, title, linkUrl }  OR  snapshot: { body{text}, title, linkUrl }
-  const pageName = String(item.pageName ?? '');
-  const adArchiveId = String(item.adArchiveId ?? '');
+/* ═══════════════════════════════════════════════════════════════
+   Task 2: SCORING (brand-aware)
+   ═══════════════════════════════════════════════════════════════ */
 
-  const rawStart = item.startDate ?? item.startDateFormatted ?? '';
-  let daysSinceStart = 0;
-  if (rawStart) {
-    const ms = typeof rawStart === 'number'
-      ? rawStart * 1000
-      : new Date(String(rawStart)).getTime();
-    if (!isNaN(ms)) daysSinceStart = Math.floor((Date.now() - ms) / 86400000);
+function scoreAndClassify(
+  adVariants: number,
+  daysRunning: number,
+  adCount: number,
+  pageLikes: number,
+  hasVideo: boolean,
+  distinctDomains: number,
+  euReach: number | null,
+  collationDelta: number | null,
+): { score: number; signal: MetaProduct['signal']; why: string } {
+  let score = 0;
+  const reasons: string[] = [];
+
+  // EU reach (DSA transparency)
+  if (euReach !== null && euReach > 0) {
+    if (euReach >= 500_000) { score += 35; reasons.push(`${Math.round(euReach / 1000)}K EU reach (massive)`); }
+    else if (euReach >= 100_000) { score += 25; reasons.push(`${Math.round(euReach / 1000)}K EU reach`); }
+    else if (euReach >= 10_000) { score += 15; reasons.push(`${Math.round(euReach / 1000)}K EU reach`); }
+    else { score += 5; }
   }
 
-  const snapshot = (item.snapshot ?? {}) as Record<string, unknown>;
-  const cards = (snapshot.cards as Record<string, unknown>[] | undefined) ?? [];
-  const firstCard = cards[0] ?? snapshot;
-  const rawBody = (firstCard.body as Record<string, unknown> | string | undefined);
-  const adBody = typeof rawBody === 'string' ? rawBody
-    : typeof rawBody === 'object' && rawBody ? String((rawBody as Record<string, unknown>).text ?? '') : '';
-  const adTitle = String(firstCard.title ?? pageName);
-  const linkUrl = String(firstCard.linkUrl ?? snapshot.linkUrl ?? '');
+  // Task 3d: distinctDomains — the key signal
+  if (distinctDomains === 1) { reasons.push('single seller (unproven)'); }
+  else if (distinctDomains === 2) { score += 15; reasons.push('2 stores selling this'); }
+  else if (distinctDomains >= 3 && distinctDomains <= 12) { score += 45; reasons.push(`${distinctDomains} independent stores (validated)`); }
+  else if (distinctDomains >= 13 && distinctDomains <= 20) { score += 20; reasons.push(`${distinctDomains} stores (getting crowded)`); }
+  else if (distinctDomains > 20) { score -= 15; reasons.push(`${distinctDomains} stores (saturated — you're late)`); }
 
-  if (!pageName && !adTitle) return null;
+  // Task 2d: ad variants (formerly replication) — reduced to *1, capped at 15
+  const variantsCapped = Math.min(adVariants, 15);
+  score += variantsCapped;
+  if (adVariants >= 10) reasons.push(`${adVariants} ad variants`);
 
-  const advertiserCount = Number(item._advertiserCount ?? 1);
-  const failedGates: string[] = [];
-  if (daysSinceStart < 7) failedGates.push('Ad under 7 days (unproven)');
-  if (advertiserCount > 25) failedGates.push('25+ advertisers (saturated)');
+  // Task 2b: banded runtime
+  if (daysRunning >= 7 && daysRunning <= 13) { score += 10; reasons.push(`${daysRunning} days active`); }
+  else if (daysRunning >= 14 && daysRunning <= 120) { score += 25; reasons.push(`Running ${daysRunning} days (proven)`); }
+  else if (daysRunning >= 121 && daysRunning <= 270) { score += 10; reasons.push(`Running ${daysRunning} days`); }
+  else if (daysRunning > 270) { score -= 20; reasons.push(`Running ${daysRunning} days (window closed / brand)`); }
 
-  return {
-    canonical_name: (adTitle || pageName).slice(0, 80),
-    category: 'meta-ad-discovery',
-    problem_solved: (adBody || adTitle).slice(0, 120),
-    sources_found: ['meta_ads'],
-    meta_ads: {
-      advertiser_count: advertiserCount,
-      longest_running_days: daysSinceStart,
-      creative_hooks: 1,
-      landing_url: linkUrl,
-      page_name: pageName,
-    },
-    mega_tag_saturation: advertiserCount > 20 ? Math.min(1, (advertiserCount - 20) / 30) : 0,
-    failed_gates: failedGates,
-    evidence_links: [adArchiveId ? `https://www.facebook.com/ads/library/?id=${adArchiveId}` : ''].filter(Boolean),
-  };
+  // Ad count
+  score += Math.min(adCount, 10) * 2;
+  if (adCount >= 10) reasons.push(`${adCount} ads (high confidence)`);
+
+  // Task 3e: acceleration on distinctDomains
+  if (collationDelta !== null && collationDelta > 0) {
+    if (collationDelta >= 10) { score += 20; reasons.push(`+${collationDelta} new stores since last scan (accelerating)`); }
+    else if (collationDelta >= 3) { score += 10; reasons.push(`+${collationDelta} new stores since last scan`); }
+  }
+
+  // Task 2a: inverted page likes
+  if (pageLikes < 5_000) { score += 10; reasons.push('small page (fresh store)'); }
+  else if (pageLikes <= 50_000) { score += 5; reasons.push('scaling store'); }
+  else if (pageLikes <= 250_000) { /* 0 — established DTC */ }
+  else { score -= 25; reasons.push(`${Math.round(pageLikes / 1000)}K page likes (brand)`); }
+
+  if (hasVideo) { score += 5; }
+
+  let signal: MetaProduct['signal'];
+  if (score >= 50 && daysRunning >= 14 && distinctDomains >= 2) signal = 'test';
+  else if (score >= 30 && daysRunning >= 7) signal = 'investigate';
+  else if (score >= 15) signal = 'watch';
+  else signal = 'skip';
+
+  const why = reasons.slice(0, 4).join(' · ') || 'Early signal';
+  return { score, signal, why };
 }
 
-function normalizeInstagramReel(item: Record<string, unknown>): Partial<NormalizedCandidate> | null {
-  const caption = String(item.caption ?? '');
-  const likes = Number(item.likesCount ?? item.likes ?? 0);
-  const comments = Number(item.commentsCount ?? item.comments ?? 0);
-  const views = Number(item.videoViewCount ?? item.videoPlayCount ?? item.views ?? 0);
-  const timestamp = String(item.timestamp ?? item.takenAtTimestamp ?? '');
+/* ═══════════════════════════════════════════════════════════════
+   PIPELINE: Filter → Group → Hash → Cluster → Score
+   ═══════════════════════════════════════════════════════════════ */
 
-  if (!caption || views < 500) return null;
+function filterAndBuildStoreGroups(
+  ads: Record<string, unknown>[],
+): { groups: StoreGroup[]; rejected: RejectionStats } {
+  const rejected: RejectionStats = { domain: 0, offerType: {} };
 
-  const sevenDaysAgo = new Date();
-  sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
-  if (timestamp) {
-    const ts = typeof timestamp === 'string' && timestamp.length < 12 ? new Date(Number(timestamp) * 1000) : new Date(timestamp);
-    if (ts < sevenDaysAgo) {
-      // Still include but mark as older
+  // Dedup by ad_archive_id
+  const seen = new Set<string>();
+  const deduped: Record<string, unknown>[] = [];
+  for (const ad of ads) {
+    const archiveId = String(ad.ad_archive_id ?? '');
+    if (archiveId && seen.has(archiveId)) continue;
+    if (archiveId) seen.add(archiveId);
+    deduped.push(ad);
+  }
+
+  // Filter: domain blocklist + offer type
+  const filtered: Record<string, unknown>[] = [];
+  for (const ad of deduped) {
+    const snapshot = (ad.snapshot ?? {}) as Record<string, unknown>;
+    const linkUrl = String(snapshot.link_url ?? snapshot.caption ?? '');
+    const domain = extractDomain(linkUrl);
+
+    if (domain && isDomainBlocked(domain)) {
+      rejected.domain++;
+      continue;
+    }
+
+    const bodyObj = snapshot.body as Record<string, string> | string | undefined;
+    const bodyText = typeof bodyObj === 'string' ? bodyObj : (bodyObj?.text ?? '');
+    const ctaText = String(snapshot.cta_text ?? '');
+    const linkTitle = String(snapshot.link_title ?? snapshot.title ?? '');
+    const offerType = classifyOfferType(bodyText, ctaText, linkTitle);
+
+    if (offerType !== 'physical') {
+      rejected.offerType[offerType] = (rejected.offerType[offerType] ?? 0) + 1;
+      continue;
+    }
+
+    filtered.push(ad);
+  }
+
+  // Level 1: group by normalized URL
+  const byUrl = new Map<string, Record<string, unknown>[]>();
+  for (const ad of filtered) {
+    const snapshot = (ad.snapshot ?? {}) as Record<string, unknown>;
+    const linkUrl = String(snapshot.link_url ?? snapshot.caption ?? '');
+    const key = normalizeProductUrl(linkUrl) || String(ad.page_id || ad.page_name || 'unknown');
+    if (!byUrl.has(key)) byUrl.set(key, []);
+    byUrl.get(key)!.push(ad);
+  }
+
+  // Build StoreGroup per URL group
+  const groups: StoreGroup[] = [];
+  for (const [key, groupAds] of byUrl) {
+    const topAd = groupAds.reduce((best, ad) => {
+      const c = Number(ad.collation_count ?? 0);
+      return c > Number(best.collation_count ?? 0) ? ad : best;
+    }, groupAds[0]);
+
+    const snapshot = (topAd.snapshot ?? {}) as Record<string, unknown>;
+    const bodyObj = snapshot.body as Record<string, string> | string | undefined;
+    const bodyText = typeof bodyObj === 'string' ? bodyObj : (bodyObj?.text ?? '');
+    const linkUrl = String(snapshot.link_url ?? snapshot.caption ?? '');
+    const imageUrl = extractImage(snapshot);
+    const domain = extractDomain(linkUrl);
+
+    let earliestMs = Infinity;
+    for (const ad of groupAds) {
+      const ms = parseStartMs(ad.start_date);
+      if (ms !== null && ms < earliestMs) earliestMs = ms;
+    }
+
+    const adVariants = groupAds.reduce((sum, ad) => sum + Number(ad.collation_count ?? 1), 0);
+
+    groups.push({
+      key,
+      domain,
+      ads: groupAds,
+      topAd,
+      imageUrl,
+      imageHash: null,
+      adCopyNormalized: bodyText.toLowerCase().replace(/[^a-z0-9\s]/g, '').trim(),
+      titleNormalized: normalizeProductTitle(
+        String(snapshot.link_title ?? snapshot.title ?? ''),
+        String(topAd.page_name ?? ''),
+        domain,
+      ),
+      adVariants,
+      earliestMs,
+      pageLikes: Math.max(...groupAds.map(ad => Number(((ad.snapshot ?? {}) as Record<string, unknown>).page_like_count ?? 0))),
+      hasVideo: groupAds.some(ad => ((ad.snapshot ?? {}) as Record<string, unknown>).display_format === 'VIDEO'),
+      pageName: String(topAd.page_name ?? ''),
+      linkUrl,
+      bodyText,
+      ctaText: String(snapshot.cta_text ?? ''),
+      adArchiveId: String(topAd.ad_archive_id ?? ''),
+      pageId: String(topAd.page_id ?? ''),
+    });
+  }
+
+  return { groups, rejected };
+}
+
+/* ─── Hash images for store groups ───────────────────────────── */
+async function hashStoreGroups(groups: StoreGroup[]): Promise<void> {
+  // Sort by adVariants desc, cap at 150
+  const toHash = groups
+    .filter(g => g.imageUrl)
+    .sort((a, b) => b.adVariants - a.adVariants)
+    .slice(0, 100);
+
+  await promisePool(toHash, 10, async (group) => {
+    const cached = await getCachedHash(group.imageUrl);
+    if (cached) {
+      group.imageHash = cached;
+      return;
+    }
+    const hash = await dHash(group.imageUrl);
+    if (hash) {
+      group.imageHash = hash;
+      await setCachedHash(group.imageUrl, hash);
+    }
+  });
+}
+
+/* ─── Level 2: Cluster store groups by creative similarity ──── */
+function clusterStoreGroups(groups: StoreGroup[]): StoreGroup[][] {
+  const n = groups.length;
+  if (n === 0) return [];
+
+  const uf = new UnionFind(n);
+
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 1; j < n; j++) {
+      // Same domain → same cluster (same store, different products is fine)
+      if (groups[i].domain && groups[i].domain === groups[j].domain) {
+        // Don't auto-merge same domain — we WANT different domains to merge
+        // Same domain with same product already grouped at Level 1
+        continue;
+      }
+
+      // Signal 1: near-identical creative
+      if (groups[i].imageHash && groups[j].imageHash) {
+        if (hammingDistance(groups[i].imageHash!, groups[j].imageHash!) <= 10) {
+          uf.union(i, j);
+          continue;
+        }
+      }
+
+      // Signal 2: product title. Independent of the creative, so it runs
+      // even when both images hashed and failed to match — same product,
+      // different footage is the common dropshipping case.
+      // Requires >= 2 shared content words so a single generic token
+      // ("pet", "portable") can't merge unrelated products.
+      const ti = groups[i].titleNormalized;
+      const tj = groups[j].titleNormalized;
+      if (
+        ti && tj &&
+        sharedTokenCount(ti, tj) >= 2 &&
+        sharesDistinctiveToken(ti, tj) &&
+        tokenOverlap(ti, tj) >= TITLE_MATCH_THRESHOLD
+      ) {
+        uf.union(i, j);
+        continue;
+      }
+
+      // Signal 3: ad-copy fallback when at least one image hash is missing.
+      // Threshold lowered from 0.70 — sellers rewrite hooks, so 0.70 almost
+      // never fired. The token-count floor guards against short generic copy
+      // trivially clearing the lower bar.
+      if (!groups[i].imageHash || !groups[j].imageHash) {
+        if (
+          contentTokenCount(groups[i].adCopyNormalized) >= MIN_COPY_TOKENS &&
+          contentTokenCount(groups[j].adCopyNormalized) >= MIN_COPY_TOKENS &&
+          tokenOverlap(groups[i].adCopyNormalized, groups[j].adCopyNormalized) >= COPY_MATCH_THRESHOLD
+        ) {
+          uf.union(i, j);
+        }
+      }
     }
   }
 
-  return {
-    canonical_name: caption.split(/[.!?\n#]/).filter(Boolean)[0]?.trim().slice(0, 80) || 'Instagram Product',
-    category: 'instagram-discovery',
-    problem_solved: caption.slice(0, 120),
-    sources_found: ['instagram_reels'],
-    instagram: {
-      reels_7d: 1,
-      independent_creators: 1,
-      likes,
-      comments,
-      views,
-    },
-    mega_tag_saturation: 0,
-    failed_gates: [],
-    evidence_links: [String(item.url ?? item.shortCode ? `https://www.instagram.com/reel/${item.shortCode}/` : '')].filter(Boolean),
-  };
+  // Collect clusters
+  const clusterMap = new Map<number, StoreGroup[]>();
+  for (let i = 0; i < n; i++) {
+    const root = uf.find(i);
+    if (!clusterMap.has(root)) clusterMap.set(root, []);
+    clusterMap.get(root)!.push(groups[i]);
+  }
+
+  return [...clusterMap.values()];
 }
 
-function classifyCandidate(c: NormalizedCandidate): NormalizedCandidate {
-  const axes = { acceleration: 'low', independence: 'low', headroom: 'medium', economics: 'medium' };
+/* ─── Build MetaProducts from clusters ───────────────────────── */
+function buildProducts(
+  clusters: StoreGroup[][],
+  market: string,
+  prevDomainsByKey?: Map<string, number>,
+): MetaProduct[] {
+  const products: MetaProduct[] = [];
 
-  if (c.tiktok_search) {
-    const ts = c.tiktok_search as Record<string, number>;
-    if (ts.engagement_rate > 0.08) axes.acceleration = 'high';
-    else if (ts.engagement_rate > 0.04) axes.acceleration = 'medium';
-    if (ts.independent_creators >= 5) axes.independence = 'high';
-    else if (ts.independent_creators >= 3) axes.independence = 'medium';
+  for (const cluster of clusters) {
+    // Aggregate cluster stats
+    const allAds = cluster.flatMap(g => g.ads);
+    const domains = [...new Set(cluster.map(g => g.domain).filter(Boolean))];
+    const distinctDomains = domains.length || 1;
+    const distinctPageIds = new Set(allAds.map(ad => String(ad.page_id || ''))).size;
+    const adVariants = cluster.reduce((sum, g) => sum + g.adVariants, 0);
+    const adCount = allAds.length;
+    const pageLikes = Math.max(...cluster.map(g => g.pageLikes));
+    const hasVideo = cluster.some(g => g.hasVideo);
+
+    let earliestMs = Infinity;
+    for (const g of cluster) {
+      if (g.earliestMs < earliestMs) earliestMs = g.earliestMs;
+    }
+    const daysRunning = earliestMs === Infinity ? 0 : Math.max(0, Math.floor((Date.now() - earliestMs) / 86400000));
+
+    // Pick the store group with highest adVariants as representative
+    const rep = cluster.reduce((best, g) => g.adVariants > best.adVariants ? g : best, cluster[0]);
+    const snapshot = (rep.topAd.snapshot ?? {}) as Record<string, unknown>;
+    const image = extractImage(snapshot);
+
+    // EU reach
+    let euReach: number | null = null;
+    for (const ad of allAds) {
+      const r = Number(ad.eu_total_reach ?? (ad as Record<string, unknown>).reach_estimate ?? 0);
+      if (r > 0) euReach = Math.max(euReach ?? 0, r);
+    }
+
+    // History diff on distinctDomains
+    const clusterKey = rep.key;
+    const prevDomains = prevDomainsByKey?.get(clusterKey);
+    const collationDelta = prevDomains !== undefined ? distinctDomains - prevDomains : null;
+
+    const { score, signal, why } = scoreAndClassify(
+      adVariants, daysRunning, adCount, pageLikes, hasVideo,
+      distinctDomains, euReach, collationDelta,
+    );
+
+    if (score < 5) continue;
+    if (!rep.linkUrl && !rep.pageName) continue;
+
+    let productName = rep.pageName;
+    if (rep.bodyText) {
+      const firstLine = rep.bodyText.split(/[.!?\n]/).filter(Boolean)[0]?.trim();
+      if (firstLine && firstLine.length > 10 && firstLine.length < 60) {
+        productName = firstLine;
+      }
+    }
+
+    products.push({
+      id: `meta_${rep.adArchiveId || Math.random().toString(36).slice(2)}`,
+      name: productName || 'Unknown Product',
+      image,
+      score,
+      why,
+      signal,
+      adVariants,
+      adCount,
+      daysRunning,
+      storeLink: rep.linkUrl,
+      storeDomain: rep.domain,
+      currentMarketplace: market,
+      recommendedMarketplace: '',
+      pageName: rep.pageName,
+      pageLikes,
+      hasVideo,
+      adCopy: String(rep.bodyText).slice(0, 300),
+      adLibraryUrl: rep.adArchiveId ? `https://www.facebook.com/ads/library/?id=${rep.adArchiveId}` : '',
+      ctaText: rep.ctaText,
+      distinctDomains,
+      domains,
+      euReach,
+      collationDelta,
+    });
   }
 
-  if (c.tiktok_shop) {
-    const shop = c.tiktok_shop as Record<string, number>;
-    if (shop.sold_per_day > 20) axes.acceleration = 'high';
-    if (shop.seller_count <= 3) axes.headroom = 'high';
-    else if (shop.seller_count <= 10) axes.headroom = 'medium';
-    else if (shop.seller_count <= 24) axes.headroom = 'low';
-    else { axes.headroom = 'low'; c.failed_gates.push('25+ sellers (saturated)'); }
-  }
-
-  if (c.meta_ads) {
-    const meta = c.meta_ads as Record<string, number>;
-    if (meta.longest_running_days >= 14) axes.acceleration = 'high';
-    if (meta.advertiser_count >= 3 && meta.advertiser_count <= 8) axes.independence = 'high';
-    else if (meta.advertiser_count > 25) { axes.headroom = 'low'; c.failed_gates.push('25+ advertisers'); }
-  }
-
-  c.axes = axes as NormalizedCandidate['axes'];
-
-  const allHigh = Object.values(axes).every(v => v === 'high' || v === 'medium');
-  const hasLow = Object.values(axes).some(v => v === 'low');
-  const hasNeg = Object.values(axes).some(v => v === 'negative');
-
-  if (c.failed_gates.length > 0 || hasNeg) {
-    c.classification = 'reject';
-  } else if (allHigh && c.sources_found.length >= 2) {
-    c.classification = 'test';
-  } else if (!hasLow) {
-    c.classification = 'investigate';
-  } else {
-    c.classification = 'watch';
-  }
-
-  return c;
+  products.sort((a, b) => b.score - a.score);
+  return products.slice(0, 20);
 }
+
+/* ─── Extract product nouns for two-pass search ──────────────── */
+
+/* Marketing filler that appears in every ad and carries no product
+   signal. Kept separate from grammatical stopwords because these are
+   exactly the phrases Pass 1 already searches on — seeding Pass 2
+   with them would just re-run Pass 1. */
+const MARKETING_WORDS = new Set([
+  'shop', 'buy', 'order', 'sale', 'discount', 'off', 'today', 'limited',
+  'free', 'shipping', 'deal', 'deals', 'best', 'new', 'official', 'store',
+  'now', 'save', 'price', 'cheap', 'quality', 'premium', 'original',
+  'exclusive', 'sold', 'stock', 'guarantee', 'guaranteed', 'money', 'back',
+  'love', 'amazing', 'perfect', 'ultimate', 'must', 'have', 'need',
+  'game', 'changer', 'viral', 'trending', 'tiktok', 'instagram', 'facebook',
+  'usa', 'shipping', 'delivery', 'returns', 'warranty', 'bundle', 'pack',
+  'collection', 'shopify', 'myshopify', 'com', 'www', 'http', 'https',
+]);
+
+const TITLE_STOPWORDS = new Set([
+  'the', 'a', 'an', 'and', 'or', 'for', 'of', 'with', 'to', 'in', 'on', 'at',
+  'by', 'from', 'your', 'our', 'my', 'you', 'it', 'is', 'are', 'that', 'this',
+]);
+
+/* Split a product-page title into its descriptive segment.
+   "Uproot Cleaner Pro | Pet Hair Remover — Free Shipping"
+     → ["uproot cleaner pro", "pet hair remover"]  (brand stripped later) */
+function titleSegments(raw: string): string[] {
+  return raw
+    .toLowerCase()
+    .split(/[|•·—–\-:;,()\[\]/]+/)
+    .map(s => s.replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim())
+    .filter(s => s.length >= 5);
+}
+
+/* Brand tokens must be removed or Pass 2 just re-finds the same store.
+   Sourced from page_name and the domain label, both split on
+   camelCase and on concatenation-friendly boundaries. */
+function brandTokens(pageName: string, domain: string): Set<string> {
+  const out = new Set<string>();
+  for (const w of pageName.toLowerCase().match(/[a-z]{3,}/g) ?? []) out.add(w);
+  const label = domain.replace(/^(www|shop|order|go|get|m|plus|try)\./, '').split('.')[0];
+  for (const w of label.match(/[a-z]{3,}/g) ?? []) out.add(w);
+  if (label.length >= 4) out.add(label);
+  return out;
+}
+
+/* Strip brand, marketing filler and stopwords from a product-page title,
+   leaving only the words that describe the item itself. Used both as a
+   clustering signal (Level 2) and as Pass 2 seed material.
+   Note: hoisted — called from filterAndBuildStoreGroups above. */
+function normalizeProductTitle(raw: string, pageName: string, domain: string): string {
+  if (!raw) return '';
+  const brand = brandTokens(pageName, domain);
+  const words: string[] = [];
+  for (const segment of titleSegments(raw)) {
+    for (const w of segment.split(' ')) {
+      if (w.length < 3) continue;
+      if (TITLE_STOPWORDS.has(w) || MARKETING_WORDS.has(w) || brand.has(w)) continue;
+      if (/^\d+$/.test(w)) continue;
+      words.push(w);
+    }
+  }
+  return [...new Set(words)].join(' ');
+}
+
+/* Seed terms for Pass 2.
+   Ranked by DISTINCT DOMAIN count, not raw frequency: a phrase used by
+   three different stores is a multi-seller product by definition, which
+   is precisely what the clustering step is trying to find. Raw frequency
+   would just rank whichever single advertiser bought the most ads. */
+function extractProductTerms(ads: Record<string, unknown>[]): string[] {
+  const domainsByPhrase = new Map<string, Set<string>>();
+
+  for (const ad of ads) {
+    const snapshot = (ad.snapshot ?? {}) as Record<string, unknown>;
+    const title = String(snapshot.link_title ?? snapshot.title ?? '');
+    if (!title) continue;
+
+    const linkUrl = String(snapshot.link_url ?? snapshot.caption ?? '');
+    const domain = extractDomain(linkUrl) || String(ad.page_id ?? '');
+    if (!domain) continue;
+
+    const brand = brandTokens(String(ad.page_name ?? ''), extractDomain(linkUrl));
+
+    for (const segment of titleSegments(title)) {
+      const words = segment
+        .split(' ')
+        .filter(w =>
+          w.length >= 3 &&
+          !TITLE_STOPWORDS.has(w) &&
+          !MARKETING_WORDS.has(w) &&
+          !brand.has(w) &&
+          !/^\d+$/.test(w),
+        );
+
+      // 2- and 3-word windows: "pet hair remover", "hair remover"
+      for (let n = 2; n <= 3; n++) {
+        for (let i = 0; i + n <= words.length; i++) {
+          const phrase = words.slice(i, i + n).join(' ');
+          if (phrase.length < 8) continue;
+          if (!domainsByPhrase.has(phrase)) domainsByPhrase.set(phrase, new Set());
+          domainsByPhrase.get(phrase)!.add(domain);
+        }
+      }
+    }
+  }
+
+  const ranked = [...domainsByPhrase.entries()]
+    .map(([phrase, domains]) => ({ phrase, domains: domains.size }))
+    .sort((a, b) =>
+      b.domains - a.domains ||
+      b.phrase.split(' ').length - a.phrase.split(' ').length,
+    );
+
+  // Collapse near-duplicate seeds. Substring containment is not enough:
+  // "pet hair remover" and "hair remover tool" subsume neither way yet
+  // return the same ads. Two shared content words means same search, so
+  // keep only the higher-ranked one — each dropped seed is a whole URL's
+  // worth of paid scraping saved.
+  const picked: string[] = [];
+  for (const { phrase } of ranked) {
+    const tokens = new Set(phrase.split(' '));
+    const dupe = picked.some(p => {
+      let shared = 0;
+      for (const t of p.split(' ')) if (tokens.has(t)) shared++;
+      return shared >= 2;
+    });
+    if (dupe) continue;
+    picked.push(phrase);
+    if (picked.length >= 6) break;
+  }
+  return picked;
+}
+
+/* Fallback: body-copy bigrams, used only when no usable product titles
+   exist in the Pass 1 dataset. */
+function extractProductNouns(ads: Record<string, unknown>[]): string[] {
+  const nounCounts = new Map<string, number>();
+  const stopWords = new Set([
+    'the', 'a', 'an', 'and', 'or', 'but', 'in', 'on', 'at', 'to', 'for', 'of', 'with',
+    'is', 'are', 'was', 'were', 'be', 'been', 'being', 'have', 'has', 'had', 'do', 'does',
+    'did', 'will', 'would', 'could', 'should', 'may', 'might', 'can', 'shall', 'must',
+    'this', 'that', 'these', 'those', 'it', 'its', 'my', 'your', 'our', 'their', 'his', 'her',
+    'i', 'you', 'we', 'they', 'he', 'she', 'me', 'us', 'them', 'who', 'what', 'which',
+    'not', 'no', 'nor', 'so', 'if', 'then', 'than', 'too', 'very', 'just', 'now', 'here',
+    'there', 'when', 'where', 'how', 'all', 'each', 'every', 'both', 'few', 'more', 'most',
+    'other', 'some', 'such', 'only', 'own', 'same', 'also', 'get', 'got', 'from', 'by',
+    'up', 'out', 'off', 'about', 'over', 'after', 'before', 'between', 'under', 'again',
+    'free', 'shipping', 'shop', 'buy', 'order', 'sale', 'discount', 'off', 'today', 'limited',
+    'link', 'bio', 'click', 'check', 'www', 'com', 'http', 'https',
+  ]);
+
+  for (const ad of ads) {
+    const snapshot = (ad.snapshot ?? {}) as Record<string, unknown>;
+    const bodyObj = snapshot.body as Record<string, string> | string | undefined;
+    const text = typeof bodyObj === 'string' ? bodyObj : (bodyObj?.text ?? '');
+    const title = String(snapshot.link_title ?? snapshot.title ?? '');
+    const combined = `${title} ${text}`.toLowerCase();
+    const words = combined.match(/[a-z]{3,}/g) ?? [];
+    for (let i = 0; i < words.length - 1; i++) {
+      if (stopWords.has(words[i]) || stopWords.has(words[i + 1])) continue;
+      const bigram = `${words[i]} ${words[i + 1]}`;
+      nounCounts.set(bigram, (nounCounts.get(bigram) ?? 0) + 1);
+    }
+  }
+
+  return [...nounCounts.entries()]
+    .filter(([, count]) => count >= 2)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 6)
+    .map(([term]) => term);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   ASYNC ENDPOINTS (all under 55s, Vercel Hobby safe)
+   ═══════════════════════════════════════════════════════════════ */
 
 export async function POST(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const body = await req.json() as { sources: string[]; niche: string; market: string };
-  const { sources, niche } = body;
+  const body = await req.json() as { niche: string; market: string; twoPass?: boolean };
+  const { niche, market, twoPass = false } = body;
 
   const apifyToken = await getSetting('apify_api_token');
   if (!apifyToken) {
     return NextResponse.json({ error: 'Apify API token not configured. Go to Settings to add it.' }, { status: 400 });
   }
 
-
+  const countryCode = MARKETPLACE_CODES[market] ?? 'US';
   const nicheKey = niche === 'all' ? 'all' : niche.toLowerCase();
-  const maxItemsPerSource = 30;
 
-  const scraped: ScrapedData = {
-    tiktok_search: [],
-    tiktok_shop: [],
-    meta_ads: [],
-    instagram_reels: [],
-    reddit: [],
-  };
-
-  const errors: Record<string, string> = {};
-
-  const tasks: Promise<void>[] = [];
-
-  if (sources.includes('tiktok_search')) {
-    tasks.push(
-      scrapeTikTokSearch(apifyToken!, nicheKey, maxItemsPerSource)
-        .then(items => { scraped.tiktok_search = items; })
-        .catch(e => { errors.tiktok_search = (e as Error).message; })
-    );
-  }
-
-  if (sources.includes('tiktok_shop')) {
-    tasks.push(
-      scrapeTikTokShop(apifyToken!, nicheKey, maxItemsPerSource)
-        .then(items => { scraped.tiktok_shop = items; })
-        .catch(e => { errors.tiktok_shop = (e as Error).message; })
-    );
-  }
-
-  if (sources.includes('meta_ads')) {
-    tasks.push(
-      scrapeMetaAds(apifyToken, nicheKey, maxItemsPerSource)
-        .then(items => { scraped.meta_ads = items; })
-        .catch(e => { errors.meta_ads = (e as Error).message; })
-    );
-  }
-
-  if (sources.includes('instagram_reels')) {
-    tasks.push(
-      scrapeInstagram(apifyToken!, nicheKey, maxItemsPerSource)
-        .then(items => { scraped.instagram_reels = items; })
-        .catch(e => { errors.instagram_reels = (e as Error).message; })
-    );
-  }
-
-  await Promise.all(tasks);
-
-  const candidates: NormalizedCandidate[] = [];
-  const now = new Date().toISOString();
-
-  for (const item of scraped.tiktok_search) {
-    const n = normalizeTikTokVideo(item as Record<string, unknown>);
-    if (n) {
-      candidates.push({
-        id: `tt_${candidates.length}_${Date.now()}`,
-        classification: 'watch',
-        axes: { acceleration: 'low', independence: 'low', headroom: 'medium', economics: 'medium' },
-        first_seen: now,
-        last_updated: now,
-        mega_tag_saturation: 0,
-        failed_gates: [],
-        evidence_links: [],
-        canonical_name: '',
-        category: '',
-        problem_solved: '',
-        sources_found: [],
-        ...n,
-      });
-    }
-  }
-
-  for (const item of scraped.tiktok_shop) {
-    const n = normalizeTikTokShopItem(item as Record<string, unknown>);
-    if (n) {
-      candidates.push({
-        id: `ts_${candidates.length}_${Date.now()}`,
-        classification: 'watch',
-        axes: { acceleration: 'low', independence: 'low', headroom: 'medium', economics: 'medium' },
-        first_seen: now,
-        last_updated: now,
-        mega_tag_saturation: 0,
-        failed_gates: [],
-        evidence_links: [],
-        canonical_name: '',
-        category: '',
-        problem_solved: '',
-        sources_found: [],
-        ...n,
-      });
-    }
-  }
-
-  for (const item of scraped.meta_ads) {
-    const n = normalizeMetaAd(item as Record<string, unknown>);
-    if (n) {
-      candidates.push({
-        id: `ma_${candidates.length}_${Date.now()}`,
-        classification: 'watch',
-        axes: { acceleration: 'low', independence: 'low', headroom: 'medium', economics: 'medium' },
-        first_seen: now,
-        last_updated: now,
-        mega_tag_saturation: 0,
-        failed_gates: [],
-        evidence_links: [],
-        canonical_name: '',
-        category: '',
-        problem_solved: '',
-        sources_found: [],
-        ...n,
-      });
-    }
-  }
-
-  for (const item of scraped.instagram_reels) {
-    const n = normalizeInstagramReel(item as Record<string, unknown>);
-    if (n) {
-      candidates.push({
-        id: `ig_${candidates.length}_${Date.now()}`,
-        classification: 'watch',
-        axes: { acceleration: 'low', independence: 'low', headroom: 'medium', economics: 'medium' },
-        first_seen: now,
-        last_updated: now,
-        mega_tag_saturation: 0,
-        failed_gates: [],
-        evidence_links: [],
-        canonical_name: '',
-        category: '',
-        problem_solved: '',
-        sources_found: [],
-        ...n,
-      });
-    }
-  }
-
-  const classified = candidates.map(classifyCandidate);
-
-  classified.sort((a, b) => {
-    const order: Record<string, number> = { test: 0, investigate: 1, watch: 2, reject: 3 };
-    return (order[a.classification] ?? 9) - (order[b.classification] ?? 9);
-  });
-
-  for (const c of classified) {
-    await execute(`
-      INSERT OR REPLACE INTO niche_candidates
-      (id, canonical_name, category, problem_solved, classification, axes_json, sources_json, metrics_json, mega_tag_sat, failed_gates, first_seen, last_updated)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `, [
-      c.id, c.canonical_name, c.category, c.problem_solved, c.classification,
-      JSON.stringify(c.axes), JSON.stringify(c.sources_found),
-      JSON.stringify({ tiktok_shop: c.tiktok_shop, meta_ads: c.meta_ads, tiktok_search: c.tiktok_search, reddit: c.reddit, instagram: c.instagram }),
-      c.mega_tag_saturation, JSON.stringify(c.failed_gates), c.first_seen, c.last_updated,
-    ]);
-    for (const link of c.evidence_links) {
-      const source = c.sources_found[0] ?? 'unknown';
-      await execute(`
-        INSERT INTO niche_observations (candidate_id, source, source_url, raw_json, observed_at)
-        VALUES (?, ?, ?, ?, ?)
-      `, [c.id, source, link, '{}', now]);
-    }
-  }
-
-  // ─── Build raw TikTok video objects ───────────────────────────
-  interface RawVideo {
-    id: string; webVideoUrl: string; coverUrl: string; text: string;
-    createTimeISO: string; authorName: string; authorAvatar: string;
-    authorNickname: string; authorUniqueId: string;
-    playCount: number; diggCount: number; shareCount: number;
-    commentCount: number; collectCount: number; duration: number;
-    musicName: string; musicAuthor: string;
-    hashtags: string[];
-    engagement: number;
-    productRelevance: number;
-    signal: string;
-  }
-
-  const ninetyDaysAgo = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
-
-  const rawTikTokVideos: RawVideo[] = scraped.tiktok_search
-    .map((item) => {
-      const v = item as Record<string, unknown>;
-      const authorMeta = (v.authorMeta ?? {}) as Record<string, unknown>;
-      const videoMeta = (v.videoMeta ?? {}) as Record<string, unknown>;
-      const musicMeta = (v.musicMeta ?? {}) as Record<string, unknown>;
-
-      const plays = Number(v.playCount ?? 0);
-      const shares = Number(v.shareCount ?? 0);
-      const comments = Number(v.commentCount ?? 0);
-      const bookmarks = Number(v.collectCount ?? 0);
-      const diggs = Number(v.diggCount ?? 0);
-      const engagement = plays > 0 ? (diggs + comments + shares + bookmarks) / plays : 0;
-
-      const rawTags = (v.hashtags as unknown[]) ?? [];
-      const hashtags: string[] = rawTags.map(t =>
-        typeof t === 'string' ? t.toLowerCase() : String((t as Record<string, unknown>).name ?? '').toLowerCase()
-      ).filter(Boolean);
-
-      // Parse the date — actor may give ISO string or Unix timestamp (seconds)
-      const rawTs = v.createTimeISO ?? v.createTime ?? '';
-      let createTimeISO: string;
-      if (typeof rawTs === 'number' || (typeof rawTs === 'string' && /^\d{9,10}$/.test(rawTs))) {
-        createTimeISO = new Date(Number(rawTs) * 1000).toISOString();
-      } else {
-        createTimeISO = String(rawTs);
-      }
-
-      // Product relevance score: is this video actually about a buyable product?
-      const productRelevance = scoreProductRelevance(String(v.text ?? ''), hashtags);
-
-      // Signal requires BOTH product relevance AND engagement thresholds.
-      // A viral meme with 5M views but productRelevance < 0 → reject.
-      // A genuine product demo with 80K views and good engagement → investigate.
-      let signal: string;
-      if (productRelevance < 0) {
-        signal = 'reject'; // definitely not a product video
-      } else if (productRelevance >= 20 && engagement >= 0.08 && plays >= 30000) {
-        signal = 'test';
-      } else if (productRelevance >= 20 && engagement >= 0.04 && plays >= 5000) {
-        signal = 'investigate';
-      } else if (productRelevance >= 0 && plays >= 1000) {
-        signal = 'watch';
-      } else {
-        signal = 'reject';
-      }
-
-      return {
-        id: String(v.id ?? v.videoId ?? Math.random()),
-        webVideoUrl: String(v.webVideoUrl ?? ''),
-        coverUrl: String(
-          videoMeta.coverUrl ?? videoMeta.thumbnail ??
-          (v.covers as unknown[])?.[0] ?? v.cover ?? v.thumbnail ??
-          authorMeta.avatar ?? ''
-        ),
-        text: String(v.text ?? ''),
-        createTimeISO,
-        authorName: String(authorMeta.name ?? 'Unknown'),
-        authorAvatar: String(authorMeta.avatar ?? ''),
-        authorNickname: String(authorMeta.nickName ?? authorMeta.name ?? ''),
-        authorUniqueId: String(authorMeta.uniqueId ?? authorMeta.id ?? ''),
-        playCount: plays, diggCount: diggs, shareCount: shares,
-        commentCount: comments, collectCount: bookmarks,
-        duration: Number(videoMeta.duration ?? 0),
-        musicName: String(musicMeta.musicName ?? ''),
-        musicAuthor: String(musicMeta.musicAuthor ?? ''),
-        hashtags,
-        engagement,
-        productRelevance,
-        signal,
-      };
-    })
-    // Drop anything older than 90 days
-    .filter(v => {
-      if (!v.createTimeISO) return true; // keep if no date
-      const d = new Date(v.createTimeISO);
-      return !isNaN(d.getTime()) ? d >= ninetyDaysAgo : true;
-    })
-    // Newest first
-    .sort((a, b) => {
-      const da = a.createTimeISO ? new Date(a.createTimeISO).getTime() : 0;
-      const db2 = b.createTimeISO ? new Date(b.createTimeISO).getTime() : 0;
-      return db2 - da;
-    });
-
-  // ─── Clustering ────────────────────────────────────────────────
-  // Generic TikTok noise hashtags — ignored for clustering
-  const NOISE = new Set([
-    'fyp','foryou','foryoupage','viral','trending','tiktok','reels',
-    'video','funny','explore','follow','like','share','comment','love',
-    'fun','amazing','cool','omg','wow','fy','fypシ','parati',
-    'amazon','musthave','shopping','sale','discount','deal','buy','shop',
-    'haul','review','unboxing','tiktokmademebuyit',
-    'life','lifestyle','daily','routine','tips','hack','hacks','diy',
-    'howto','tutorial','ad','sponsored','collab',
-  ]);
-
-  // Build inverted index: productHashtag -> videoId[]
-  const tagIndex = new Map<string, string[]>();
-  for (const v of rawTikTokVideos) {
-    for (const tag of v.hashtags) {
-      if (NOISE.has(tag) || tag.length < 3) continue;
-      if (!tagIndex.has(tag)) tagIndex.set(tag, []);
-      tagIndex.get(tag)!.push(v.id);
-    }
-  }
-
-  // Tags that appear in ≥2 videos are product signals
-  const productTags = [...tagIndex.entries()]
-    .filter(([, ids]) => ids.length >= 2)
-    .sort((a, b) => b[1].length - a[1].length);
-
-  interface ProductCluster {
-    id: string;
-    tag: string | null;
-    videoIds: string[];
-    uniqueAuthors: number;
-    totalPlays: number;
-    avgEngagement: number;
-    bestEngagement: number;
-    signal: string;
-    clusterScore: number;
-  }
-
-  const assignedVideos = new Set<string>();
-  const clusters: ProductCluster[] = [];
-
-  for (const [tag, videoIds] of productTags) {
-    const unassigned = videoIds.filter(id => !assignedVideos.has(id));
-    if (unassigned.length < 2) continue;
-
-    const clusterVids = unassigned.map(id => rawTikTokVideos.find(v => v.id === id)!).filter(Boolean);
-    const uniqueAuthors = new Set(clusterVids.map(v => v.authorUniqueId || v.authorName)).size;
-    const totalPlays = clusterVids.reduce((s, v) => s + v.playCount, 0);
-    const avgEngagement = clusterVids.reduce((s, v) => s + v.engagement, 0) / clusterVids.length;
-    const bestEngagement = Math.max(...clusterVids.map(v => v.engagement));
-
-    // Signal: creator independence is the primary axis
-    let signal: string;
-    if (uniqueAuthors >= 3 && avgEngagement >= 0.08) signal = 'test';
-    else if (uniqueAuthors >= 2 && avgEngagement >= 0.05) signal = 'investigate';
-    else if (uniqueAuthors >= 2) signal = 'watch';
-    else signal = 'reject';
-
-    // Score = creator_count^2 * avg_engagement * log(totalPlays+1)
-    const clusterScore = (uniqueAuthors ** 2) * avgEngagement * Math.log(totalPlays + 1);
-
-    clusters.push({ id: `cluster_${tag}`, tag, videoIds: unassigned, uniqueAuthors, totalPlays, avgEngagement, bestEngagement, signal, clusterScore });
-    unassigned.forEach(id => assignedVideos.add(id));
-  }
-
-  // Unclustered videos get solo entries
-  for (const v of rawTikTokVideos) {
-    if (!assignedVideos.has(v.id)) {
-      clusters.push({
-        id: `solo_${v.id}`, tag: null, videoIds: [v.id],
-        uniqueAuthors: 1, totalPlays: v.playCount, avgEngagement: v.engagement,
-        bestEngagement: v.engagement, signal: v.signal,
-        clusterScore: v.engagement * Math.log(v.playCount + 1),
-      });
-    }
-  }
-
-  // Sort: by signal tier first, then clusterScore
-  const TIER: Record<string, number> = { test: 0, investigate: 1, watch: 2, reject: 3 };
-  clusters.sort((a, b) => {
-    const td = (TIER[a.signal] ?? 9) - (TIER[b.signal] ?? 9);
-    return td !== 0 ? td : b.clusterScore - a.clusterScore;
-  });
-
-  const videoMap = new Map(rawTikTokVideos.map(v => [v.id, v]));
-
-  const tiktokClusters = clusters.map(c => ({
-    ...c,
-    videos: c.videoIds.map(id => videoMap.get(id)).filter(Boolean),
-  }));
-
-  const responseStats = {
-    tiktok_search: rawTikTokVideos.length, // post-filter count
-    tiktok_shop: scraped.tiktok_shop.length,
-    meta_ads: scraped.meta_ads.length,
-    instagram_reels: scraped.instagram_reels.length,
-    total_raw: scraped.tiktok_search.length + scraped.tiktok_shop.length + scraped.meta_ads.length + scraped.instagram_reels.length,
-    total_candidates: classified.length,
-    test: classified.filter(c => c.classification === 'test').length,
-    investigate: classified.filter(c => c.classification === 'investigate').length,
-    watch: classified.filter(c => c.classification === 'watch').length,
-    reject: classified.filter(c => c.classification === 'reject').length,
-  };
-
-  // ─── Persist session to SQLite (survives page refresh, no re-cost) ───
   try {
-    await execute(`
-      INSERT INTO niche_scrape_sessions (niche, sources, video_count, cluster_count, data_json)
-      VALUES (?, ?, ?, ?, ?)
-    `, [
-      nicheKey,
-      JSON.stringify(sources),
-      rawTikTokVideos.length,
-      tiktokClusters.filter(c => c.tag).length,
-      JSON.stringify({ tiktok_videos: rawTikTokVideos, tiktok_clusters: tiktokClusters, stats: responseStats }),
-    ]);
-    await execute(`
-      DELETE FROM niche_scrape_sessions
-      WHERE id NOT IN (SELECT id FROM niche_scrape_sessions ORDER BY id DESC LIMIT 20)
-    `);
-  } catch {
-    // Non-fatal — scrape result is still returned even if save fails
+    const terms = (META_AD_SEARCH_TERMS[nicheKey] ?? META_AD_SEARCH_TERMS.all).slice(0, 6);
+    const urls = terms.map(t => ({ url: buildAdLibraryUrl(t, countryCode) }));
+    const encodedId = 'curious_coder~facebook-ads-library-scraper';
+
+    const startRes = await fetch(
+      `https://api.apify.com/v2/acts/${encodedId}/runs?token=${encodeURIComponent(apifyToken)}&maxItems=${MAX_ADS_PASS1}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          urls,
+          count: MAX_ADS_PASS1,
+          limitPerSource: Math.ceil(MAX_ADS_PASS1 / Math.max(urls.length, 1)),
+        }),
+      },
+    );
+    if (!startRes.ok) {
+      const text = await startRes.text().catch(() => '');
+      throw new Error(`Apify start failed ${startRes.status}: ${text.slice(0, 300)}`);
+    }
+    const startData = await startRes.json() as { data: { id: string; defaultDatasetId: string } };
+
+    return NextResponse.json({
+      runId: startData.data.id,
+      datasetId: startData.data.defaultDatasetId,
+      market: countryCode,
+      niche: nicheKey,
+      twoPass,
+      phase: 'pass1',
+    });
+  } catch (e) {
+    return NextResponse.json({ error: (e as Error).message }, { status: 500 });
+  }
+}
+
+export async function GET(req: NextRequest) {
+  const session = await getSession();
+  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+  const { searchParams } = new URL(req.url);
+  const action = searchParams.get('action');
+  const runId = searchParams.get('runId');
+  const datasetId = searchParams.get('datasetId');
+  const market = searchParams.get('market') ?? 'US';
+  const nicheKey = searchParams.get('niche') ?? 'all';
+  const twoPass = searchParams.get('twoPass') === 'true';
+  const pass1DatasetId = searchParams.get('pass1DatasetId');
+
+  const apifyToken = await getSetting('apify_api_token');
+  if (!apifyToken) {
+    return NextResponse.json({ error: 'Apify API token not configured.' }, { status: 400 });
   }
 
-  return NextResponse.json({
-    candidates: classified,
-    tiktok_videos: rawTikTokVideos,
-    tiktok_clusters: tiktokClusters,
-    stats: responseStats,
-    errors: Object.keys(errors).length > 0 ? errors : undefined,
-  });
+  /* ── status: check Apify run (~1s) ── */
+  if (action === 'status') {
+    if (!runId) return NextResponse.json({ error: 'Missing runId' }, { status: 400 });
+    try {
+      const res = await fetch(
+        `https://api.apify.com/v2/actor-runs/${runId}?token=${encodeURIComponent(apifyToken)}`,
+      );
+      if (!res.ok) return NextResponse.json({ status: 'UNKNOWN' });
+      const data = await res.json() as { data: { status: string; defaultDatasetId: string } };
+      return NextResponse.json({ status: data.data.status, datasetId: data.data.defaultDatasetId });
+    } catch {
+      return NextResponse.json({ status: 'UNKNOWN' });
+    }
+  }
+
+  /* ── pass2: start two-pass search from pass1 results ── */
+  if (action === 'pass2') {
+    if (!pass1DatasetId) return NextResponse.json({ error: 'Missing pass1DatasetId' }, { status: 400 });
+    try {
+      const dataRes = await fetch(
+        `https://api.apify.com/v2/datasets/${pass1DatasetId}/items?token=${encodeURIComponent(apifyToken)}&limit=500&clean=true`,
+      );
+      if (!dataRes.ok) throw new Error(`Dataset fetch failed ${dataRes.status}`);
+      const pass1Ads = await dataRes.json() as Record<string, unknown>[];
+      // Prefer real product-page titles; fall back to body bigrams only
+      // when Pass 1 returned nothing with a usable link_title.
+      let productNouns = extractProductTerms(pass1Ads);
+      let seedSource: 'product_titles' | 'body_bigrams' = 'product_titles';
+      if (productNouns.length === 0) {
+        productNouns = extractProductNouns(pass1Ads);
+        seedSource = 'body_bigrams';
+      }
+      if (productNouns.length === 0) {
+        return NextResponse.json({ skip: true, reason: 'No product nouns found' });
+      }
+      const countryCode = MARKETPLACE_CODES[market] ?? 'US';
+      const pass2Urls = productNouns.map(t => ({ url: buildAdLibraryUrl(t, countryCode) }));
+      const encodedId = 'curious_coder~facebook-ads-library-scraper';
+      const startRes = await fetch(
+        `https://api.apify.com/v2/acts/${encodedId}/runs?token=${encodeURIComponent(apifyToken)}&maxItems=${MAX_ADS_PASS2}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            urls: pass2Urls,
+            count: MAX_ADS_PASS2,
+            limitPerSource: Math.ceil(MAX_ADS_PASS2 / Math.max(pass2Urls.length, 1)),
+          }),
+        },
+      );
+      if (!startRes.ok) throw new Error(`Apify pass2 start failed ${startRes.status}`);
+      const startData = await startRes.json() as { data: { id: string; defaultDatasetId: string } };
+      return NextResponse.json({
+        runId: startData.data.id,
+        datasetId: startData.data.defaultDatasetId,
+        productNouns,
+        seedSource,
+      });
+    } catch (e) {
+      return NextResponse.json({ error: (e as Error).message }, { status: 500 });
+    }
+  }
+
+  /* ── results: fetch dataset → filter → hash → cluster → score (~20-40s) ── */
+  if (action === 'results') {
+    if (!datasetId) return NextResponse.json({ error: 'Missing datasetId' }, { status: 400 });
+    try {
+      // Fetch dataset(s)
+      const dataRes = await fetch(
+        `https://api.apify.com/v2/datasets/${datasetId}/items?token=${encodeURIComponent(apifyToken)}&limit=500&clean=true`,
+      );
+      if (!dataRes.ok) throw new Error(`Dataset fetch failed ${dataRes.status}`);
+      let allAds = await dataRes.json() as Record<string, unknown>[];
+
+      if (twoPass && pass1DatasetId && pass1DatasetId !== datasetId) {
+        try {
+          const pass1Res = await fetch(
+            `https://api.apify.com/v2/datasets/${pass1DatasetId}/items?token=${encodeURIComponent(apifyToken)}&limit=500&clean=true`,
+          );
+          if (pass1Res.ok) {
+            const pass1Ads = await pass1Res.json() as Record<string, unknown>[];
+            allAds = [...pass1Ads, ...allAds];
+          }
+        } catch { /* Non-fatal */ }
+      }
+
+      // Filter + Level 1 grouping
+      const { groups, rejected } = filterAndBuildStoreGroups(allAds);
+
+      // Hash images (concurrency 10, cap 150)
+      await hashStoreGroups(groups);
+
+      // Level 2: cluster by creative similarity
+      const clusters = clusterStoreGroups(groups);
+
+      // Load previous session for domain-count diff
+      let prevDomainsByKey: Map<string, number> | undefined;
+      try {
+        const result = await execute(
+          'SELECT data_json FROM niche_scrape_sessions WHERE niche = ? ORDER BY id DESC LIMIT 1',
+          [nicheKey],
+        );
+        const row = (result.rows as unknown as Record<string, unknown>[])?.[0];
+        if (row?.data_json) {
+          const prev = JSON.parse(String(row.data_json)) as {
+            products?: { storeLink?: string; name?: string; distinctDomains?: number }[];
+          };
+          if (prev.products?.length) {
+            prevDomainsByKey = new Map();
+            for (const p of prev.products) {
+              const key = normalizeProductUrl(p.storeLink ?? '') || (p.name ?? '').toLowerCase();
+              if (key && p.distinctDomains !== undefined) prevDomainsByKey.set(key, p.distinctDomains);
+            }
+          }
+        }
+      } catch { /* Non-fatal */ }
+
+      const products = buildProducts(clusters, market, prevDomainsByKey);
+
+      // Persist session
+      try {
+        await execute(`
+          INSERT INTO niche_scrape_sessions (niche, sources, video_count, cluster_count, data_json)
+          VALUES (?, ?, ?, ?, ?)
+        `, [
+          nicheKey,
+          JSON.stringify(['meta_ads']),
+          allAds.length,
+          products.length,
+          JSON.stringify({ products, totalAds: allAds.length }),
+        ]);
+        await execute(`
+          DELETE FROM niche_scrape_sessions
+          WHERE id NOT IN (SELECT id FROM niche_scrape_sessions ORDER BY id DESC LIMIT 20)
+        `);
+      } catch { /* Non-fatal */ }
+
+      return NextResponse.json({
+        products,
+        stats: {
+          totalAdsScraped: allAds.length,
+          distinctAdvertisers: new Set(allAds.map(a => String(a.page_id || a.page_name))).size,
+          productsFound: products.length,
+          multiSellerProducts: products.filter(p => p.distinctDomains >= 2).length,
+          testNow: products.filter(p => p.signal === 'test').length,
+          investigate: products.filter(p => p.signal === 'investigate').length,
+          watch: products.filter(p => p.signal === 'watch').length,
+          rejected,
+        },
+        market,
+        niche: nicheKey,
+      });
+    } catch (e) {
+      return NextResponse.json({
+        error: (e as Error).message,
+        products: [],
+        stats: { totalAdsScraped: 0, distinctAdvertisers: 0, productsFound: 0, testNow: 0, investigate: 0, watch: 0, rejected: { domain: 0, offerType: {} } },
+      }, { status: 500 });
+    }
+  }
+
+  return NextResponse.json({ error: 'Invalid action. Use: status, pass2, results' }, { status: 400 });
 }
