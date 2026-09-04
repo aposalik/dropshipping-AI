@@ -1,7 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { execute, getSetting } from '@/lib/db';
-import sharp from 'sharp';
+import {
+  dHash, hammingDistance, getCachedHash, setCachedHash, promisePool,
+  SAME_CREATIVE_DISTANCE,
+} from '@/lib/image-hash';
+import {
+  contentTokens, sharedTokenCountSet, sharesDistinctiveTokenSet, tokenOverlapSet,
+} from '@/lib/product-text';
+import {
+  buildSupplierQuery, matchProducts, applySupplierGate,
+  type SupplierMatch, type MatchTarget,
+} from '@/lib/supplier-match';
 
 export const maxDuration = 55;
 
@@ -25,6 +35,19 @@ const MAX_ADS_PASS2 = 1000;
    never read back — the reason this was previously buying 2000 ads per
    pass and analysing the first 500. Keep these numbers in step. */
 const DATASET_READ_LIMIT = Math.max(MAX_ADS_PASS1, MAX_ADS_PASS2);
+
+/* Wall-clock budget for the supplier pass, leaving ~10s of the 55s cap
+   for the dataset read, JSON round-trip and persistence. At CJ's ~1.1s
+   spacing that covers roughly 30 uncached lookups; anything past the
+   deadline is returned unenriched and can be picked up on a re-call,
+   since candidates are cached per query. */
+const SUPPLIER_BUDGET_MS = 45_000;
+
+/* Signal severity, for one-way downgrades — the supplier gate may lower
+   a product's signal but must never raise it. */
+const SIGNAL_RANK: Record<'test' | 'investigate' | 'watch' | 'skip', number> = {
+  test: 3, investigate: 2, watch: 1, skip: 0,
+};
 
 const MARKETPLACE_CODES: Record<string, string> = {
   US: 'US', GB: 'GB', DE: 'DE', FR: 'FR', AU: 'AU', CA: 'CA',
@@ -172,91 +195,6 @@ function parseStartMs(raw: unknown): number | null {
   return isNaN(ms) ? null : ms;
 }
 
-/* ═══════════════════════════════════════════════════════════════
-   Task 3a: Perceptual hashing (dHash via sharp)
-   ═══════════════════════════════════════════════════════════════ */
-
-async function dHash(imageUrl: string): Promise<string | null> {
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3000);
-    const res = await fetch(imageUrl, { signal: controller.signal });
-    clearTimeout(timer);
-    if (!res.ok) return null;
-    const buffer = Buffer.from(await res.arrayBuffer());
-    const pixels = await sharp(buffer).greyscale().resize(9, 8, { fit: 'fill' }).raw().toBuffer();
-    let hash = '';
-    for (let row = 0; row < 8; row++) {
-      let byte = 0;
-      for (let col = 0; col < 8; col++) {
-        if (pixels[row * 9 + col] > pixels[row * 9 + col + 1]) {
-          byte |= 1 << (7 - col);
-        }
-      }
-      hash += byte.toString(16).padStart(2, '0');
-    }
-    return hash;
-  } catch {
-    return null;
-  }
-}
-
-function hammingDistance(a: string, b: string): number {
-  if (a.length !== b.length) return 64;
-  let dist = 0;
-  for (let i = 0; i < a.length; i += 2) {
-    const va = parseInt(a.substring(i, i + 2), 16);
-    const vb = parseInt(b.substring(i, i + 2), 16);
-    let xor = va ^ vb;
-    while (xor) { dist++; xor &= xor - 1; }
-  }
-  return dist;
-}
-
-/* ─── Task 3b: DB-cached hash lookup ─────────────────────────── */
-async function getCachedHash(imageUrl: string): Promise<string | null> {
-  try {
-    const result = await execute(
-      'SELECT dhash FROM niche_image_hashes WHERE image_url = ?',
-      [imageUrl],
-    );
-    const row = (result.rows as unknown as Record<string, unknown>[])?.[0];
-    return row ? String(row.dhash) : null;
-  } catch {
-    return null;
-  }
-}
-
-async function setCachedHash(imageUrl: string, hash: string): Promise<void> {
-  try {
-    await execute(
-      'INSERT OR IGNORE INTO niche_image_hashes (image_url, dhash) VALUES (?, ?)',
-      [imageUrl, hash],
-    );
-  } catch {
-    // Non-fatal
-  }
-}
-
-/* ─── Promise pool for bounded concurrency ───────────────────── */
-async function promisePool<T>(
-  items: T[],
-  concurrency: number,
-  fn: (item: T) => Promise<void>,
-): Promise<void> {
-  let idx = 0;
-  const workers = Array.from(
-    { length: Math.min(concurrency, items.length) },
-    async () => {
-      while (idx < items.length) {
-        const i = idx++;
-        await fn(items[i]);
-      }
-    },
-  );
-  await Promise.all(workers);
-}
-
 /* ─── Task 3c: Union-Find for clustering ─────────────────────── */
 class UnionFind {
   parent: number[];
@@ -295,50 +233,6 @@ const TITLE_MATCH_THRESHOLD = 0.5;
 const COPY_MATCH_THRESHOLD = 0.45;
 const MIN_COPY_TOKENS = 8;
 
-function contentTokens(s: string): Set<string> {
-  return new Set(s.toLowerCase().split(/\s+/).filter(t => t.length > 2));
-}
-
-/* The comparison helpers below take pre-tokenized Sets rather than raw
-   strings. The clustering loop is O(n²) over store groups, so tokenizing
-   inside it re-split the same strings thousands of times; callers build
-   each Set once up front instead. */
-function sharedTokenCountSet(a: Set<string>, b: Set<string>): number {
-  // Iterate the smaller set — Set.has is O(1), so cost tracks the smaller side.
-  const [small, large] = a.size <= b.size ? [a, b] : [b, a];
-  let n = 0;
-  for (const t of small) if (large.has(t)) n++;
-  return n;
-}
-
-/* Adjectives that attach to half the products in the catalogue. Two
-   titles sharing only these describe different items — "portable mini
-   fan" vs "portable mini heater" overlaps at 0.67 and would otherwise
-   merge into one bogus multi-seller cluster. */
-const GENERIC_MODIFIERS = new Set([
-  'portable', 'mini', 'smart', 'wireless', 'electric', 'automatic', 'auto',
-  'adjustable', 'reusable', 'waterproof', 'rechargeable', 'professional',
-  'pro', 'magnetic', 'foldable', 'folding', 'silicone', 'stainless', 'steel',
-  'heavy', 'duty', 'multi', 'multifunctional', 'functional', 'large', 'small',
-  'set', 'kit', 'tool', 'device', 'gadget', 'system', 'home', 'travel',
-  'universal', 'digital', 'led', 'usb', 'soft', 'compact', 'lightweight',
-]);
-
-/* Titles match only if they share a token that actually names the product,
-   not just its adjectives. */
-function sharesDistinctiveTokenSet(a: Set<string>, b: Set<string>): boolean {
-  const [small, large] = a.size <= b.size ? [a, b] : [b, a];
-  for (const t of small) {
-    if (large.has(t) && !GENERIC_MODIFIERS.has(t)) return true;
-  }
-  return false;
-}
-
-function tokenOverlapSet(a: Set<string>, b: Set<string>): number {
-  if (a.size === 0 || b.size === 0) return 0;
-  return sharedTokenCountSet(a, b) / Math.min(a.size, b.size);
-}
-
 /* ═══════════════════════════════════════════════════════════════
    TYPES
    ═══════════════════════════════════════════════════════════════ */
@@ -367,6 +261,14 @@ interface MetaProduct {
   domains: string[];
   euReach: number | null;
   collationDelta: number | null;
+  /* Short, brand-stripped query used for supplier lookup. Carried on the
+     product so `?action=supplier` can run against a persisted session
+     without re-deriving it from the raw ads. */
+  productQuery: string;
+  /* Representative creative's dHash, for ad-vs-supplier-photo comparison. */
+  imageHash: string | null;
+  /* Filled by `?action=supplier`; null until that pass runs. */
+  supplier: SupplierMatch | null;
 }
 
 interface RejectionStats {
@@ -623,7 +525,7 @@ function clusterStoreGroups(groups: StoreGroup[]): StoreGroup[][] {
 
       // Signal 1: near-identical creative
       if (groups[i].imageHash && groups[j].imageHash) {
-        if (hammingDistance(groups[i].imageHash!, groups[j].imageHash!) <= 10) {
+        if (hammingDistance(groups[i].imageHash!, groups[j].imageHash!) <= SAME_CREATIVE_DISTANCE) {
           uf.union(i, j);
           continue;
         }
@@ -755,6 +657,12 @@ function buildProducts(
       domains,
       euReach,
       collationDelta,
+      /* Built from the brand-stripped title, not the display name: the
+         display name falls back to the page name or a line of ad copy,
+         neither of which is searchable in a supplier catalogue. */
+      productQuery: buildSupplierQuery(rep.titleNormalized, productName),
+      imageHash: rep.imageHash,
+      supplier: null,
     });
   }
 
@@ -1165,6 +1073,81 @@ export async function GET(req: NextRequest) {
         products: [],
         stats: { totalAdsScraped: 0, distinctAdvertisers: 0, productsFound: 0, testNow: 0, investigate: 0, watch: 0, rejected: { domain: 0, offerType: {} } },
       }, { status: 500 });
+    }
+  }
+
+  /* ── supplier: CJ match gate over the latest session's products ──
+     A separate call rather than part of `results` because CJ throttles
+     to ~1 req/sec: twenty products is ~22s of pure waiting, which on top
+     of the hashing and O(n²) clustering `results` already does would run
+     past Vercel's 55s cap. Same split reasoning as pass2/results.
+     ─────────────────────────────────────────────────────────────── */
+  if (action === 'supplier') {
+    const strict = searchParams.get('strict') === '1';
+    const deadline = Date.now() + SUPPLIER_BUDGET_MS;
+
+    try {
+      const result = await execute(
+        'SELECT id, data_json FROM niche_scrape_sessions WHERE niche = ? ORDER BY id DESC LIMIT 1',
+        [nicheKey],
+      );
+      const row = (result.rows as unknown as Record<string, unknown>[])?.[0];
+      if (!row?.data_json) {
+        return NextResponse.json({ error: 'No scan results to enrich — run a scan first' }, { status: 404 });
+      }
+
+      const session = JSON.parse(String(row.data_json)) as { products: MetaProduct[]; totalAds?: number };
+      const products = session.products ?? [];
+      if (products.length === 0) {
+        return NextResponse.json({ products: [], enriched: 0, skippedForTime: 0, matched: 0, error: null });
+      }
+
+      /* Older sessions predate productQuery, so derive a fallback from
+         the display name rather than failing the whole pass. */
+      const targets: MatchTarget[] = products.map(p => ({
+        id: p.id,
+        query: p.productQuery || buildSupplierQuery('', p.name),
+        imageHash: p.imageHash ?? null,
+      }));
+
+      const { matches, enriched, skippedForTime, error } = await matchProducts(targets, deadline);
+      if (error) return NextResponse.json({ error, products, enriched: 0, matched: 0 }, { status: 400 });
+
+      for (const p of products) {
+        const match = matches.get(p.id);
+        // Untouched products (deadline hit) keep supplier === null so the
+        // UI can show "pending" rather than a false negative.
+        if (!match) continue;
+
+        p.supplier = match;
+        const { scoreDelta, reasons, downgradeTo } = applySupplierGate(match, strict);
+        p.score = Math.max(0, Math.min(100, p.score + scoreDelta));
+        p.why = [p.why, ...reasons].filter(Boolean).join(' · ');
+        if (downgradeTo && SIGNAL_RANK[p.signal] > SIGNAL_RANK[downgradeTo]) {
+          p.signal = downgradeTo;
+        }
+      }
+
+      products.sort((a, b) => b.score - a.score);
+
+      try {
+        await execute(
+          'UPDATE niche_scrape_sessions SET data_json = ? WHERE id = ?',
+          [JSON.stringify({ ...session, products }), Number(row.id)],
+        );
+      } catch { /* Non-fatal — the response still carries the enrichment */ }
+
+      return NextResponse.json({
+        products,
+        enriched,
+        skippedForTime,
+        matched: products.filter(p => p.supplier?.matched).length,
+        imageConfirmed: products.filter(p => p.supplier?.method === 'image').length,
+        strict,
+        error: null,
+      });
+    } catch (e) {
+      return NextResponse.json({ error: (e as Error).message, products: [] }, { status: 500 });
     }
   }
 

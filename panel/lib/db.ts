@@ -218,6 +218,15 @@ const SCHEMA = `
 
   CREATE INDEX IF NOT EXISTS idx_niche_hashes_dhash ON niche_image_hashes(dhash);
 
+  -- Supplier lookups cached by query, not by verdict: CJ throttles to
+  -- ~1 req/sec, so the search response is the expensive part, while the
+  -- match decision depends on the individual ad's image hash.
+  CREATE TABLE IF NOT EXISTS niche_supplier_queries (
+    query      TEXT PRIMARY KEY,
+    candidates TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
   CREATE TABLE IF NOT EXISTS ugc_avatars (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     label       TEXT NOT NULL,

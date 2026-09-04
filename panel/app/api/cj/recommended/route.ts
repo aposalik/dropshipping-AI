@@ -2,8 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { execute, getSetting, getSettings } from '@/lib/db';
 import { cacheGet, cacheSet } from '@/lib/buffer-cache';
-
-const CJ_BASE = 'https://developers.cjdropshipping.com/api2.0';
+import { CJ_BASE, getCjAccessToken } from '@/lib/cj';
 
 // Rotate through several keyword groups to get diverse recommended products
 const RECOMMENDED_QUERIES = [
@@ -24,50 +23,6 @@ interface CJProduct {
   weeklyOrderAmount?: number;
   productReviewCount?: number;
   productReviewStar?: number;
-}
-
-interface CJTokenCache {
-  token: string;
-  expiry: number;
-}
-
-async function getAccessToken(): Promise<string | null> {
-  const cacheKey = 'cj_access_token';
-  const cached = await cacheGet<CJTokenCache>(cacheKey);
-  if (cached && cached.expiry > Date.now() + 60_000) return cached.token;
-
-  const apiKey = await getSetting('cj_api_key');
-  if (apiKey) {
-    const res = await fetch(`${CJ_BASE}/v1/authentication/getAccessToken`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ apiKey }),
-    });
-    if (!res.ok) return null;
-    const data = await res.json();
-    if (data.code !== 200 && String(data.code) !== '200') return null;
-    const token: string = data.data?.accessToken;
-    const expiry = new Date(data.data?.accessTokenExpiryDate ?? 0).getTime();
-    if (token) await cacheSet(cacheKey, { token, expiry });
-    return token ?? null;
-  }
-
-  const email = await getSetting('cj_email');
-  const password = await getSetting('cj_password');
-  if (!email || !password) return null;
-
-  const res = await fetch(`${CJ_BASE}/v1/authentication/getAccessToken`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password }),
-  });
-  if (!res.ok) return null;
-  const data = await res.json();
-  if (data.code !== 200 && String(data.code) !== '200') return null;
-  const token: string = data.data?.accessToken;
-  const expiry = new Date(data.data?.accessTokenExpiryDate ?? data.data?.tokenExpiryDate ?? 0).getTime();
-  if (token) await cacheSet(cacheKey, { token, expiry });
-  return token ?? null;
 }
 
 async function fetchDetail(pid: string, token: string): Promise<Partial<CJProduct>> {
@@ -154,7 +109,7 @@ export async function GET(req: NextRequest) {
   if (noConfig) return NextResponse.json({ products: [] });
 
   try {
-    const token = await getAccessToken();
+    const token = await getCjAccessToken();
     if (!token) return NextResponse.json({ products: [] });
 
     // Fetch from two different queries in parallel, then merge + dedupe

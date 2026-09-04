@@ -28,6 +28,25 @@ interface MetaProduct {
   domains: string[];
   euReach: number | null;
   collationDelta: number | null;
+  supplier?: SupplierMatch | null;
+}
+
+/* Mirrors SupplierMatch in lib/supplier-match.ts. `null` means the
+   supplier pass hasn't reached this product yet (deadline); `matched:
+   false` means it looked and found nothing. */
+interface SupplierMatch {
+  matched: boolean;
+  supplier: 'cj' | null;
+  pid: string | null;
+  title: string | null;
+  cogs: number | null;
+  image: string | null;
+  url: string | null;
+  confidence: number;
+  method: 'image' | 'title-strong' | 'title-weak' | 'none';
+  reason: string | null;
+  query: string;
+  candidates: number;
 }
 
 interface RejectionStats {
@@ -165,6 +184,55 @@ function StatCard({ label, value, accent }: { label: string; value: number | str
   );
 }
 
+/* ─── Supplier match cell ───────────────────────────────────── */
+function SupplierCell({ match }: { match?: SupplierMatch | null }) {
+  // Undefined/null = the supplier pass never reached this row (deadline
+  // or the pass failed). Distinct from a confirmed no-match.
+  if (!match) {
+    return <span className="text-xs" style={{ color: 'var(--text-muted)' }}>—</span>;
+  }
+
+  if (!match.matched) {
+    return (
+      <span
+        className="text-xs font-medium"
+        style={{ color: 'var(--danger, #ef4444)' }}
+        title={match.reason ? `${match.reason} (searched "${match.query}")` : `searched "${match.query}"`}
+      >
+        none
+      </span>
+    );
+  }
+
+  /* Image-confirmed is the only tier worth trusting on its own: the
+     seller is running the supplier's own photo. Title-only matches are
+     shown but visually demoted. */
+  const confirmed = match.method === 'image';
+  const cogs = match.cogs !== null ? `$${match.cogs.toFixed(2)}` : '—';
+
+  return (
+    <a
+      href={match.url ?? '#'}
+      target="_blank"
+      rel="noopener noreferrer"
+      onClick={e => e.stopPropagation()}
+      className="inline-block"
+      title={`${match.title ?? ''}\n${match.method} match · confidence ${match.confidence} · ${match.candidates} listings`}
+      style={{ textDecoration: 'none' }}
+    >
+      <div
+        className="text-sm font-semibold"
+        style={{ color: confirmed ? 'var(--success)' : 'var(--text)' }}
+      >
+        {cogs}
+      </div>
+      <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+        {confirmed ? '📷 confirmed' : `${Math.round(match.confidence * 100)}% title`}
+      </div>
+    </a>
+  );
+}
+
 /* ─── Progress Steps ────────────────────────────────────────── */
 function ScrapeProgress({ step, twoPass }: { step: number; twoPass: boolean }) {
   const steps = twoPass
@@ -173,12 +241,14 @@ function ScrapeProgress({ step, twoPass }: { step: number; twoPass: boolean }) {
         { label: 'Pass 1: Scraping ads', icon: '📡' },
         { label: 'Pass 2: Product noun search', icon: '🎯' },
         { label: 'Clustering & scoring', icon: '📊' },
+        { label: 'Matching suppliers', icon: '📦' },
       ]
     : [
         { label: 'Building search queries', icon: '🔍' },
         { label: 'Scraping Meta Ad Library', icon: '📡' },
         { label: 'Filtering & hashing', icon: '🧠' },
         { label: 'Clustering & scoring', icon: '📊' },
+        { label: 'Matching suppliers', icon: '📦' },
       ];
 
   return (
@@ -221,7 +291,7 @@ function ScrapeProgress({ step, twoPass }: { step: number; twoPass: boolean }) {
 function ProductDetail({ product, onClose }: { product: MetaProduct; onClose: () => void }) {
   return (
     <tr>
-      <td colSpan={10} style={{ padding: 0 }}>
+      <td colSpan={11} style={{ padding: 0 }}>
         <div
           className="p-5 flex gap-5"
           style={{ background: 'var(--surface-2)', borderBottom: '1px solid var(--border)' }}
@@ -350,6 +420,9 @@ export default function NicheScraperPage() {
   const [running, setRunning] = useState(false);
   const [progressStep, setProgressStep] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  /* Non-fatal: the scan succeeded, only the supplier pass didn't. Shown
+     as a warning so scores aren't silently missing the sourcing axis. */
+  const [supplierNote, setSupplierNote] = useState<string | null>(null);
   const [signalFilter, setSignalFilter] = useState<Signal>('all');
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [addedToPool, setAddedToPool] = useState<Set<string>>(new Set());
@@ -371,6 +444,7 @@ export default function NicheScraperPage() {
   const handleRun = useCallback(async () => {
     setRunning(true);
     setError(null);
+    setSupplierNote(null);
     setProducts([]);
     setStats(null);
     setExpandedId(null);
@@ -438,6 +512,26 @@ export default function NicheScraperPage() {
 
       setProducts(resultsData.products ?? []);
       setStats(resultsData.stats ?? null);
+
+      /* Step 5: supplier match. Separate call because CJ throttles to
+         ~1 req/sec; results are already on screen while this runs, and a
+         failure here must not discard the scan. */
+      if ((resultsData.products?.length ?? 0) > 0) {
+        setProgressStep(4);
+        try {
+          const supRes = await fetch(
+            `/api/niche-scraper/run?action=supplier&niche=${encodeURIComponent(nicheKey)}`,
+          );
+          const supData = await supRes.json() as { products?: MetaProduct[]; error?: string };
+          if (supRes.ok && supData.products?.length) {
+            setProducts(supData.products);
+          } else if (supData.error) {
+            setSupplierNote(supData.error);
+          }
+        } catch {
+          setSupplierNote('Supplier matching failed — scores exclude sourcing');
+        }
+      }
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -585,6 +679,21 @@ export default function NicheScraperPage() {
           </div>
         )}
 
+        {/* ─── Supplier warning (scan itself succeeded) ─── */}
+        {supplierNote && !running && (
+          <div
+            className="rounded-xl p-4 mb-6 text-sm"
+            style={{ background: 'var(--warning-light, rgba(245,158,11,0.1))', border: '1px solid rgba(245,158,11,0.3)', color: 'var(--warning, #f59e0b)' }}
+          >
+            <strong>Supplier matching skipped:</strong> {supplierNote}
+            {supplierNote.includes('configured') && (
+              <div className="mt-1 text-xs">
+                Go to <a href="/settings" style={{ color: 'var(--accent)' }}>Settings</a> → add your CJ API key.
+              </div>
+            )}
+          </div>
+        )}
+
         {/* ─── Loading State ────────────────────────────── */}
         {running && <ScrapeProgress step={progressStep} twoPass={twoPass} />}
 
@@ -665,6 +774,7 @@ export default function NicheScraperPage() {
                   <th>Why</th>
                   <th style={{ width: 70 }}>Ads</th>
                   <th style={{ width: 70 }}>Stores</th>
+                  <th style={{ width: 100 }}>Supplier</th>
                   <th>Store</th>
                   <th style={{ width: 90 }}>Market</th>
                   <th style={{ width: 110 }}>Rec. Market</th>
@@ -735,6 +845,11 @@ export default function NicheScraperPage() {
                         <span className="text-sm font-semibold" style={{ color: p.distinctDomains >= 3 ? 'var(--success)' : p.distinctDomains >= 2 ? 'var(--accent)' : 'var(--text-muted)' }}>
                           {p.distinctDomains}
                         </span>
+                      </td>
+
+                      {/* Supplier match (COGS + confidence) */}
+                      <td style={{ padding: '10px 12px', textAlign: 'center' }}>
+                        <SupplierCell match={p.supplier} />
                       </td>
 
                       {/* Store link */}
