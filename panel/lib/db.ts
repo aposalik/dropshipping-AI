@@ -247,7 +247,136 @@ const SCHEMA = `
     last_checked TEXT,
     added_at     TEXT NOT NULL DEFAULT (datetime('now'))
   );
+
+  -- ═══════════════════════════════════════════════════════════════
+  -- MARKET GAP SCANNER + NICHE SCRAPER AUTOMATIC
+  -- See PLAN-market-gap.md
+  -- ═══════════════════════════════════════════════════════════════
+
+  -- Google Trends per-geo demand. Only SUCCESSES are written here:
+  -- caching a failed lookup would freeze a transient Trends outage
+  -- into 72h of false 'no demand' verdicts.
+  CREATE TABLE IF NOT EXISTS niche_trend_cache (
+    keyword     TEXT NOT NULL,
+    country     TEXT NOT NULL,
+    result_json TEXT NOT NULL,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (keyword, country)
+  );
+
+  -- Product noun -> what a local advertiser actually writes. Translations
+  -- do not go stale, so this has no TTL; steady-state it makes the
+  -- nightly localize step free.
+  CREATE TABLE IF NOT EXISTS niche_localized_terms (
+    query      TEXT NOT NULL,
+    country    TEXT NOT NULL,
+    terms_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (query, country)
+  );
+
+  -- Nightly pipeline state machine. Vercel Hobby caps functions at 60s
+  -- and crons at once per day, so the run cannot live in one invocation:
+  -- each tick advances ONE step and persists here, letting the chain
+  -- resume after a crash, timeout or cold start. See PLAN §4.2.
+  CREATE TABLE IF NOT EXISTS niche_auto_jobs (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_date     TEXT NOT NULL,
+    niche        TEXT NOT NULL,
+    -- The market the ads are DISCOVERED in. A job is (niche, source),
+    -- because "what sells in the US that nobody sells in DE" and the
+    -- same question asked from the UK are different questions with
+    -- different answers.
+    source_country TEXT NOT NULL DEFAULT 'US',
+    step         TEXT NOT NULL DEFAULT 'scrape',
+    status       TEXT NOT NULL DEFAULT 'pending',
+    cursor       INTEGER NOT NULL DEFAULT 0,
+    apify_run_id TEXT,
+    dataset_id   TEXT,
+    payload_json TEXT NOT NULL DEFAULT '{}',
+    error        TEXT,
+    attempts     INTEGER NOT NULL DEFAULT 0,
+    created_at   TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at   TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_auto_jobs_status ON niche_auto_jobs(status, id);
+  CREATE INDEX IF NOT EXISTS idx_auto_jobs_date   ON niche_auto_jobs(run_date);
+
+  -- Cross-night dedup. Matched on EITHER normalized title tokens or the
+  -- creative dHash, because sellers rename the same physical product
+  -- constantly. Expiry is deliberate: a permanent skip list slowly goes
+  -- blind as markets change (PLAN §4.4).
+  CREATE TABLE IF NOT EXISTS niche_seen_products (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    fingerprint   TEXT NOT NULL,
+    image_dhash   TEXT,
+    product_name  TEXT,
+    outcome       TEXT NOT NULL DEFAULT 'shown',
+    first_seen_at TEXT NOT NULL DEFAULT (datetime('now')),
+    last_seen_at  TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_seen_fp    ON niche_seen_products(fingerprint);
+  CREATE INDEX IF NOT EXISTS idx_seen_dhash ON niche_seen_products(image_dhash);
+
+  -- The morning review queue.
+  CREATE TABLE IF NOT EXISTS niche_auto_results (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_date     TEXT NOT NULL,
+    niche        TEXT NOT NULL,
+    product_json TEXT NOT NULL,
+    market_scan  TEXT NOT NULL,
+    best_market  TEXT,
+    reviewed     INTEGER NOT NULL DEFAULT 0,
+    created_at   TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_auto_results_date ON niche_auto_results(run_date, reviewed);
 `;
+
+/* ─── Additive migrations ────────────────────────────────────────
+   SCHEMA above is all CREATE TABLE IF NOT EXISTS, which is idempotent
+   and can therefore run on every boot. ALTER TABLE ADD COLUMN is NOT —
+   it throws once the column exists — so columns added to a table that
+   already shipped go here instead, each guarded by an existence check.
+
+   Adding them to the CREATE TABLE body would be a silent no-op on every
+   existing deployment, since IF NOT EXISTS skips the whole statement
+   when the table is there.
+   ─────────────────────────────────────────────────────────────── */
+const COLUMN_MIGRATIONS: { table: string; column: string; ddl: string }[] = [
+  /* Phase 3: carry the market-gap scan into the pool, so the team sees
+     WHY a country was recommended rather than just its code. */
+  { table: 'niche_progress_pool', column: 'market_scan_json', ddl: 'TEXT' },
+  /* Who on the team picked this up, so two people do not build the same
+     store. Nullable — an unclaimed product is the normal state. */
+  { table: 'niche_progress_pool', column: 'assigned_to', ddl: 'TEXT' },
+  { table: 'niche_progress_pool', column: 'claimed_at', ddl: 'TEXT' },
+  /* Which nightly run produced it, for tracing a bad recommendation
+     back to the run that made it. */
+  { table: 'niche_progress_pool', column: 'source_run_date', ddl: 'TEXT' },
+  /* Also present in the CREATE TABLE above. Listed here as well because
+     IF NOT EXISTS silently skips the whole statement on any database
+     that already created the table without this column. */
+  { table: 'niche_auto_jobs', column: 'source_country', ddl: "TEXT NOT NULL DEFAULT 'US'" },
+];
+
+async function migrate() {
+  for (const m of COLUMN_MIGRATIONS) {
+    try {
+      const info = await db.execute(`PRAGMA table_info(${m.table})`);
+      const has = info.rows.some(r => String(r['name']) === m.column);
+      if (!has) {
+        await db.execute(`ALTER TABLE ${m.table} ADD COLUMN ${m.column} ${m.ddl}`);
+      }
+    } catch {
+      /* Never let a migration take the app down. A missing optional
+         column degrades a feature; a throw here would break every
+         route, since bootstrap() runs on all of them. */
+    }
+  }
+}
 
 let _bootstrapped = false;
 
@@ -258,6 +387,7 @@ async function bootstrap() {
   for (const sql of stmts) {
     await db.execute(sql);
   }
+  await migrate();
 }
 
 // ─── Async helpers ───────────────────────────────────────────────────────────

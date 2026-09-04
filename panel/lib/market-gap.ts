@@ -1,0 +1,383 @@
+import {
+  hashWithCache, hammingDistance, promisePool, SAME_CREATIVE_DISTANCE,
+} from '@/lib/image-hash';
+import { rawContentTokens, tokenOverlapSet, sharesDistinctiveTokenSet } from '@/lib/product-text';
+import { getTrendCached, TREND_FLOOR, type TrendResult, type TrendDirection } from '@/lib/trends';
+import { localizeQueries, isFallbackTerm, NATIVE_ENGLISH } from '@/lib/localize';
+import { presenceViaApify, USD_PER_AD } from '@/lib/ad-sources/apify';
+import { buildAdLibraryUrl, type CountryCode, type RawAd } from '@/lib/ad-sources/types';
+
+/* ═══════════════════════════════════════════════════════════════
+   MARKET GAP SCANNER
+
+   Answers: "this product sells in the US — which country should we
+   sell it in?"
+
+   ── The decision that shapes everything here ───────────────────
+   Absence of ads is AMBIGUOUS. Zero ads in Germany means either
+
+     (a) nobody found it yet          → the opportunity, or
+     (b) it was tried and it failed   → a trap
+
+   and ad data alone cannot tell them apart. So the verdict is never
+   driven by ad count alone: it is ad SUPPLY crossed with search
+   DEMAND, then multiplied by whether the country is actually a
+   viable place to ship to.
+
+   Locked as decision A, scoped (PLAN §0):
+     0 ads + no demand  → SKIP  (dead market)
+     0 ads + demand     → GO    (virgin market)
+   ═══════════════════════════════════════════════════════════════ */
+
+export const GAP_REQUIRES_DEMAND = true;
+
+/* Upper edge of the "early" band. Above it the market is contested
+   enough that a new entrant is fighting on ad spend rather than on
+   discovery, which is a different (and worse) business. */
+export const EARLY_MAX = 8;
+
+/* The gap check only asks "does this exist here", which needs far
+   fewer ads than discovery. At $0.00075/ad this is ~$0.045 per
+   product-country against the $0.75 a 1000-ad discovery pass costs. */
+export const ADS_PER_GAP_CHECK = 60;
+
+export const TARGET_COUNTRIES: CountryCode[] = ['US', 'GB', 'DE', 'FR', 'AU', 'CA'];
+
+/* ─── Country feasibility ────────────────────────────────────────
+   Gap score alone will happily recommend a market that is legally or
+   logistically impossible. Applied LAST, and every deduction is
+   surfaced in reasons[] so a low score is explainable rather than
+   mysterious.
+   ─────────────────────────────────────────────────────────────── */
+export const FEASIBILITY: Record<CountryCode, { factor: number; note?: string }> = {
+  US: { factor: 1.00 },
+  GB: { factor: 0.95, note: 'Post-Brexit customs paperwork' },
+  CA: { factor: 0.90, note: 'Smaller market volume' },
+  AU: { factor: 0.85, note: 'Long shipping times from CN' },
+  DE: { factor: 0.75, note: 'GPSR: EU Responsible Person required per product' },
+  FR: { factor: 0.75, note: 'GPSR + French-language returns handling' },
+};
+
+/* Markets where GPSR applies. Surfaced as a hard badge in the UI —
+   this is a legal precondition, not a cost to trade off. */
+export const GPSR_COUNTRIES: CountryCode[] = ['DE', 'FR'];
+
+export type Verdict = 'go' | 'early' | 'saturated' | 'skip' | 'unknown';
+export type Confidence = 'high' | 'medium' | 'low';
+
+export interface CountryVerdict {
+  country: CountryCode;
+  adCount: number | null;
+  distinctAdvertisers: number | null;
+  imageMatches: number;
+  trendIndex: number | null;
+  trendDirection: TrendDirection | null;
+  feasibility: number;
+  score: number | null;
+  verdict: Verdict;
+  confidence: Confidence;
+  reasons: string[];
+  gpsr: boolean;
+  adLibraryUrl: string;
+  queriesUsed: string[];
+}
+
+export interface MarketScan {
+  scannedAt: string;
+  sourceCountry: CountryCode;
+  productName: string;
+  best: CountryCode | null;
+  verdicts: CountryVerdict[];
+  cost: { apifyAds: number; apifyUsd: number };
+}
+
+export interface ScanTarget {
+  /* Short brand-stripped noun, e.g. "posture corrector". The existing
+     scraper already computes this as MetaProduct.productQuery. */
+  query: string;
+  /* Display name, used only for reporting. */
+  name: string;
+  /* dHash of the source creative. The language-independent half of
+     presence detection — null just means we lean on text alone. */
+  imageHash: string | null;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   PRESENCE DETECTION
+   ═══════════════════════════════════════════════════════════════ */
+
+/**
+ * How many of the ads returned for a country actually correspond to
+ * THIS product.
+ *
+ * Raw hit count is not usable: a search for "posture corrector" in
+ * Germany returns back braces, office chairs and physio courses. Two
+ * independent matchers, and the max wins:
+ *
+ *   text  — token overlap against the localized query, gated on a
+ *           distinctive (non-generic) shared token so that "support"
+ *           or "pro" alone cannot match.
+ *   image — dHash within SAME_CREATIVE_DISTANCE of the source
+ *           creative. This is the strong one: a rewritten German
+ *           caption still ships the same product photo, so an image
+ *           match is proof of presence that translation can miss.
+ */
+async function countMatchingAds(
+  ads: RawAd[], target: ScanTarget, localizedTerms: string[],
+): Promise<{ textMatches: number; imageMatches: number; advertisers: number }> {
+  /* rawContentTokens on BOTH sides: ad bodies arrive with punctuation
+     and emoji, and comparing a whitespace-split query against a
+     punctuation-stripped body silently drops every token that happens
+     to end in a comma. The two tokenizers must never be mixed across a
+     single comparison. */
+  const queryTokens = rawContentTokens([target.query, ...localizedTerms].join(' '));
+  const advertisers = new Set<string>();
+
+  let textMatches = 0;
+  const imageCandidates: string[] = [];
+
+  for (const ad of ads) {
+    const snapshot = (ad.snapshot ?? {}) as Record<string, unknown>;
+    const bodyObj = snapshot.body as Record<string, string> | string | undefined;
+    const bodyText = typeof bodyObj === 'string' ? bodyObj : (bodyObj?.text ?? '');
+    const title = String(snapshot.link_title ?? snapshot.title ?? '');
+
+    const adTokens = rawContentTokens(`${title} ${bodyText}`);
+    if (
+      tokenOverlapSet(queryTokens, adTokens) >= 0.35
+      && sharesDistinctiveTokenSet(queryTokens, adTokens)
+    ) {
+      textMatches++;
+      const who = String(ad.page_id || ad.page_name || '');
+      if (who) advertisers.add(who);
+    }
+
+    if (target.imageHash) {
+      const images = snapshot.images as { original_image_url?: string; resized_image_url?: string }[] | undefined;
+      const url = images?.[0]?.resized_image_url || images?.[0]?.original_image_url || '';
+      if (url) imageCandidates.push(url);
+    }
+  }
+
+  let imageMatches = 0;
+  if (target.imageHash && imageCandidates.length) {
+    /* Cap the hashing work: this runs per country per product, and
+       every uncached hash is an image download. 40 is enough to
+       establish presence — we need "any", not a census. */
+    const src = target.imageHash;
+    await promisePool(imageCandidates.slice(0, 40), 10, async (url) => {
+      const h = await hashWithCache(url);
+      if (h && hammingDistance(h, src) <= SAME_CREATIVE_DISTANCE) imageMatches++;
+    });
+  }
+
+  return { textMatches, imageMatches, advertisers: advertisers.size };
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   SCORING
+   ═══════════════════════════════════════════════════════════════ */
+
+export function scoreCountry(v: {
+  adCount: number | null;
+  trend: TrendResult | null;
+  feasibility: number;
+}): { score: number | null; verdict: Verdict } {
+  /* A failed lookup is not an empty market. Never let it score. */
+  if (v.adCount === null) return { score: null, verdict: 'unknown' };
+
+  const demandKnown = v.trend !== null;
+  const hasDemand = demandKnown && v.trend!.index >= TREND_FLOOR;
+
+  if (v.adCount === 0 && GAP_REQUIRES_DEMAND && !hasDemand) {
+    /* Measured absence of demand ⇒ dead market. Unmeasured demand ⇒
+       we simply do not know, and an empty ad field on its own is not
+       evidence of anything. */
+    return demandKnown
+      ? { score: 10, verdict: 'skip' }
+      : { score: null, verdict: 'unknown' };
+  }
+
+  let base: number;
+  let verdict: Verdict;
+  if (v.adCount === 0)              { base = 90; verdict = 'go'; }
+  else if (v.adCount <= EARLY_MAX)  { base = 70; verdict = 'early'; }
+  else                              { base = 30; verdict = 'saturated'; }
+
+  if (v.trend?.direction === 'rising') base += 10;
+  if (v.trend?.direction === 'declining') base -= 20;
+
+  const score = Math.max(0, Math.min(100, Math.round(base * v.feasibility)));
+  return { score, verdict };
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   ORCHESTRATION
+   ═══════════════════════════════════════════════════════════════ */
+
+/**
+ * ONE product against ONE country. This is the atomic unit of the whole
+ * feature, and it is a separate export for a structural reason, not for
+ * tidiness:
+ *
+ *   • Vercel Hobby caps a function at 60s. One country is an Apify run
+ *     (polled up to 40s) plus a Trends call — that fits. Five countries
+ *     in one request does not, and would time out halfway with nothing
+ *     written.
+ *   • The nightly tick state machine needs exactly one bounded step per
+ *     invocation (PLAN §4.2). That step is this function.
+ *
+ * So the manual button loops on the CLIENT, one request per country,
+ * and the cron loops across ticks. Both call this.
+ *
+ * `terms` is passed in rather than resolved here so a batch caller
+ * localizes once for the whole night instead of once per country.
+ */
+export async function scanCountry(
+  target: ScanTarget,
+  country: CountryCode,
+  terms: string[] = [target.query],
+): Promise<{ verdict: CountryVerdict; apifyAds: number }> {
+  const reasons: string[] = [];
+  const feas = FEASIBILITY[country];
+  let apifyAds = 0;
+
+  /* ── supply ── */
+  const presence = await presenceViaApify({
+    queries: terms, country, maxAds: ADS_PER_GAP_CHECK,
+  });
+
+  let adCount: number | null = null;
+  let advertisers: number | null = null;
+  let imageMatches = 0;
+
+  if (presence.adCount === null) {
+    reasons.push(`Ad lookup failed: ${presence.error ?? 'unknown error'}`);
+  } else {
+    /* Billed on ads RETURNED, not on ads matched — cost tracks the raw
+       count even when none of them turn out to be this product. */
+    apifyAds = presence.adCount;
+    const m = await countMatchingAds(presence.rawAds ?? [], target, terms);
+    imageMatches = m.imageMatches;
+    /* Either matcher establishes presence; the stronger wins. */
+    adCount = Math.max(m.textMatches, m.imageMatches);
+    advertisers = m.advertisers;
+
+    if (imageMatches > 0 && m.textMatches === 0) {
+      reasons.push(`Same creative found (${imageMatches}) despite no text match — product IS present`);
+    }
+  }
+
+  /* ── demand ── */
+  const trend = await getTrendCached(target.query, country);
+  if (!trend) reasons.push('Demand unknown — Trends lookup failed');
+
+  /* ── verdict ── */
+  const { score, verdict } = scoreCountry({ adCount, trend, feasibility: feas.factor });
+
+  /* ── confidence ──
+     A clean GO on an untranslated query is the classic false gap, so a
+     fallback term can never produce high confidence. */
+  const usedFallback = isFallbackTerm(target.query, terms);
+  let confidence: Confidence = 'high';
+  if (adCount === null || !trend) confidence = 'low';
+  else if (usedFallback && !NATIVE_ENGLISH.includes(country)) {
+    confidence = 'medium';
+    reasons.push('Query not localized — an empty result may be a language artefact');
+  }
+
+  if (adCount === 0 && trend && trend.index >= TREND_FLOOR) {
+    reasons.push(`No competing ads, demand index ${trend.index} (${trend.direction})`);
+  }
+  if (adCount === 0 && trend && trend.index < TREND_FLOOR) {
+    reasons.push(`No ads AND no search demand (index ${trend.index}) — dead market, not a gap`);
+  }
+  if (adCount !== null && adCount > 0) {
+    reasons.push(`${adCount} competing ad${adCount === 1 ? '' : 's'}`
+      + (advertisers ? ` from ${advertisers} advertiser${advertisers === 1 ? '' : 's'}` : ''));
+  }
+  if (feas.note) reasons.push(feas.note);
+
+  return {
+    apifyAds,
+    verdict: {
+      country,
+      adCount,
+      distinctAdvertisers: advertisers,
+      imageMatches,
+      trendIndex: trend?.index ?? null,
+      trendDirection: trend?.direction ?? null,
+      feasibility: feas.factor,
+      score,
+      verdict,
+      confidence,
+      reasons,
+      gpsr: GPSR_COUNTRIES.includes(country),
+      adLibraryUrl: buildAdLibraryUrl(terms[0], country),
+      queriesUsed: terms,
+    },
+  };
+}
+
+/**
+ * All countries, sequentially. Use ONLY where there is no 60s ceiling —
+ * a local script or a background worker. Sequential (not parallel)
+ * because Trends 429s hard under concurrency; the fix for slowness is
+ * to call scanCountry per tick, not to fan out here.
+ */
+export async function scanProduct(
+  target: ScanTarget,
+  sourceCountry: CountryCode = 'US',
+  countries: CountryCode[] = TARGET_COUNTRIES,
+): Promise<MarketScan> {
+  const targets = countries.filter(c => c !== sourceCountry);
+  const localized = await localizeQueries([target.query], targets);
+  const byCountry = localized[target.query.toLowerCase().trim()] ?? {};
+
+  const verdicts: CountryVerdict[] = [];
+  let apifyAds = 0;
+
+  for (const country of targets) {
+    const r = await scanCountry(target, country, byCountry[country] ?? [target.query]);
+    verdicts.push(r.verdict);
+    apifyAds += r.apifyAds;
+  }
+
+  return buildScan(target, sourceCountry, verdicts, apifyAds);
+}
+
+/** Assemble a MarketScan from verdicts gathered however the caller got
+ *  them — one request per country, one tick per country, or all at once. */
+export function buildScan(
+  target: Pick<ScanTarget, 'name'>,
+  sourceCountry: CountryCode,
+  verdicts: CountryVerdict[],
+  apifyAds: number,
+): MarketScan {
+  /* Best = highest scoring real verdict. `unknown` is never eligible,
+     no matter how it sorts — that is the whole point of keeping its
+     score null rather than 0. `skip` is excluded too: a measured dead
+     market is a real answer, but it is never a recommendation. */
+  const ranked = verdicts
+    .filter(v => v.score !== null && v.verdict !== 'unknown' && v.verdict !== 'skip')
+    .sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+
+  return {
+    scannedAt: new Date().toISOString(),
+    sourceCountry,
+    productName: target.name,
+    best: ranked[0]?.country ?? null,
+    verdicts,
+    cost: { apifyAds, apifyUsd: Number((apifyAds * USD_PER_AD).toFixed(4)) },
+  };
+}
+
+/** Compact label for the results-table column. */
+export function bestMarketLabel(scan: MarketScan | null): string {
+  if (!scan) return '—';
+  if (!scan.best) {
+    return scan.verdicts.every(v => v.verdict === 'unknown') ? 'unknown' : 'none';
+  }
+  const v = scan.verdicts.find(x => x.country === scan.best)!;
+  return `${scan.best} ${v.verdict.toUpperCase()}`;
+}

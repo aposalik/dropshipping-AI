@@ -2,6 +2,9 @@
 import { useState, useCallback, Fragment } from 'react';
 import { useTranslation } from '@/lib/i18n';
 import TopBar from '@/components/TopBar';
+/* Shared with the overnight review page so a verdict never reads one
+   colour on one screen and another elsewhere. */
+import { VERDICT_CONFIG, FLAG } from '@/lib/market-display';
 
 /* ─── Types ─────────────────────────────────────────────────── */
 interface MetaProduct {
@@ -47,6 +50,42 @@ interface SupplierMatch {
   reason: string | null;
   query: string;
   candidates: number;
+}
+
+/* Mirrors CountryVerdict / MarketScan in lib/market-gap.ts.
+   `adCount: null` means the lookup FAILED — never render it as "0 ads",
+   which would read as an opportunity. */
+interface CountryVerdict {
+  country: string;
+  adCount: number | null;
+  distinctAdvertisers: number | null;
+  imageMatches: number;
+  trendIndex: number | null;
+  trendDirection: 'rising' | 'flat' | 'declining' | null;
+  feasibility: number;
+  score: number | null;
+  verdict: 'go' | 'early' | 'saturated' | 'skip' | 'unknown';
+  confidence: 'high' | 'medium' | 'low';
+  reasons: string[];
+  gpsr: boolean;
+  adLibraryUrl: string;
+  queriesUsed: string[];
+}
+
+interface MarketScan {
+  scannedAt: string;
+  sourceCountry: string;
+  productName: string;
+  best: string | null;
+  verdicts: CountryVerdict[];
+  cost: { apifyAds: number; apifyUsd: number };
+}
+
+/* Live progress while the client walks the country list. */
+interface ScanProgress {
+  done: number;
+  total: number;
+  current: string;
 }
 
 interface RejectionStats {
@@ -179,6 +218,91 @@ function StatCard({ label, value, accent }: { label: string; value: number | str
         style={{ color: accent ? 'var(--accent)' : 'var(--text)' }}
       >
         {value}
+      </div>
+    </div>
+  );
+}
+
+/* ─── Best-market cell ──────────────────────────────────────────
+   Four states, and keeping them visually distinct is the point of the
+   whole feature: not scanned, scanning, scanned-with-a-winner, and
+   scanned-with-no-winner. The last one is a real result — "we checked
+   every market and none of them are worth it" — so it must not look
+   like the first.
+   ─────────────────────────────────────────────────────────────── */
+function BestMarketCell({
+  scan, progress, fallback, onScan,
+}: {
+  scan?: MarketScan;
+  progress?: ScanProgress;
+  fallback: string;
+  onScan: () => void;
+}) {
+  if (progress) {
+    return (
+      <div className="text-xs" style={{ color: 'var(--accent)' }}>
+        <div className="font-medium">{FLAG[progress.current] ?? ''} {progress.current}…</div>
+        <div style={{ color: 'var(--text-muted)' }}>{progress.done}/{progress.total}</div>
+      </div>
+    );
+  }
+
+  if (!scan) {
+    return (
+      <div>
+        <button
+          onClick={e => { e.stopPropagation(); onScan(); }}
+          className="s-btn s-btn-xs s-btn-accent-outline"
+          title="Check every other market for competing ads and search demand"
+        >
+          🌍 Scan
+        </button>
+        {fallback && (
+          <div className="text-[10px] mt-1" style={{ color: 'var(--text-muted)' }}>
+            {fallback}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (!scan.best) {
+    const allUnknown = scan.verdicts.every(v => v.verdict === 'unknown');
+    return (
+      <div
+        className="text-xs"
+        title={allUnknown
+          ? 'Every lookup failed — this is not a result, retry it'
+          : scan.verdicts.map(v => `${v.country}: ${v.verdict}`).join(', ')}
+      >
+        <span style={{ color: allUnknown ? 'var(--text-muted)' : '#ef4444' }}>
+          {allUnknown ? '⚪ lookup failed' : '🔴 no gap found'}
+        </span>
+      </div>
+    );
+  }
+
+  const top = scan.verdicts.find(v => v.country === scan.best)!;
+  const cfg = VERDICT_CONFIG[top.verdict] ?? VERDICT_CONFIG.unknown;
+
+  return (
+    <div title={top.reasons.join(' · ')}>
+      <div
+        className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold"
+        style={{ background: cfg.bg, color: cfg.color }}
+      >
+        {FLAG[top.country] ?? ''} {top.country} {cfg.label}
+      </div>
+      <div className="text-[10px] mt-1 flex items-center gap-1" style={{ color: 'var(--text-muted)' }}>
+        <span>{top.score}</span>
+        {/* Confidence is surfaced, not hidden: a GO built on an
+            untranslated query is exactly the false gap this warns about. */}
+        {top.confidence !== 'high' && (
+          <span title="Lower confidence — see reasons" style={{ color: '#f59e0b' }}>
+            ⚠ {top.confidence}
+          </span>
+        )}
+        {top.gpsr && <span title="EU GPSR: Responsible Person required">⚖</span>}
       </div>
     </div>
   );
@@ -428,6 +552,8 @@ export default function NicheScraperPage() {
   const [addedToPool, setAddedToPool] = useState<Set<string>>(new Set());
   const [search, setSearch] = useState('');
   const [twoPass, setTwoPass] = useState(false);
+  const [marketScans, setMarketScans] = useState<Record<string, MarketScan>>({});
+  const [scanProgress, setScanProgress] = useState<Record<string, ScanProgress>>({});
 
   const pollUntilDone = useCallback(async (runId: string): Promise<string> => {
     for (;;) {
@@ -539,7 +665,110 @@ export default function NicheScraperPage() {
     }
   }, [market, niche, twoPass, pollUntilDone]);
 
+  /* ─── Market gap scan ──────────────────────────────────────────
+     Drives lib/market-gap.ts one country at a time.
+
+     The loop lives here, in the browser, rather than in the route,
+     because Vercel Hobby kills a function at 60s and five countries
+     cannot finish inside one. Looping client-side means each request
+     is a self-contained country, a slow market cannot take the others
+     down with it, and the row fills in as results land instead of
+     hanging on a single long request.
+
+     Sequential, not Promise.all: parallel requests would start five
+     Apify runs at once and Google Trends rate-limits hard under
+     concurrency. The whole scan is ~5 short requests, not one long one.
+     ────────────────────────────────────────────────────────────── */
+  const handleMarketScan = useCallback(async (product: MetaProduct) => {
+    const post = async (payload: Record<string, unknown>) => {
+      const res = await fetch('/api/niche-scraper/market-scan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`);
+      return res.json();
+    };
+
+    /* Product name is the ad headline — long, brand-laden, and useless
+       as a search term. Take the leading noun phrase, which is what the
+       Ad Library actually matches on. */
+    const query = product.name.split(/[|,–—-]/)[0].trim().slice(0, 60) || product.name;
+
+    try {
+      const plan = await post({
+        action: 'plan',
+        query,
+        name: product.name,
+        image: product.image,
+        sourceCountry: product.currentMarketplace || market,
+      }) as {
+        countries: string[];
+        terms: Record<string, string[]>;
+        imageHash: string | null;
+      };
+
+      const verdicts: CountryVerdict[] = [];
+      let apifyAds = 0;
+
+      for (let i = 0; i < plan.countries.length; i++) {
+        const country = plan.countries[i];
+        setScanProgress(prev => ({
+          ...prev,
+          [product.id]: { done: i, total: plan.countries.length, current: country },
+        }));
+
+        try {
+          const r = await post({
+            action: 'scan',
+            query,
+            name: product.name,
+            country,
+            imageHash: plan.imageHash,
+            terms: plan.terms?.[country],
+          }) as { verdict: CountryVerdict; apifyAds: number };
+          verdicts.push(r.verdict);
+          apifyAds += r.apifyAds ?? 0;
+        } catch (e) {
+          /* One country failing must not lose the others. Record it as
+             an explicit UNKNOWN so the UI shows a gap in coverage
+             rather than silently omitting the market. */
+          verdicts.push({
+            country, adCount: null, distinctAdvertisers: null, imageMatches: 0,
+            trendIndex: null, trendDirection: null, feasibility: 1,
+            score: null, verdict: 'unknown', confidence: 'low',
+            reasons: [`Scan failed: ${(e as Error).message}`],
+            gpsr: false, adLibraryUrl: '', queriesUsed: [query],
+          });
+        }
+      }
+
+      const { scan } = await post({
+        action: 'rank',
+        name: product.name,
+        sourceCountry: product.currentMarketplace || market,
+        verdicts,
+        apifyAds,
+      }) as { scan: MarketScan };
+
+      setMarketScans(prev => ({ ...prev, [product.id]: scan }));
+    } catch (e) {
+      setError(`Market scan failed: ${(e as Error).message}`);
+    } finally {
+      setScanProgress(prev => {
+        const next = { ...prev };
+        delete next[product.id];
+        return next;
+      });
+    }
+  }, [market]);
+
   const handleAddToPool = useCallback(async (product: MetaProduct) => {
+    /* If a gap scan was run, its winner supersedes the run's static
+       recommendation — it is the measured answer, not a heuristic. The
+       full scan travels with the product so the team can see the
+       reasoning rather than trusting a bare country code. */
+    const scan = marketScans[product.id];
     try {
       await fetch('/api/niche-scraper/pool', {
         method: 'POST',
@@ -556,7 +785,8 @@ export default function NicheScraperPage() {
           store_link: product.storeLink,
           store_domain: product.storeDomain,
           current_marketplace: product.currentMarketplace,
-          recommended_marketplace: product.recommendedMarketplace,
+          recommended_marketplace: scan?.best || product.recommendedMarketplace,
+          market_scan_json: scan ? JSON.stringify(scan) : null,
           page_name: product.pageName,
           page_likes: product.pageLikes,
           ad_copy: product.adCopy,
@@ -568,7 +798,7 @@ export default function NicheScraperPage() {
     } catch {
       // Silently fail
     }
-  }, []);
+  }, [marketScans]);
 
   const filteredProducts = products.filter(p => {
     if (signalFilter !== 'all' && p.signal !== signalFilter) return false;
@@ -777,7 +1007,7 @@ export default function NicheScraperPage() {
                   <th style={{ width: 100 }}>Supplier</th>
                   <th>Store</th>
                   <th style={{ width: 90 }}>Market</th>
-                  <th style={{ width: 110 }}>Rec. Market</th>
+                  <th style={{ width: 130 }}>Best Market</th>
                   <th style={{ width: 100 }}></th>
                 </tr>
               </thead>
@@ -878,11 +1108,15 @@ export default function NicheScraperPage() {
                         </span>
                       </td>
 
-                      {/* Recommended marketplace */}
+                      {/* Best market — live gap scan, falling back to the
+                          run's static recommendation until one is run */}
                       <td style={{ padding: '10px 12px' }}>
-                        <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                          {p.recommendedMarketplace || '—'}
-                        </span>
+                        <BestMarketCell
+                          scan={marketScans[p.id]}
+                          progress={scanProgress[p.id]}
+                          fallback={p.recommendedMarketplace || ''}
+                          onScan={() => handleMarketScan(p)}
+                        />
                       </td>
 
                       {/* Add to pool */}

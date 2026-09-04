@@ -22,8 +22,9 @@ export async function POST(req: NextRequest) {
     INSERT INTO niche_progress_pool
     (product_name, product_image, score, signal, why, ad_count, replication_count,
      days_running, store_link, store_domain, current_marketplace,
-     recommended_marketplace, page_name, page_likes, ad_copy, ad_library_url, meta_json)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     recommended_marketplace, page_name, page_likes, ad_copy, ad_library_url, meta_json,
+     market_scan_json, source_run_date)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `, [
     String(body.product_name ?? ''),
     String(body.product_image ?? ''),
@@ -42,6 +43,10 @@ export async function POST(req: NextRequest) {
     String(body.ad_copy ?? ''),
     String(body.ad_library_url ?? ''),
     String(body.meta_json ?? '{}'),
+    /* Null, not '{}', when no scan was run — the team needs to tell
+       "we checked the markets" apart from "nobody looked". */
+    body.market_scan_json ? String(body.market_scan_json) : null,
+    body.source_run_date ? String(body.source_run_date) : null,
   ]);
 
   return NextResponse.json({ ok: true });

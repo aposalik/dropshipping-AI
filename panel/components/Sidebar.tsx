@@ -9,7 +9,7 @@ import {
   LayoutDashboard, Package, TrendingUp, Search,
   Store, Video, Megaphone, Share2,
   Settings, LogOut, Users, ChevronLeft, ChevronRight,
-  Clapperboard, Warehouse, KeyRound, ImageIcon,
+  Clapperboard, Warehouse, KeyRound, ImageIcon, Moon,
 } from 'lucide-react';
 
 interface NavItem {
@@ -25,6 +25,9 @@ const NAV_ITEMS: NavItem[] = [
   { href: '/shopify-products', labelKey: 'nav.myProducts', icon: <Package size={20} />, section: 'shopify-products' },
   { href: '/products', labelKey: 'nav.viralTracker', icon: <TrendingUp size={20} />, section: 'products' },
   { href: '/niche-scraper', labelKey: 'nav.nicheScraper', icon: <Search size={20} />, section: 'niche-scraper' },
+  /* Same permission section as the manual scraper — whoever may run a
+     scrape may read the overnight results of one. */
+  { href: '/niche-auto', labelKey: 'nav.nicheAuto', icon: <Moon size={20} />, section: 'niche-scraper' },
   { href: '/store-builder', labelKey: 'nav.storeBuilder', icon: <Store size={20} />, section: 'store-builder' },
   { href: '/create-ad-videos', labelKey: 'nav.createAdVideos', icon: <Video size={20} />, section: 'create-ad-videos' },
   { href: '/ad-manager', labelKey: 'nav.adManager', icon: <Megaphone size={20} />, section: 'ad-manager' },
