@@ -9,7 +9,7 @@ import {
   LayoutDashboard, Package, TrendingUp, Search,
   Store, Video, Megaphone, Share2,
   Settings, LogOut, Users, ChevronLeft, ChevronRight,
-  Clapperboard, Warehouse, KeyRound, ImageIcon, Moon,
+  Clapperboard, Warehouse, KeyRound, ImageIcon, Moon, Cloud,
 } from 'lucide-react';
 
 interface NavItem {
@@ -31,6 +31,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: '/store-builder', labelKey: 'nav.storeBuilder', icon: <Store size={20} />, section: 'store-builder' },
   { href: '/create-ad-videos', labelKey: 'nav.createAdVideos', icon: <Video size={20} />, section: 'create-ad-videos' },
   { href: '/ad-image-generator', labelKey: 'nav.adImageGenerator', icon: <ImageIcon size={20} />, section: 'ad-image-generator' },
+  { href: '/cloudinary-library', labelKey: 'nav.cloudinaryLibrary', icon: <Cloud size={20} />, section: 'cloudinary-library' },
   { href: '/ad-manager', labelKey: 'nav.adManager', icon: <Megaphone size={20} />, section: 'ad-manager' },
   { href: '/social-media', labelKey: 'nav.socialMedia', icon: <Share2 size={20} />, section: 'social-media' },
 ];
