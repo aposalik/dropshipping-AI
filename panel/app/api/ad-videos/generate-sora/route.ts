@@ -403,6 +403,44 @@ export async function POST(req: NextRequest) {
   }).catch(e => { throw new Error(`fal.ai submit network error: ${e.message}`); });
 
   const submit = await readResponse(submitRaw);
+
+  // Content-policy fallback: fal.ai rejects images containing real human faces.
+  // Automatically retry as text-to-video (no image_url) so the scene still generates.
+  if (submit.status === 422 && hasImage && submit.text.includes('content_policy_violation')) {
+    const textEndpoint = spec.falTextId ?? spec.falImageId;
+    const textBody = spec.buildBody({
+      prompt: videoPrompt,
+      imageUrl: undefined,
+      durationSec,
+      generateAudio: generateAudio !== false,
+      aspectRatio: aspectRatio ?? '9:16',
+    });
+    const retryRaw = await fetch(`${FAL_QUEUE}/${textEndpoint}`, {
+      method: 'POST',
+      headers: falHeaders,
+      body: JSON.stringify(textBody),
+    }).catch(e => { throw new Error(`fal.ai retry network error: ${e.message}`); });
+    const retry = await readResponse(retryRaw);
+    if (retry.ok && retry.data) {
+      const retryId = retry.data['request_id'] as string | undefined;
+      if (retryId) {
+        return NextResponse.json({
+          requestId: retryId,
+          statusUrl: retry.data['status_url'],
+          responseUrl: retry.data['response_url'],
+          model: textEndpoint,
+          videoModel,
+          resolution: spec.defaultResolution,
+          status: 'IN_QUEUE',
+          warning: 'Avatar image rejected by content policy — generating without image reference',
+        });
+      }
+    }
+    return NextResponse.json({
+      error: `Avatar image rejected by fal.ai content policy (HTTP 422). Text-to-video retry also failed: ${retry.text?.slice(0, 200) ?? 'unknown'}`,
+    }, { status: 422 });
+  }
+
   if (!submit.ok || !submit.data) {
     return NextResponse.json({
       error: `fal.ai submit failed (HTTP ${submit.status}): ${submit.text.slice(0, 300)}`,
