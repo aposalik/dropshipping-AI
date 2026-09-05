@@ -404,22 +404,22 @@ export async function POST(req: NextRequest) {
 
   const submit = await readResponse(submitRaw);
 
-  // Content-policy fallback: fal.ai rejects images containing real human faces.
-  // Automatically retry as text-to-video (no image_url) so the scene still generates.
+  // Content-policy fallback: Seedance 2.0 rejects images of real human faces.
+  // Retry with Kling 1.6 Standard (image-to-video, no face restriction) using the same image.
   if (submit.status === 422 && hasImage && submit.text.includes('content_policy_violation')) {
-    const textEndpoint = spec.falTextId ?? spec.falImageId;
-    const textBody = spec.buildBody({
+    const fallbackSpec = MODEL_CATALOG['kling-1.6-std'] as FalModelSpec;
+    const fallbackBody = fallbackSpec.buildBody({
       prompt: videoPrompt,
-      imageUrl: undefined,
+      imageUrl: compositeImageUrl,
       durationSec,
       generateAudio: generateAudio !== false,
       aspectRatio: aspectRatio ?? '9:16',
     });
-    const retryRaw = await fetch(`${FAL_QUEUE}/${textEndpoint}`, {
+    const retryRaw = await fetch(`${FAL_QUEUE}/${fallbackSpec.falImageId}`, {
       method: 'POST',
       headers: falHeaders,
-      body: JSON.stringify(textBody),
-    }).catch(e => { throw new Error(`fal.ai retry network error: ${e.message}`); });
+      body: JSON.stringify(fallbackBody),
+    }).catch(e => { throw new Error(`fal.ai fallback network error: ${e.message}`); });
     const retry = await readResponse(retryRaw);
     if (retry.ok && retry.data) {
       const retryId = retry.data['request_id'] as string | undefined;
@@ -428,16 +428,16 @@ export async function POST(req: NextRequest) {
           requestId: retryId,
           statusUrl: retry.data['status_url'],
           responseUrl: retry.data['response_url'],
-          model: textEndpoint,
-          videoModel,
-          resolution: spec.defaultResolution,
+          model: fallbackSpec.falImageId,
+          videoModel: 'kling-1.6-std',
+          resolution: fallbackSpec.defaultResolution,
           status: 'IN_QUEUE',
-          warning: 'Avatar image rejected by content policy — generating without image reference',
+          warning: 'Seedance 2.0 rejected avatar face — switched to Kling 1.6 Standard (image-to-video)',
         });
       }
     }
     return NextResponse.json({
-      error: `Avatar image rejected by fal.ai content policy (HTTP 422). Text-to-video retry also failed: ${retry.text?.slice(0, 200) ?? 'unknown'}`,
+      error: `Avatar image rejected by Seedance 2.0 content policy. Kling fallback also failed: ${retry.text?.slice(0, 200) ?? 'unknown'}`,
     }, { status: 422 });
   }
 
