@@ -30,6 +30,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: '/niche-auto', labelKey: 'nav.nicheAuto', icon: <Moon size={20} />, section: 'niche-scraper' },
   { href: '/store-builder', labelKey: 'nav.storeBuilder', icon: <Store size={20} />, section: 'store-builder' },
   { href: '/create-ad-videos', labelKey: 'nav.createAdVideos', icon: <Video size={20} />, section: 'create-ad-videos' },
+  { href: '/ad-image-generator', labelKey: 'nav.adImageGenerator', icon: <ImageIcon size={20} />, section: 'ad-image-generator' },
   { href: '/ad-manager', labelKey: 'nav.adManager', icon: <Megaphone size={20} />, section: 'ad-manager' },
   { href: '/social-media', labelKey: 'nav.socialMedia', icon: <Share2 size={20} />, section: 'social-media' },
 ];
