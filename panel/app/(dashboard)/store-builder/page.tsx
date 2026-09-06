@@ -210,6 +210,7 @@ function BuildsTab() {
   const [building, setBuilding] = useState(false);
   const [buildLogs, setBuildLogs] = useState<BuildLog[]>([]);
   const [buildResult, setBuildResult] = useState<Build | null>(null);
+  const [buildError, setBuildError] = useState('');
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
@@ -220,7 +221,71 @@ function BuildsTab() {
       if (arr.filter(t => t.status === 'ready').length > 0) setSelectedTemplate(arr.filter(t => t.status === 'ready')[0]);
     });
     loadBuilds();
+    return () => {
+      if (pollRef.current) clearInterval(pollRef.current);
+    };
   }, []);
+
+  function stopPolling() {
+    if (pollRef.current) clearInterval(pollRef.current);
+    pollRef.current = null;
+  }
+
+  async function responseError(res: Response, fallback: string): Promise<string> {
+    try {
+      const data = await res.json() as { error?: string };
+      return data.error || `${fallback} (HTTP ${res.status})`;
+    } catch {
+      return `${fallback} (HTTP ${res.status})`;
+    }
+  }
+
+  async function pollBuild(buildId: number) {
+    try {
+      const res = await fetch(`/api/store-builder/builds/${buildId}`, { cache: 'no-store' });
+      if (!res.ok) throw new Error(await responseError(res, 'Could not load build progress'));
+      const { build: b, logs } = await res.json() as { build: Build; logs: BuildLog[] };
+      setBuildLogs(logs);
+      setBuildError('');
+      if (b.status === 'done' || b.status === 'failed') {
+        stopPolling();
+        setBuildResult(b);
+        setBuilding(false);
+        await loadBuilds();
+      }
+    } catch (err) {
+      // Keep polling after a transient database/network failure, but make the
+      // problem visible instead of leaving a silent spinner.
+      setBuildError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  function beginPolling(buildId: number) {
+    stopPolling();
+    void pollBuild(buildId);
+    pollRef.current = setInterval(() => { void pollBuild(buildId); }, 2000);
+  }
+
+  async function runExistingBuild(build: Build) {
+    setBuilding(true);
+    setBuildLogs([]);
+    setBuildResult(null);
+    setBuildError('Starting build…');
+    setActiveBuild(build.id);
+
+    try {
+      const runRes = await fetch(`/api/store-builder/builds/${build.id}/run`, { method: 'POST' });
+      if (!runRes.ok) throw new Error(await responseError(runRes, 'Build could not start'));
+      beginPolling(build.id);
+    } catch (err) {
+      stopPolling();
+      const message = err instanceof Error ? err.message : String(err);
+      setBuildError(message);
+      setBuildResult({ ...build, status: 'failed', error: message });
+      setBuilding(false);
+      await loadBuilds();
+    }
+  }
 
   async function loadBuilds() {
     const res = await fetch('/api/store-builder/builds').then(r => r.json()) as Build[];
@@ -266,6 +331,7 @@ function BuildsTab() {
     setBuilding(true);
     setBuildLogs([]);
     setBuildResult(null);
+    setBuildError('Creating build…');
 
     // Create build record
     const palette = selectedPaletteId === 'custom'
@@ -285,26 +351,16 @@ function BuildsTab() {
         ...palette,
       }),
     });
+    if (!createRes.ok) {
+      setBuildError(await responseError(createRes, 'Build record could not be created'));
+      setBuilding(false);
+      return;
+    }
     const build = await createRes.json() as Build;
-    if (!createRes.ok) { setBuilding(false); return; }
 
     setActiveBuild(build.id);
     await loadBuilds();
-
-    // Kick off the run
-    await fetch(`/api/store-builder/builds/${build.id}/run`, { method: 'POST' });
-
-    // Poll for status + logs
-    pollRef.current = setInterval(async () => {
-      const { build: b, logs } = await fetch(`/api/store-builder/builds/${build.id}`).then(r => r.json()) as { build: Build; logs: BuildLog[] };
-      setBuildLogs(logs);
-      if (b.status === 'done' || b.status === 'failed') {
-        clearInterval(pollRef.current!);
-        setBuildResult(b);
-        setBuilding(false);
-        await loadBuilds();
-      }
-    }, 2000);
+    await runExistingBuild(build);
   }
 
   const filteredProducts = products.filter(p =>
@@ -564,22 +620,32 @@ function BuildsTab() {
               background: 'rgba(140,180,61,0.06)', border: '1px solid rgba(140,180,61,0.2)',
               fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.6,
             }}>
-              Phase 1 build: palette applied, copy fields blank, cart working. No AI agents run yet.
+              Complete AI build: palette, product-specific copy, reviews, FAQ, and other supported theme sections are generated before upload.
             </div>
 
-            {building && buildLogs.length > 0 && (
+            {building && (
               <div style={{
                 background: 'var(--surface-2)', borderRadius: 8, padding: 12,
                 fontFamily: 'monospace', fontSize: 11, lineHeight: 1.7,
                 maxHeight: 220, overflowY: 'auto', marginBottom: 14,
                 border: '1px solid var(--border)',
               }}>
-                {buildLogs.map(l => (
-                  <div key={l.id} style={{ color: l.level === 'error' ? 'var(--danger)' : l.level === 'warn' ? '#f5a623' : 'var(--text-muted)' }}>
-                    <span style={{ opacity: 0.5 }}>[{l.step}]</span> {l.message}
-                  </div>
-                ))}
+                {buildLogs.length === 0 ? (
+                  <div style={{ color: 'var(--text-muted)' }}>{buildError || 'Starting build…'}</div>
+                ) : buildLogs.map(l => (
+                    <div key={l.id} style={{ color: l.level === 'error' ? 'var(--danger)' : l.level === 'warn' ? '#f5a623' : 'var(--text-muted)' }}>
+                      <span style={{ opacity: 0.5 }}>[{l.step}]</span> {l.message}
+                    </div>
+                  ))}
               </div>
+            )}
+
+            {!building && buildError && !buildResult && (
+              <div style={{
+                padding: '10px 12px', borderRadius: 8, marginBottom: 14,
+                background: 'rgba(248,113,113,0.1)', border: '1px solid rgba(248,113,113,0.3)',
+                color: 'var(--danger)', fontSize: 12,
+              }}>✗ {buildError}</div>
             )}
 
             {buildResult && (
@@ -642,6 +708,12 @@ function BuildsTab() {
                   )}
                   {b.status === 'failed' && b.error && (
                     <div style={{ marginTop: 6, fontSize: 11, color: 'var(--danger)' }}>{b.error.slice(0, 100)}</div>
+                  )}
+                  {(b.status === 'pending' || b.status === 'failed') && !building && (
+                    <button
+                      onClick={e => { e.stopPropagation(); setStep(4); void runExistingBuild(b); }}
+                      style={{ ...secondaryBtnStyle, padding: '6px 10px', marginTop: 8, fontSize: 11 }}
+                    >Retry build</button>
                   )}
                 </div>
               ))}

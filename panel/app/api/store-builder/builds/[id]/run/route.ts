@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { after, NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { execute } from '@/lib/db';
 import { join } from 'path';
@@ -6,9 +6,9 @@ import { analyzeThemeZip, extractAllZipFiles } from '@/lib/theme-analyzer';
 import { applyPaletteToSchema, applyWaveCouplings, checkPaletteContrast, findUnmappedColorFields, type Palette } from '@/lib/palette';
 import { themeCreate, themeFilesUpsert, deleteTheme, type ThemeFileInput } from '@/lib/shopify-graphql';
 import {
-  generateAllCopy, injectCopyIntoTemplate, injectBrandName, parseTemplateJson, toProductContext,
-  stripTemplateSections, applyPaletteToTemplateSections, repairRichtextFields,
-  validateTemplateSettings, type ParsedTemplate,
+  generateAllCopy, generateBlocksForEmptySections, injectCopyIntoTemplate, injectBrandName,
+  parseTemplateJson, toProductContext, stripTemplateSections, applyPaletteToTemplateSections,
+  repairRichtextFields, validateTemplateSettings, type ParsedTemplate,
 } from '@/lib/copy-agent';
 
 export const maxDuration = 300;
@@ -80,13 +80,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const origin = req.headers.get('origin')
     ?? `${req.headers.get('x-forwarded-proto') ?? 'https'}://${req.headers.get('host')}`;
 
-  runBuild(build, template, store, origin).catch(async (err) => {
-    const msg = err instanceof Error ? err.message : String(err);
-    await log(build.id, 'error', 'error', `Unhandled error: ${msg}`);
-    await setStatus(build.id, 'failed', { error: msg.slice(0, 500) });
-  });
+  // Register the work with Next/Vercel instead of launching an untracked
+  // promise. Vercel may freeze a function as soon as its response is sent;
+  // `after()` keeps the invocation alive for this build (up to maxDuration).
+  after(() => runBuild(build, template, store, origin));
 
-  return NextResponse.json({ ok: true, buildId: build.id, status: 'running' });
+  return NextResponse.json({ ok: true, buildId: build.id, status: 'running' }, { status: 202 });
 }
 
 async function runBuild(build: BuildRow, template: TemplateRow, store: StoreRow, panelOrigin: string) {
@@ -245,11 +244,31 @@ async function runBuild(build: BuildRow, template: TemplateRow, store: StoreRow,
     try {
       if (parsedTemplates.length > 0) {
         const copyProduct = toProductContext(product);
+        // Create the missing block skeletons first. The regular copy pass then
+        // fills reviews/FAQ/testimonials in the same model calls as the rest of
+        // each section, instead of spending extra calls after Phase 1.
+        const genReport = generateBlocksForEmptySections(spec, parsedTemplates);
+        for (const r of genReport) {
+          await log(buildId, 'copy', 'info', `Prepared ${r.generated} "${r.blockType}" block(s) for ${r.section}`);
+        }
+
         const copyResults = await generateAllCopy(copyProduct, spec, parsedTemplates);
         const filledCount = copyResults.filter(r =>
           Object.keys(r.settings).length + Object.keys(r.blockCopy).length > 0
         ).length;
         await log(buildId, 'copy', 'info', `Copy generated for ${filledCount} sections${build.brand_name ? `; brand name: "${build.brand_name}"` : ''}`);
+
+        if (genReport.length === 0) {
+          await log(buildId, 'copy', 'info', 'All block-driven sections already had blocks');
+        }
+
+        // The parsed template objects were modified in-place. Sync them back
+        // before the injection loop re-parses each file.
+        for (const pf of deltaProcessed) {
+          if (!templateKeys.includes(pf.filename) || !pf.body) continue;
+          const tmpl = parsedTemplateMap.get(pf.filename);
+          if (tmpl) pf.body = JSON.stringify(tmpl, null, 2);
+        }
 
         const failedInjection: string[] = [];
         for (const pf of deltaProcessed) {
