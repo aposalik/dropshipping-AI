@@ -378,16 +378,53 @@ async function migrate() {
   }
 }
 
-let _bootstrapped = false;
+/* Splits SCHEMA into executable statements.
+
+   Replaces a bare `SCHEMA.split(';')`, which broke on the first semicolon
+   that appeared inside a `--` comment: the chunk boundary landed mid-comment,
+   the next chunk opened with bare prose, and the parse error aborted the loop.
+   Everything declared below that comment was then silently never created —
+   four tables, five indexes — and migrate() never ran at all, which is how
+   niche_progress_pool ended up missing its ALTER TABLE columns while the rest
+   of the app looked healthy. Strip comments first, then split.
+
+   Quote-aware so a literal containing `--` would survive; none do today, but
+   the whole point of this function is that the trap must not be re-armed. */
+function splitStatements(schema: string): string[] {
+  const code = schema.split('\n').map(line => {
+    let quoted = false;
+    for (let i = 0; i < line.length; i++) {
+      if (line[i] === "'") quoted = !quoted;
+      else if (!quoted && line[i] === '-' && line[i + 1] === '-') return line.slice(0, i);
+    }
+    return line;
+  }).join('\n');
+  return code.split(';').map(s => s.trim()).filter(Boolean);
+}
+
+/* Memoised on the PROMISE, not on a boolean set before the work. The old flag
+   latched true on entry, so a throw anywhere in here left every later call
+   skipping bootstrap entirely and the database half-built for the life of the
+   process. Clearing the memo on failure lets the next request retry. */
+let _bootstrap: Promise<void> | null = null;
 
 async function bootstrap() {
-  if (_bootstrapped) return;
-  _bootstrapped = true;
-  const stmts = SCHEMA.split(';').map(s => s.trim()).filter(Boolean);
-  for (const sql of stmts) {
-    await db.execute(sql);
+  if (!_bootstrap) {
+    _bootstrap = (async () => {
+      for (const sql of splitStatements(SCHEMA)) {
+        try {
+          await db.execute(sql);
+        } catch (e) {
+          /* One malformed statement must not cost us the remaining tables or
+             the migrations — but it must be VISIBLE, not swallowed. */
+          console.error('[db] schema statement failed:', (e as Error).message,
+            '\n  at:', sql.split('\n')[0].trim());
+        }
+      }
+      await migrate();
+    })().catch((e: unknown) => { _bootstrap = null; throw e; });
   }
-  await migrate();
+  return _bootstrap;
 }
 
 // ─── Async helpers ───────────────────────────────────────────────────────────

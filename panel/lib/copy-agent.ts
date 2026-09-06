@@ -578,6 +578,81 @@ async function callCopyAgent(
   return { sectionType, settings, blockCopy };
 }
 
+// ── Phase 2: Block preparation for empty block-driven sections ───────────────
+// Sections like reviews and FAQ rely on blocks. The master theme can ship with
+// zero blocks, so prepare the required block IDs before generateAllCopy builds
+// its map. The normal section copy call then fills these blocks, avoiding a
+// second round of model calls and keeping the Vercel invocation comfortably
+// inside its duration limit.
+
+const BLOCK_GENERATION_DEFAULTS: Record<string, Record<string, number>> = {
+  'custom-customer-reviews':   { review: 6 },
+  'custom-video-testimonials': { video_card: 3 },
+};
+
+function newBlockId(): string {
+  return Math.random().toString(16).slice(2, 10).padEnd(8, '0');
+}
+
+export interface BlockGenReport {
+  section: string;
+  blockType: string;
+  generated: number;
+}
+
+export function generateBlocksForEmptySections(
+  spec: TemplateSpec,
+  templates: ParsedTemplate[],
+): BlockGenReport[] {
+  const report: BlockGenReport[] = [];
+
+  for (const template of templates) {
+    for (const section of Object.values(template.sections)) {
+      const sectionSpec = spec.sections[section.type];
+      if (!sectionSpec?.blocks) continue;
+
+      for (const [blockType, blockSpec] of Object.entries(sectionSpec.blocks)) {
+        if (blockSpec.generationForbidden) continue;
+
+        const existingCount = Object.values(section.blocks ?? {})
+          .filter(b => b.type === blockType).length;
+
+        // A declared min: 0 means "Shopify permits none", not "generate
+        // none". Prefer a positive recommendation/minimum, then our
+        // conversion defaults for optional content such as reviews.
+        const targetCount =
+          (typeof blockSpec.recommended === 'number' && blockSpec.recommended > 0
+            ? blockSpec.recommended : undefined) ??
+          (typeof blockSpec.min === 'number' && blockSpec.min > 0
+            ? blockSpec.min : undefined) ??
+          BLOCK_GENERATION_DEFAULTS[section.type]?.[blockType] ??
+          0;
+
+        if (existingCount >= targetCount || targetCount === 0) continue;
+        const toGenerate = targetCount - existingCount;
+
+        const hasCopyFields = Object.values(blockSpec.fields)
+          .some(f => f.class === 'copy' && !f.generationForbidden);
+        if (!hasCopyFields) continue;
+
+        section.blocks ??= {};
+        section.block_order ??= Object.keys(section.blocks);
+
+        for (let i = 0; i < toGenerate; i++) {
+          let id = newBlockId();
+          while (section.blocks[id]) id = newBlockId();
+          section.blocks[id] = { type: blockType, settings: {} };
+          section.block_order.push(id);
+        }
+
+        report.push({ section: section.type, blockType, generated: toGenerate });
+      }
+    }
+  }
+
+  return report;
+}
+
 // ── Brand name injection ──────────────────────────────────────────────────────
 // Writes the brand name ONLY to fields on this explicit allowlist.
 // Other class:"brand" fields in the spec (legal_links, desktop_columns, tag, etc.)
