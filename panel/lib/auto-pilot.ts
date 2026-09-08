@@ -49,6 +49,13 @@ export const SOURCE_ROTATION: CountryCode[] = ['US', 'GB', 'DE', 'AU', 'CA', 'FR
 
 export type Step =
   | 'discover_start' | 'discover_wait' | 'discover_analyze'
+  /* TikTok runs alongside Meta discovery and is cross-referenced against
+     it here — cross-referenced, not merged: the two lists stay separate
+     and only exchange a badge. Its own step rather than a tail of
+     discover_analyze because it waits on a second Apify run: folding the
+     poll into the Meta step would either block against the 55s cap or
+     discard a run that simply had not finished. */
+  | 'tiktok_crossref'
   | 'localize' | 'scan' | 'finalize';
 
 export type JobStatusName = 'pending' | 'running' | 'done' | 'failed';

@@ -20,6 +20,26 @@ export type LogoPosition =
   | 'bottom-left' | 'bottom-center' | 'bottom-right'
   | 'none';
 
+/*
+ * How the plate behind the copy is built. Until this existed every reference
+ * was forced through "photorealistic photograph + gradient scrim", so a flat
+ * brand ad — solid background, decorative shapes, a cut-out subject — was
+ * literally unrepresentable and came back as a stock photo with a scrim.
+ */
+export type BackgroundStyle =
+  | 'photo'          // full-bleed photograph, cover-cropped (the original path)
+  | 'flat-colour'    // solid background + optional decor, no photo at all
+  | 'photo-on-flat'; // solid background + decor + a cut-out subject placed on it
+
+export type DecorStyle =
+  | 'none'
+  | 'concentric-circles'  // rings radiating from one corner
+  | 'corner-blob'         // one large soft circle bleeding off a corner
+  | 'diagonal-band';      // a wide angled stripe across the plate
+
+export type SubjectPlacement =
+  | 'full-bleed' | 'right-half' | 'left-half' | 'bottom-right' | 'bottom-center';
+
 export interface LayoutSpec {
   archetype: Archetype;
   hasHeadline: boolean;
@@ -42,6 +62,13 @@ export interface LayoutSpec {
   ctaTextColor: string;
   heroTreatment: string;       // free text, feeds the image prompt only
   detailedDescription: string;
+
+  backgroundStyle: BackgroundStyle;
+  backgroundColor: string;     // used by flat-colour / photo-on-flat
+  decorStyle: DecorStyle;
+  decorColor: string;
+  subjectPlacement: SubjectPlacement;
+  subjectScale: number;        // fraction of canvas width the subject occupies
 }
 
 /** PrepLarge house style — used only when the user gives no reference. */
@@ -67,6 +94,12 @@ export const HOUSE_SPEC: LayoutSpec = {
   ctaTextColor: '#FFFFFF',
   heroTreatment: 'cinematic photorealistic logistics scene, deep contrast, professional lighting',
   detailedDescription: '',
+  backgroundStyle: 'photo',
+  backgroundColor: '#0B1220',
+  decorStyle: 'none',
+  decorColor: '#F97316',
+  subjectPlacement: 'full-bleed',
+  subjectScale: 0.62,
 };
 
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
@@ -87,7 +120,18 @@ export function normalizeSpec(raw: unknown): LayoutSpec {
     'stacked-text-top', 'stacked-text-bottom',
   ] as const, 'text-over-photo');
 
-  const light = bool(r.isLightBackground, false);
+  const bg = pick(r.backgroundStyle, [
+    'photo', 'flat-colour', 'photo-on-flat',
+  ] as const, 'photo');
+
+  /*
+   * On a flat plate the background colour is KNOWN, so guessing at brightness
+   * is pointless — measure it. Getting this wrong on a photo merely dulls the
+   * scrim; getting it wrong on a flat plate paints white text onto white.
+   */
+  const bgCol = col(r.backgroundColor, bg === 'photo' ? '#0B1220' : '#0E4C92');
+  const measuredLight = bg === 'photo' ? false : luma(...hexToRgb(bgCol)) > 150;
+  const light = bool(r.isLightBackground, measuredLight);
 
   return {
     archetype,
@@ -118,6 +162,17 @@ export function normalizeSpec(raw: unknown): LayoutSpec {
     ctaTextColor:  col(r.ctaTextColor,  '#FFFFFF'),
     heroTreatment: typeof r.heroTreatment === 'string' ? r.heroTreatment : HOUSE_SPEC.heroTreatment,
     detailedDescription: typeof r.detailedDescription === 'string' ? r.detailedDescription : '',
+
+    backgroundStyle: bg,
+    backgroundColor: bgCol,
+    decorStyle: pick(r.decorStyle, [
+      'none', 'concentric-circles', 'corner-blob', 'diagonal-band',
+    ] as const, 'none'),
+    decorColor: col(r.decorColor, '#FFFFFF'),
+    subjectPlacement: pick(r.subjectPlacement, [
+      'full-bleed', 'right-half', 'left-half', 'bottom-right', 'bottom-center',
+    ] as const, bg === 'photo' ? 'full-bleed' : 'right-half'),
+    subjectScale: num(r.subjectScale, 0.25, 1.0, 0.62),
   };
 }
 
@@ -293,6 +348,87 @@ function drawOverlay(ctx: SKRSContext2D, spec: LayoutSpec, w: number, h: number)
   ctx.fillStyle = grad; ctx.fillRect(0, 0, w, h);
 }
 
+/*
+ * Background decoration for flat plates. Deliberately three simple, generic
+ * families rather than an attempt to reproduce any particular brand's system:
+ * the point is that a flat ad reads as *designed* rather than as a bare colour
+ * field, and a wrong-but-tasteful shape costs far less than a photo-with-scrim
+ * where the reference had no photo at all.
+ */
+function drawDecor(ctx: SKRSContext2D, spec: LayoutSpec, w: number, h: number) {
+  if (spec.decorStyle === 'none') return;
+  const [r, g, b] = hexToRgb(spec.decorColor);
+  ctx.save();
+
+  switch (spec.decorStyle) {
+    case 'concentric-circles': {
+      // Anchored off-canvas so the rings read as an infinite field rather than
+      // as a bullseye someone centred badly.
+      const cx = w * 1.02, cy = h * 0.16;
+      ctx.lineWidth = Math.max(2, w * 0.004);
+      for (let i = 1; i <= 7; i++) {
+        ctx.strokeStyle = `rgba(${r},${g},${b},${0.20 - i * 0.02})`;
+        ctx.beginPath();
+        ctx.arc(cx, cy, w * 0.16 * i, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      break;
+    }
+    case 'corner-blob':
+      ctx.fillStyle = `rgba(${r},${g},${b},0.14)`;
+      ctx.beginPath();
+      ctx.arc(w * -0.05, h * 1.02, w * 0.62, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    case 'diagonal-band':
+      ctx.fillStyle = `rgba(${r},${g},${b},0.12)`;
+      ctx.translate(w * 0.5, h * 0.5);
+      ctx.rotate(-Math.PI / 9);
+      ctx.fillRect(-w, -h * 0.10, w * 2, h * 0.20);
+      break;
+  }
+  ctx.restore();
+}
+
+/*
+ * Knock the subject out of its plate so it can sit on the flat background.
+ *
+ * The hero prompt asks for the subject on a saturated magenta seamless, which
+ * makes this a chroma key rather than a guess: no logistics subject — person,
+ * carton, pallet, van — contains that colour, whereas white and grey studio
+ * backdrops collide with white packaging constantly. The despill step matters
+ * as much as the key: without it every edge pixel keeps a magenta rim that is
+ * glaring once the subject lands on a blue plate.
+ */
+const KEY: [number, number, number] = [255, 0, 255];
+
+export async function cutoutSubject(input: Buffer, targetWidth: number): Promise<Buffer> {
+  const { data, info } = await sharp(input).ensureAlpha().raw()
+    .toBuffer({ resolveWithObject: true });
+  const { width: w, height: h, channels } = info;
+
+  const HARD = 150, SOFT = 260;   // Manhattan distance to the key colour
+  for (let i = 0; i < data.length; i += channels) {
+    const d = Math.abs(data[i] - KEY[0]) + Math.abs(data[i + 1] - KEY[1]) + Math.abs(data[i + 2] - KEY[2]);
+    if (d <= HARD) { data[i + 3] = 0; continue; }
+    if (d < SOFT) data[i + 3] = Math.round(data[i + 3] * ((d - HARD) / (SOFT - HARD)));
+    // Despill: magenta is R and B high with G low, so clamping R and B toward
+    // green removes the fringe without touching legitimate warm or cool colour.
+    const [R, G, B] = [data[i], data[i + 1], data[i + 2]];
+    if (R > G && B > G) {
+      const cap = G + (Math.max(R, B) - G) * 0.5;
+      data[i] = Math.min(R, cap);
+      data[i + 2] = Math.min(B, cap);
+    }
+  }
+
+  return sharp(data, { raw: { width: w, height: h, channels: 4 } })
+    .png()
+    .trim({ threshold: 1 })   // drop the empty margin the key leaves behind
+    .resize({ width: Math.round(targetWidth), withoutEnlargement: false })
+    .png().toBuffer();
+}
+
 function roundRect(ctx: SKRSContext2D, x: number, y: number, w: number, h: number, r: number) {
   const rr = Math.min(r, h / 2, w / 2);
   ctx.beginPath();
@@ -307,6 +443,22 @@ function roundRect(ctx: SKRSContext2D, x: number, y: number, w: number, h: numbe
 /** Text region for each archetype, as a fraction of the canvas. */
 function textRegion(spec: LayoutSpec, w: number, h: number) {
   const m = w * 0.075;
+
+  /*
+   * On a flat plate the copy has to dodge the cut-out subject, and the subject
+   * position is known exactly — so derive the region from it rather than from
+   * the archetype, which only describes how a PHOTO is laid out.
+   */
+  if (spec.backgroundStyle !== 'photo') {
+    switch (spec.subjectPlacement) {
+      case 'right-half':    return { x: m, y: m, w: w * 0.54 - m, h: h - m * 2 };
+      case 'left-half':     return { x: w * 0.46, y: m, w: w * 0.54 - m, h: h - m * 2 };
+      case 'bottom-right':
+      case 'bottom-center': return { x: m, y: m, w: w - m * 2, h: h * 0.52 - m };
+      default:              return { x: m, y: m * 1.6, w: w - m * 2, h: h - m * 3.2 };
+    }
+  }
+
   switch (spec.archetype) {
     case 'split-text-photo':   return { x: m, y: m, w: w * 0.50 - m, h: h - m * 2 };
     case 'stacked-text-top':   return { x: m, y: m, w: w - m * 2, h: h * 0.40 - m };
@@ -335,14 +487,53 @@ export async function composePost(input: ComposeInput): Promise<Buffer> {
   const canvas = createCanvas(W, H);
   const ctx = canvas.getContext('2d');
 
-  // 1 — hero photo, cover-cropped to the exact output frame
-  const heroPng = await sharp(heroBuffer)
-    .resize(W, H, { fit: 'cover', position: 'attention' })
-    .png().toBuffer();
-  ctx.drawImage(await loadImage(heroPng), 0, 0, W, H);
+  // 1 — the plate
+  if (spec.backgroundStyle === 'photo') {
+    // Cover-crop is right for a photograph and wrong for anything composed:
+    // it silently discards ~11% going 2:3 → 3:4, which a photo survives and a
+    // laid-out graphic does not.
+    const heroPng = await sharp(heroBuffer)
+      .resize(W, H, { fit: 'cover', position: 'attention' })
+      .png().toBuffer();
+    ctx.drawImage(await loadImage(heroPng), 0, 0, W, H);
+    // 2 — legibility scrim
+    drawOverlay(ctx, spec, W, H);
+  } else {
+    ctx.fillStyle = spec.backgroundColor;
+    ctx.fillRect(0, 0, W, H);
+    drawDecor(ctx, spec, W, H);
 
-  // 2 — legibility scrim
-  drawOverlay(ctx, spec, W, H);
+    if (spec.backgroundStyle === 'photo-on-flat') {
+      try {
+        const cut = await loadImage(await cutoutSubject(heroBuffer, spec.subjectScale * W));
+        const ratio = cut.height / cut.width;
+        /*
+         * subjectScale is a WIDTH fraction, so a tall trimmed cut-out overflows
+         * the canvas vertically and the crop lands on the head — the figure's
+         * face is the one part that must never be cut. Clamp on height first and
+         * let the width follow; a subject narrower than requested still reads,
+         * a decapitated one does not.
+         */
+        const sh = Math.min(spec.subjectScale * W * ratio, H);
+        const sw = sh / ratio;
+        const [sx, sy] = (() => {
+          switch (spec.subjectPlacement) {
+            // Bottom-anchored, not centred: a cut-out figure floating clear of
+            // the bottom edge reads as a sticker, standing on it reads as a set.
+            case 'right-half':    return [W - sw * 0.98, H - sh];
+            case 'left-half':     return [W * 0.02, H - sh];
+            case 'bottom-right':  return [W - sw * 0.96, H - sh];
+            case 'bottom-center': return [(W - sw) / 2, H - sh];
+            default:              return [(W - sw) / 2, H - sh];
+          }
+        })();
+        ctx.drawImage(cut, sx, sy, sw, sh);
+      } catch {
+        // A failed key must not cost the whole post — the flat plate with its
+        // decor and copy still stands on its own.
+      }
+    }
+  }
 
   // 3 — copy blocks (only the ones the reference actually has)
   const region = textRegion(spec, W, H);
@@ -451,6 +642,79 @@ export async function composePost(input: ComposeInput): Promise<Buffer> {
   }
 
   return canvas.toBuffer('image/png');
+}
+
+/* ═══ Verification ═══════════════════════════════════════════ */
+/*
+ * Brand mode used to ship whatever came back, unchecked, on the reasoning that
+ * text drawn in code cannot be misspelled. True — and beside the point. The
+ * failures that actually occur here are all PLATE failures, and every one of
+ * them is invisible without vision: a subject keyed with a magenta fringe, a
+ * subject sitting on top of the headline, a logo landing on a busy patch, a
+ * background colour so close to the text colour that the copy disappears.
+ *
+ * All of them are fixed by regenerating the plate, which is why the corrective
+ * retry re-runs Layer 1 only and leaves the typography untouched.
+ */
+export interface BrandVerifyResult {
+  textLegible: boolean;
+  textComplete: boolean;
+  subjectClean: boolean;
+  logoClean: boolean;
+  matchesStyle: boolean;
+  pass: boolean;
+  problems: string[];
+  correction: string;
+}
+
+export function buildBrandVerifyPrompt(
+  spec: LayoutSpec,
+  copy: { headline?: string; subtext?: string; ctaText?: string },
+): string {
+  const expect = [
+    spec.hasHeadline && copy.headline ? `headline "${copy.headline}"` : '',
+    spec.hasSubtext && copy.subtext ? `subtext "${copy.subtext}"` : '',
+    spec.hasCtaButton && copy.ctaText ? `CTA button "${copy.ctaText}"` : '',
+  ].filter(Boolean).join('; ') || '(no copy blocks)';
+
+  const styleLine = spec.backgroundStyle === 'photo'
+    ? 'a full-bleed photograph with the copy laid over it'
+    : spec.backgroundStyle === 'flat-colour'
+      ? `a flat ${spec.backgroundColor} background with no photographic subject at all`
+      : `a flat ${spec.backgroundColor} background with a single cut-out subject placed on it`;
+
+  return `You are a strict quality inspector for a finished brand advertisement.
+Judge only what is actually visible. Do not be generous.
+
+EXPECTED STYLE: ${styleLine}
+EXPECTED COPY: ${expect}
+
+Check, in order:
+1. LEGIBILITY — is every line of copy clearly readable against what sits behind
+   it? Text that is low-contrast, or overlapped by the subject or by a
+   background shape, is a failure.
+2. COMPLETENESS — is any line cut off, clipped by the canvas edge, or running
+   off the side of the image?
+3. SUBJECT — if there is a cut-out subject: does it have a clean edge, or is
+   there a magenta/pink fringe, a leftover rectangle of background, a hard
+   straight cut through the body, or a visible halo? Any of these is a failure.
+   If there is no cut-out subject, answer true.
+4. LOGO — is the brand mark clearly visible and sitting on a clean enough area
+   to read? If no logo is present, answer true.
+5. STYLE MATCH — does the image actually match the expected style above? A
+   photograph where a flat background was expected is a failure.
+
+Return ONLY valid JSON:
+{
+  "textLegible": boolean,
+  "textComplete": boolean,
+  "subjectClean": boolean,
+  "logoClean": boolean,
+  "matchesStyle": boolean,
+  "pass": boolean,
+  "problems": ["short specific description of each failure"],
+  "correction": "one paragraph of extra instruction for regenerating the background plate that would fix these problems, or empty string if it passed"
+}`;
 }
 
 /** Output dimensions per Instagram format. */

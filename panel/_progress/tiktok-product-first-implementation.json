@@ -1,0 +1,42 @@
+{
+  "task": "Implement product-first TikTok Search in the Dropshipping AI Niche Scraper",
+  "completedSteps": [
+    "Added product-intent, niche-aware TikTok query builder; removed generic standalone viral searches",
+    "Added deterministic hard product gate with concrete product, demonstration, commerce, list/haul, and non-product evidence",
+    "Added bounded Claude Haiku cover classifier for one visible physical product, canonical name, category, function, problem, and confidence",
+    "Required product confidence >= 70 before TikTok clustering or popularity scoring",
+    "Changed Pass 2 seed extraction to use concrete product identities only",
+    "Changed clustering representative selection from max plays to max product confidence",
+    "Replaced max-view-dominated scoring with creator convergence, median plays, median engagement, velocity, liveness, and capped +5 top-video evidence",
+    "Normalized comments, shares, and saves from TikTok records for engagement scoring",
+    "Integrated qualification into manual TikTok results and nightly automation",
+    "Added UI product-confidence badge, function/problem/evidence details, median metrics, and rejection counters",
+    "Updated workflow documentation to v2.3",
+    "Added 13 regression tests and verified production build"
+  ],
+  "nextStep": "Run one live TikTok scan after adding Apify credit; the account had only $0.252042 remaining during research. Then review the product-qualified count and tune the 70% threshold only if evidence supports it.",
+  "outputFiles": [
+    "lib/tiktok-product-gate.ts",
+    "lib/tiktok-product-vision.ts",
+    "lib/tiktok-opportunity-score.ts",
+    "lib/tiktok-search-queries.ts",
+    "lib/tiktok-analyze.ts",
+    "lib/ad-sources/tiktok.ts",
+    "app/api/niche-scraper/run/route.ts",
+    "app/api/niche-scraper/cron/tick/route.ts",
+    "app/(dashboard)/niche-scraper/page.tsx",
+    "tests/tiktok-product-gate.test.ts",
+    "tests/tiktok-product-vision.test.ts",
+    "tests/tiktok-opportunity-score.test.ts",
+    "tests/tiktok-search-queries.test.ts",
+    "../docs/NICHE-SCRAPER-WORKFLOW-v2.md"
+  ],
+  "verification": {
+    "tests": "13 passed, 0 failed",
+    "typecheck": "passed",
+    "eslint": "0 errors; 2 pre-existing no-img-element warnings",
+    "build": "Next.js production build succeeded; 95 static pages generated",
+    "offlineLiveDatasetCheck": "Old 100-video dataset: 31 product-like prequalified, 69 rejected before popularity scoring; 56.4M generic kitchen video rejected"
+  },
+  "updatedAt": "2026-09-08T21:05:00+03:00"
+}

@@ -22,24 +22,25 @@ interface I18nCtx {
   locale: Locale;
   setLocale: (l: Locale) => void;
   t: (key: string) => string;
+  /** Translate exact static UI copy while leaving API/user/generated data untouched. */
+  tx: (source: string) => string;
 }
 
 const I18nContext = createContext<I18nCtx>({
   locale: 'en',
   setLocale: () => {},
   t: (key) => key,
+  tx: (source) => source,
 });
 
 export function LanguageProvider({ children }: { children: React.ReactNode }) {
   const [locale, setLocaleState] = useState<Locale>('en');
-  const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
     const stored = localStorage.getItem('sellora-locale') as Locale | null;
     if (stored && translations[stored]) {
       setLocaleState(stored);
     }
-    setMounted(true);
   }, []);
 
   const setLocale = useCallback((l: Locale) => {
@@ -52,12 +53,15 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
     return getNestedValue(translations[locale], key);
   }, [locale]);
 
-  if (!mounted) {
-    return <div style={{ visibility: 'hidden' }}>{children}</div>;
-  }
+  const tx = useCallback((source: string): string => {
+    const catalog = translations[locale].staticUi;
+    if (catalog == null || typeof catalog !== 'object') return source;
+    const translated = (catalog as Record<string, unknown>)[source];
+    return typeof translated === 'string' ? translated : source;
+  }, [locale]);
 
   return (
-    <I18nContext.Provider value={{ locale, setLocale, t }}>
+    <I18nContext.Provider value={{ locale, setLocale, t, tx }}>
       {children}
     </I18nContext.Provider>
   );
@@ -65,4 +69,14 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
 
 export function useTranslation() {
   return useContext(I18nContext);
+}
+
+/**
+ * Localizes a static JSX text node by exact catalog match. Dynamic values are
+ * intentionally never passed through this component, so API and user content
+ * cannot be translated accidentally.
+ */
+export function StaticText({ text }: { text: string }) {
+  const { tx } = useTranslation();
+  return <>{tx(text)}</>;
 }

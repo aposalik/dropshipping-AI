@@ -74,6 +74,8 @@ export interface CountryVerdict {
   trendDirection: TrendDirection | null;
   feasibility: number;
   score: number | null;
+  /* Null for `unknown`/`skip` — those never reach the composite. */
+  opportunity?: OpportunityParts | null;
   verdict: Verdict;
   confidence: Confidence;
   reasons: string[];
@@ -178,13 +180,88 @@ async function countMatchingAds(
    SCORING
    ═══════════════════════════════════════════════════════════════ */
 
+/* ─── The opportunity composite ──────────────────────────────────
+   The first version scored on ad COUNT and nothing else, then nudged
+   it for trend direction. Two consequences, both of which showed up in
+   real use as "it keeps recommending saturated countries":
+
+     • A crowded market with a good feasibility factor (US 1.00 x 30 =
+       30) could out-score a clean early market with a bad one
+       (FR 0.75 x 70 = 52 — fine here, but DE/FR + declining trend
+       lands at 37, and against a US 30 the gap is one nudge wide).
+     • Nothing distinguished "40 ads from 2 advertisers" (one incumbent
+       spraying budget — beatable) from "40 ads from 30 advertisers"
+       (a commodity race — not beatable). Both scored 30.
+
+   So the score is now four measured dimensions, weighted, multiplied by
+   feasibility LAST. The dimensions answer the five things asked for:
+   strong demand, product/ad performance, manageable competition, low
+   saturation, and room to actually enter.
+
+   Every part is "higher is better" so the composite reads in one
+   direction, and each is surfaced in the UI — a recommendation you
+   cannot interrogate is a guess with a number on it.
+   ─────────────────────────────────────────────────────────────── */
+
+export interface OpportunityParts {
+  /** Search interest: is anyone looking for this here? */
+  demand: number;
+  /** How few competing ads are running. */
+  competition: number;
+  /** How few INDEPENDENT sellers hold the market. */
+  saturation: number;
+  /** Whether the winning creative is already running here. */
+  headroom: number;
+}
+
+const WEIGHTS = { demand: 0.35, competition: 0.30, saturation: 0.20, headroom: 0.15 };
+
+/** Search demand, 0-100. Trends already returns a 0-100 relative index;
+ *  direction is a modifier because a rising 40 is a better bet than a
+ *  flat 60 that has already peaked. */
+function demandPart(trend: TrendResult | null): number {
+  if (!trend) return 40;   // unknown ≠ zero; a neutral prior, and confidence drops to 'low' anyway
+  let d = Math.max(0, Math.min(100, trend.index));
+  if (trend.direction === 'rising') d = Math.min(100, d + 15);
+  if (trend.direction === 'declining') d = Math.max(0, d - 25);
+  return d;
+}
+
+/** Competing ad supply, inverted. Fully open market = 100. */
+function competitionPart(adCount: number): number {
+  if (adCount === 0) return 100;
+  if (adCount <= EARLY_MAX) return 85 - (adCount - 1) * 3;      // 85 → 64
+  return Math.max(5, 60 - (adCount - EARLY_MAX) * 1.5);          // 60 → 5
+}
+
+/** Independent sellers, inverted. This is the part that separates
+ *  "one incumbent outspending everyone" from "a commodity everybody
+ *  already sells" — the same ad count, opposite businesses. */
+function saturationPart(advertisers: number | null, adCount: number): number {
+  if (adCount === 0) return 100;
+  if (advertisers === null) return 55;    // measured ads but unmeasured sellers: neutral, not free
+  if (advertisers <= 1) return 85;
+  if (advertisers <= 3) return 70;
+  return Math.max(5, 100 - advertisers * 8);
+}
+
+/** Creative headroom. An image match means the exact winning creative
+ *  is ALREADY running there, so entering means being the copy of a copy
+ *  — the worst position in a market that otherwise looks open. */
+function headroomPart(imageMatches: number): number {
+  if (imageMatches <= 0) return 100;
+  return Math.max(20, 100 - imageMatches * 15);
+}
+
 export function scoreCountry(v: {
   adCount: number | null;
   trend: TrendResult | null;
   feasibility: number;
-}): { score: number | null; verdict: Verdict } {
+  distinctAdvertisers?: number | null;
+  imageMatches?: number;
+}): { score: number | null; verdict: Verdict; parts: OpportunityParts | null } {
   /* A failed lookup is not an empty market. Never let it score. */
-  if (v.adCount === null) return { score: null, verdict: 'unknown' };
+  if (v.adCount === null) return { score: null, verdict: 'unknown', parts: null };
 
   const demandKnown = v.trend !== null;
   const hasDemand = demandKnown && v.trend!.index >= TREND_FLOOR;
@@ -192,24 +269,50 @@ export function scoreCountry(v: {
   if (v.adCount === 0 && GAP_REQUIRES_DEMAND && !hasDemand) {
     /* Measured absence of demand ⇒ dead market. Unmeasured demand ⇒
        we simply do not know, and an empty ad field on its own is not
-       evidence of anything. */
+       evidence of anything. Unchanged: this gate runs BEFORE the
+       composite, because no weighting should be able to talk a market
+       with proven zero demand back into a recommendation. */
     return demandKnown
-      ? { score: 10, verdict: 'skip' }
-      : { score: null, verdict: 'unknown' };
+      ? { score: 10, verdict: 'skip', parts: null }
+      : { score: null, verdict: 'unknown', parts: null };
   }
 
-  let base: number;
+  /* Verdict bands stay keyed to ad count — they are the vocabulary the
+     UI and the user already share. What changed is that the band no
+     longer IS the score, it only labels it. */
   let verdict: Verdict;
-  if (v.adCount === 0)              { base = 90; verdict = 'go'; }
-  else if (v.adCount <= EARLY_MAX)  { base = 70; verdict = 'early'; }
-  else                              { base = 30; verdict = 'saturated'; }
+  if (v.adCount === 0)              verdict = 'go';
+  else if (v.adCount <= EARLY_MAX)  verdict = 'early';
+  else                              verdict = 'saturated';
 
-  if (v.trend?.direction === 'rising') base += 10;
-  if (v.trend?.direction === 'declining') base -= 20;
+  const parts: OpportunityParts = {
+    demand: Math.round(demandPart(v.trend)),
+    competition: Math.round(competitionPart(v.adCount)),
+    saturation: Math.round(saturationPart(v.distinctAdvertisers ?? null, v.adCount)),
+    headroom: Math.round(headroomPart(v.imageMatches ?? 0)),
+  };
 
-  const score = Math.max(0, Math.min(100, Math.round(base * v.feasibility)));
-  return { score, verdict };
+  const composite =
+      parts.demand * WEIGHTS.demand
+    + parts.competition * WEIGHTS.competition
+    + parts.saturation * WEIGHTS.saturation
+    + parts.headroom * WEIGHTS.headroom;
+
+  /* Feasibility multiplies at the very end, so a legally awkward market
+     is penalised proportionally rather than being knocked out — GPSR is
+     a cost, not a disqualification. */
+  const score = Math.max(0, Math.min(100, Math.round(composite * v.feasibility)));
+  return { score, verdict, parts };
 }
+
+/* Recommendation order. Tier beats score, always: an `early` market can
+   never lose to a `saturated` one on points, which is precisely the
+   complaint the composite alone would not have fixed — a US saturated
+   market with strong demand can out-point a French early one, and
+   "highest score wins" would then hand back the saturated country. */
+const VERDICT_TIER: Record<Verdict, number> = {
+  go: 0, early: 1, saturated: 2, skip: 3, unknown: 4,
+};
 
 /* ═══════════════════════════════════════════════════════════════
    ORCHESTRATION
@@ -272,8 +375,14 @@ export async function scanCountry(
   const trend = await getTrendCached(target.query, country);
   if (!trend) reasons.push('Demand unknown — Trends lookup failed');
 
-  /* ── verdict ── */
-  const { score, verdict } = scoreCountry({ adCount, trend, feasibility: feas.factor });
+  /* ── verdict ──
+     `advertisers` and `imageMatches` were already measured above and
+     were being thrown away before the scorer saw them; they are the
+     saturation and headroom dimensions. */
+  const { score, verdict, parts } = scoreCountry({
+    adCount, trend, feasibility: feas.factor,
+    distinctAdvertisers: advertisers, imageMatches,
+  });
 
   /* ── confidence ──
      A clean GO on an untranslated query is the classic false gap, so a
@@ -296,6 +405,15 @@ export async function scanCountry(
     reasons.push(`${adCount} competing ad${adCount === 1 ? '' : 's'}`
       + (advertisers ? ` from ${advertisers} advertiser${advertisers === 1 ? '' : 's'}` : ''));
   }
+  /* Concentration is the difference between "one incumbent" and "a
+     commodity". Say it explicitly — it is the least obvious of the four
+     dimensions and the one that most often flips a decision. */
+  if (adCount !== null && adCount > EARLY_MAX && advertisers !== null && advertisers <= 2) {
+    reasons.push(`Busy but concentrated — ${advertisers} advertiser${advertisers === 1 ? '' : 's'} hold${advertisers === 1 ? 's' : ''} the market`);
+  }
+  if (imageMatches > 0) {
+    reasons.push(`Winning creative already running here (${imageMatches} match${imageMatches === 1 ? '' : 'es'}) — little angle headroom`);
+  }
   if (feas.note) reasons.push(feas.note);
 
   return {
@@ -309,6 +427,7 @@ export async function scanCountry(
       trendDirection: trend?.direction ?? null,
       feasibility: feas.factor,
       score,
+      opportunity: parts,
       verdict,
       confidence,
       reasons,
@@ -354,13 +473,18 @@ export function buildScan(
   verdicts: CountryVerdict[],
   apifyAds: number,
 ): MarketScan {
-  /* Best = highest scoring real verdict. `unknown` is never eligible,
-     no matter how it sorts — that is the whole point of keeping its
-     score null rather than 0. `skip` is excluded too: a measured dead
-     market is a real answer, but it is never a recommendation. */
+  /* Best = the best OPPORTUNITY, not the highest number. `unknown` is
+     never eligible, no matter how it sorts — that is the whole point of
+     keeping its score null rather than 0. `skip` is excluded too: a
+     measured dead market is a real answer, but never a recommendation.
+
+     Tier first, score second. Without the tier, a high-demand saturated
+     market outranks a quiet early one on points and the feature hands
+     back exactly the crowded country the user is trying to avoid. */
   const ranked = verdicts
     .filter(v => v.score !== null && v.verdict !== 'unknown' && v.verdict !== 'skip')
-    .sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+    .sort((a, b) =>
+      (VERDICT_TIER[a.verdict] - VERDICT_TIER[b.verdict]) || ((b.score ?? 0) - (a.score ?? 0)));
 
   return {
     scannedAt: new Date().toISOString(),

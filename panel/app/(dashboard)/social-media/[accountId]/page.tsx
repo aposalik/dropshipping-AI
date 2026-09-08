@@ -1,4 +1,5 @@
 'use client';
+import { StaticText, useTranslation } from '@/lib/i18n';
 import { useState, useEffect, use } from 'react';
 import { useRouter } from 'next/navigation';
 
@@ -57,11 +58,11 @@ const svc = (s: string) => SVC[s?.toLowerCase()] ?? { icon: '◉', color: '#8CB4
    Multi-line "Views Over Time" chart
    ──────────────────────────────────────────────── */
 function ViewsOverTimeChart({ data, loading }: { data: ChannelData[]; loading: boolean }) {
+  const { locale } = useTranslation();
   if (loading) {
     return (
       <div style={{ height: 180, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
-        Loading chart data...
-      </div>
+        <StaticText text={"Loading chart data..."} /></div>
     );
   }
 
@@ -77,8 +78,7 @@ function ViewsOverTimeChart({ data, loading }: { data: ChannelData[]; loading: b
     return (
       <div style={{ height: 160, display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: 8, color: 'var(--text-muted)', fontSize: 13 }}>
         <div style={{ fontSize: 28, opacity: 0.2 }}>◈</div>
-        No post data yet — impressions will appear here once posts are sent.
-      </div>
+        <StaticText text={"No post data yet — impressions will appear here once posts are sent."} /></div>
     );
   }
 
@@ -91,7 +91,7 @@ function ViewsOverTimeChart({ data, loading }: { data: ChannelData[]; loading: b
 
   const bucketLabels = Array.from({ length: BUCKETS }, (_, i) => {
     const d = new Date(minDate + (i + 0.5) * bucketMs);
-    return d.toLocaleDateString('en', { month: 'short', day: 'numeric' });
+    return d.toLocaleDateString(locale === 'tr' ? 'tr-TR' : 'en-US', { month: 'short', day: 'numeric' });
   });
 
   const channelLines = data
@@ -200,10 +200,10 @@ function ViewsOverTimeChart({ data, loading }: { data: ChannelData[]; loading: b
    SVG Bar Chart (per-channel analytics tab)
    ──────────────────────────────────────────────── */
 function BarChart({ posts }: { posts: Post[] }) {
+  const { locale } = useTranslation();
   if (!posts.length) return (
     <div style={{ fontSize: 13, color: 'var(--text-muted)', textAlign: 'center', padding: '32px 0' }}>
-      No post data yet.
-    </div>
+      <StaticText text={"No post data yet."} /></div>
   );
   const data = [...posts].reverse().slice(0, 14);
   const max = Math.max(...data.map(p => p.statistics?.impressions ?? 0), 1);
@@ -228,7 +228,7 @@ function BarChart({ posts }: { posts: Post[] }) {
         const x = i * (bW + gap);
         const postDateStr = post.sentAt ?? post.scheduledAt;
         const label = postDateStr
-          ? new Date(postDateStr).toLocaleDateString('en', { month: 'short', day: 'numeric' })
+          ? new Date(postDateStr).toLocaleDateString(locale === 'tr' ? 'tr-TR' : 'en-US', { month: 'short', day: 'numeric' })
           : `#${i + 1}`;
         return (
           <g key={post.id}>
@@ -250,6 +250,7 @@ function BarChart({ posts }: { posts: Post[] }) {
    Donut chart
    ──────────────────────────────────────────────── */
 function DonutChart({ segs }: { segs: { label: string; value: number; color: string }[] }) {
+  const { locale, tx } = useTranslation();
   const total = Math.max(segs.reduce((s, x) => s + x.value, 0), 1);
   const r = 34, cx = 48, cy = 48, sw = 11;
   const circ = 2 * Math.PI * r;
@@ -274,15 +275,15 @@ function DonutChart({ segs }: { segs: { label: string; value: number; color: str
           );
         })}
         {!hasData && (
-          <text x={cx} y={cy + 4} textAnchor="middle" fontSize={10} fill="rgba(255,255,255,0.2)">no data</text>
+          <text x={cx} y={cy + 4} textAnchor="middle" fontSize={10} fill="rgba(255,255,255,0.2)"><StaticText text={"no data"} /></text>
         )}
       </svg>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         {segs.map((s, i) => (
           <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12 }}>
             <div style={{ width: 9, height: 9, borderRadius: 3, background: s.color, flexShrink: 0 }} />
-            <span style={{ color: 'var(--text-muted)', minWidth: 70 }}>{s.label}</span>
-            <span style={{ fontWeight: 700 }}>{s.value.toLocaleString()}</span>
+            <span style={{ color: 'var(--text-muted)', minWidth: 70 }}>{tx(s.label)}</span>
+            <span style={{ fontWeight: 700 }}>{s.value.toLocaleString(locale === 'tr' ? 'tr-TR' : 'en-US')}</span>
           </div>
         ))}
       </div>
@@ -294,15 +295,16 @@ function DonutChart({ segs }: { segs: { label: string; value: number; color: str
    Stat tile
    ──────────────────────────────────────────────── */
 function StatTile({ label, value, color }: { label: string; value: number; color: string }) {
+  const { locale, tx } = useTranslation();
   const display = value >= 1_000_000
     ? `${(value / 1_000_000).toFixed(1)}M`
     : value >= 1000
     ? `${(value / 1000).toFixed(1)}k`
-    : value.toLocaleString();
+    : value.toLocaleString(locale === 'tr' ? 'tr-TR' : 'en-US');
   return (
     <div className="s-stat text-center">
       <div className="s-stat-value text-2xl" style={{ color }}>{display}</div>
-      <div className="s-stat-label">{label}</div>
+      <div className="s-stat-label">{tx(label)}</div>
     </div>
   );
 }
@@ -311,6 +313,7 @@ function StatTile({ label, value, color }: { label: string; value: number; color
    Main page
    ════════════════════════════════════════════════ */
 export default function AccountDashboardPage({ params }: { params: Promise<{ accountId: string }> }) {
+  const { locale, tx } = useTranslation();
   const { accountId } = use(params);
   const router = useRouter();
 
@@ -406,17 +409,15 @@ export default function AccountDashboardPage({ params }: { params: Promise<{ acc
           {initials}
         </div>
         <div>
-          <h1 style={{ fontSize: 22, fontWeight: 800, margin: 0 }}>{accountName || 'Loading...'}</h1>
+          <h1 style={{ fontSize: 22, fontWeight: 800, margin: 0 }}>{accountName || tx("Loading...")}</h1>
           {bufferEmail && <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>{bufferEmail}</div>}
         </div>
         <div className="ml-auto flex gap-2">
           <div className="s-badge s-badge-muted flex items-center gap-1.5">
             <span style={{ color: '#10b981', fontSize: 9 }}>●</span>
-            {channels.length} channel{channels.length !== 1 ? 's' : ''} connected
-          </div>
+            {channels.length} {' '}<StaticText text={"channel"} />{channels.length !== 1 ? 's' : ''} {' '}<StaticText text={"connected"} /></div>
           <button onClick={() => load(true)} className="s-btn s-btn-secondary s-btn-xs">
-            ↺ Refresh
-          </button>
+            <StaticText text="↺ Refresh" /></button>
         </div>
       </div>
 
@@ -427,7 +428,7 @@ export default function AccountDashboardPage({ params }: { params: Promise<{ acc
             className="s-pill"
             data-active={tab === t}
             style={tab === t ? { background: 'var(--accent)', color: '#fff', borderColor: 'var(--accent)' } : {}}>
-            {t === 'overview' ? '◧ Overview' : '◈ Analytics'}
+            {t === 'overview' ? tx("◧ Overview") : tx("◈ Analytics")}
           </button>
         ))}
       </div>
@@ -442,14 +443,13 @@ export default function AccountDashboardPage({ params }: { params: Promise<{ acc
       {tab === 'overview' && (
         <div>
           {loadingChannels ? (
-            <div className="s-empty"><div className="s-spinner" /><div className="s-empty-desc">Loading channels...</div></div>
+            <div className="s-empty"><div className="s-spinner" /><div className="s-empty-desc"><StaticText text={"Loading channels..."} /></div></div>
           ) : channels.length === 0 ? (
             <div className="s-empty mb-8">
               <div className="s-empty-icon">◑</div>
-              <div className="s-empty-title">No channels connected</div>
+              <div className="s-empty-title"><StaticText text={"No channels connected"} /></div>
               <div className="s-empty-desc">
-                Go to <strong>publish.buffer.com</strong> → Connect channels, then click Refresh.
-              </div>
+                <StaticText text={"Go to"} />{' '}<strong>publish.buffer.com</strong> {' '}<StaticText text={"→ Connect channels, then click Refresh."} /></div>
             </div>
           ) : (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(290px, 1fr))', gap: 16, marginBottom: 32 }}>
@@ -476,10 +476,10 @@ export default function AccountDashboardPage({ params }: { params: Promise<{ acc
 
                       <div className="flex gap-1.5 flex-wrap mb-4">
                         {ch.isDisconnected
-                          ? <span className="s-badge s-badge-danger">● Disconnected</span>
+                          ? <span className="s-badge s-badge-danger"><StaticText text={"● Disconnected"} /></span>
                           : ch.isLocked
-                          ? <span className="s-badge s-badge-warning">● Locked</span>
-                          : <span className="s-badge s-badge-success">● Active</span>
+                          ? <span className="s-badge s-badge-warning"><StaticText text={"● Locked"} /></span>
+                          : <span className="s-badge s-badge-success"><StaticText text={"● Active"} /></span>
                         }
                         {ch.timezone && (
                           <span className="s-badge s-badge-muted">
@@ -490,8 +490,7 @@ export default function AccountDashboardPage({ params }: { params: Promise<{ acc
 
                       <button onClick={() => { setTab('analytics'); loadAnalytics(ch); }}
                         style={{ width: '100%', padding: '9px 0', borderRadius: 8, border: 'none', background: s.grad, color: '#fff', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>
-                        View Analytics
-                      </button>
+                        <StaticText text={"View Analytics"} /></button>
                     </div>
                   </div>
                 );
@@ -503,8 +502,8 @@ export default function AccountDashboardPage({ params }: { params: Promise<{ acc
           {!loadingChannels && channels.length > 0 && (
             <div className="s-card" style={{ padding: '22px 26px' }}>
               <div className="flex items-baseline gap-2.5 mb-1.5">
-                <div className="text-[15px] font-bold">Views Over Time</div>
-                <div className="text-xs" style={{ color: 'var(--text-muted)' }}>impressions across all channels</div>
+                <div className="text-[15px] font-bold"><StaticText text={"Views Over Time"} /></div>
+                <div className="text-xs" style={{ color: 'var(--text-muted)' }}><StaticText text={"impressions across all channels"} /></div>
               </div>
               <ViewsOverTimeChart data={allChannelData} loading={loadingOverview} />
             </div>
@@ -531,12 +530,12 @@ export default function AccountDashboardPage({ params }: { params: Promise<{ acc
                 );
               })}
               {!selectedCh && (
-                <span className="self-center text-[13px] ml-1" style={{ color: 'var(--text-muted)' }}>← pick a channel</span>
+                <span className="self-center text-[13px] ml-1" style={{ color: 'var(--text-muted)' }}><StaticText text={"← pick a channel"} /></span>
               )}
             </div>
           )}
 
-          {loadingA && <div className="s-empty"><div className="s-spinner" /><div className="s-empty-desc">Loading analytics...</div></div>}
+          {loadingA && <div className="s-empty"><div className="s-spinner" /><div className="s-empty-desc"><StaticText text={"Loading analytics..."} /></div></div>}
           {errorA && <div className="rounded-xl p-4 text-[13px]" style={{ background: 'var(--danger-light)', border: '1px solid rgba(239,68,68,0.3)', color: 'var(--danger)' }}>{errorA}</div>}
 
           {analytics && selectedCh && (() => {
@@ -545,30 +544,29 @@ export default function AccountDashboardPage({ params }: { params: Promise<{ acc
             return (
               <>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 10, marginBottom: 18 }}>
-                  <StatTile label="Impressions" value={t.impressions} color="#8CB43D" />
-                  <StatTile label="Engagements" value={t.engagements} color="#00c2a8" />
-                  <StatTile label="Likes"        value={t.likes}       color="#e91e8c" />
-                  <StatTile label="Comments"     value={t.comments}    color="#f59e0b" />
-                  <StatTile label="Shares"       value={t.shares}      color="#10b981" />
-                  <StatTile label="Clicks"       value={t.clicks}      color="#3b82f6" />
+                  <StatTile label={tx("Impressions")} value={t.impressions} color="#8CB43D" />
+                  <StatTile label={tx("Engagements")} value={t.engagements} color="#00c2a8" />
+                  <StatTile label={tx("Likes")}        value={t.likes}       color="#e91e8c" />
+                  <StatTile label={tx("Comments")}     value={t.comments}    color="#f59e0b" />
+                  <StatTile label={tx("Shares")}       value={t.shares}      color="#10b981" />
+                  <StatTile label={tx("Clicks")}       value={t.clicks}      color="#3b82f6" />
                 </div>
 
                 <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '8px 16px', borderRadius: 24, background: 'rgba(140,180,61,0.1)', border: '1px solid rgba(140,180,61,0.25)', fontSize: 13, fontWeight: 700, color: 'var(--accent)', marginBottom: 20 }}>
-                  ◈ Engagement rate: {engRate}%
-                  <span style={{ fontWeight: 400, color: 'var(--text-muted)', fontSize: 11 }}>across {analytics.posts.length} posts</span>
+                  <StaticText text={"◈ Engagement rate:"} />{' '}{engRate}%
+                  <span style={{ fontWeight: 400, color: 'var(--text-muted)', fontSize: 11 }}><StaticText text={"across"} />{' '}{analytics.posts.length} {' '}<StaticText text={"posts"} /></span>
                 </div>
 
                 <div className="grid gap-4 mb-5" style={{ gridTemplateColumns: '1fr 260px' }}>
                   <div className="s-card" style={{ padding: '20px 22px' }}>
                     <div className="text-[13px] font-bold mb-1.5">
-                      Impressions per Post
-                      <span className="font-normal text-[11px] ml-2" style={{ color: 'var(--text-muted)' }}>last {Math.min(analytics.posts.length, 14)}</span>
+                      <StaticText text={"Impressions per Post"} /><span className="font-normal text-[11px] ml-2" style={{ color: 'var(--text-muted)' }}><StaticText text={"last"} />{' '}{Math.min(analytics.posts.length, 14)}</span>
                     </div>
                     <BarChart posts={analytics.posts} />
                   </div>
 
                   <div className="s-card" style={{ padding: '20px 22px' }}>
-                    <div className="text-[13px] font-bold mb-3.5">Engagement Mix</div>
+                    <div className="text-[13px] font-bold mb-3.5"><StaticText text={"Engagement Mix"} /></div>
                     <DonutChart segs={[
                       { label: 'Likes',    value: t.likes,    color: '#e91e8c' },
                       { label: 'Comments', value: t.comments, color: '#f59e0b' },
@@ -579,12 +577,11 @@ export default function AccountDashboardPage({ params }: { params: Promise<{ acc
                 </div>
 
                 <div className="s-info mb-5.5 text-xs">
-                  Geographic breakdown, story views, and saves → view directly in TikTok Studio / Instagram Insights / YouTube Studio.
-                </div>
+                  <StaticText text={"Geographic breakdown, story views, and saves → view directly in TikTok Studio / Instagram Insights / YouTube Studio."} /></div>
 
-                <div className="s-label mb-3">Recent Posts</div>
+                <div className="s-label mb-3"><StaticText text={"Recent Posts"} /></div>
                 {analytics.posts.length === 0 ? (
-                  <div className="s-empty"><div className="s-empty-desc">No sent posts found yet.</div></div>
+                  <div className="s-empty"><div className="s-empty-desc"><StaticText text={"No sent posts found yet."} /></div></div>
                 ) : (
                   <div className="flex flex-col gap-2">
                     {analytics.posts.slice(0, 10).map(post => {
@@ -593,11 +590,11 @@ export default function AccountDashboardPage({ params }: { params: Promise<{ acc
                         <div key={post.id} className="s-card flex gap-4 items-center" style={{ padding: '13px 16px' }}>
                           <div className="flex-1 min-w-0">
                             <div className="text-[13px] truncate mb-0.5">
-                              {post.text || <em className="opacity-40">No caption</em>}
+                              {post.text || <em className="opacity-40"><StaticText text={"No caption"} /></em>}
                             </div>
                             <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
                               {(post.sentAt ?? post.scheduledAt)
-                                ? new Date((post.sentAt ?? post.scheduledAt)!).toLocaleDateString('en', { dateStyle: 'medium' })
+                                ? new Date((post.sentAt ?? post.scheduledAt)!).toLocaleDateString(locale === 'tr' ? 'tr-TR' : 'en-US', { dateStyle: 'medium' })
                                 : post.status}
                             </div>
                           </div>
@@ -609,8 +606,8 @@ export default function AccountDashboardPage({ params }: { params: Promise<{ acc
                               { label: 'Shares',   val: s.shares ?? 0,      c: '#10b981' },
                             ].map(st => (
                               <div key={st.label} style={{ textAlign: 'center' }}>
-                                <div style={{ fontWeight: 700, fontSize: 13, color: st.c }}>{st.val.toLocaleString()}</div>
-                                <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>{st.label}</div>
+                                <div style={{ fontWeight: 700, fontSize: 13, color: st.c }}>{st.val.toLocaleString(locale === 'tr' ? 'tr-TR' : 'en-US')}</div>
+                                <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>{tx(st.label)}</div>
                               </div>
                             ))}
                           </div>
@@ -625,7 +622,7 @@ export default function AccountDashboardPage({ params }: { params: Promise<{ acc
 
           {!selectedCh && !loadingA && (
             <div className="s-empty">
-              <div className="s-empty-desc">Select a channel above to see its analytics.</div>
+              <div className="s-empty-desc"><StaticText text={"Select a channel above to see its analytics."} /></div>
             </div>
           )}
         </div>

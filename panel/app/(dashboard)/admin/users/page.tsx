@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { useTranslation } from '@/lib/i18n';
+import { useTranslation, StaticText } from '@/lib/i18n';
 import TopBar from '@/components/TopBar';
 import { Plus, Pencil, Trash2, Shield, User as UserIcon, X, Check } from 'lucide-react';
 
@@ -321,7 +321,7 @@ function UserModal({
 
           <div className="mb-4">
             <label className="block text-sm font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>
-              {t('admin.userPassword')} {user && <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(leave blank to keep)</span>}
+              {t('admin.userPassword')} {user && <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}><StaticText text={"(leave blank to keep)"} /></span>}
             </label>
             <input
               type="password"

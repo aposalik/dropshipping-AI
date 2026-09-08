@@ -244,3 +244,49 @@ create-store --handle "golden-scalp-massager" --palette "clean-white"
 # Option C: Custom colors
 create-store --handle "..." --bg "#fff" --text "#111" --button "#e05c8a"
 ```
+
+---
+
+# Sellora Ad Manager Automation v2 — Phase Plan
+
+**Status:** Planned on 2026-09-09. Waiting for Salik approval before implementation.
+
+**Docs:**
+- `docs/AD-MANAGER-AUTOMATION-WORKFLOW.md`
+- `docs/Sellora-Ad-Manager-Automation-Workflow.pdf`
+- `docs/AD-MANAGER-AUTOMATION-WORKFLOW-v2.md`
+- `docs/Sellora-Ad-Manager-Automation-Workflow-v2.pdf`
+
+## Goal
+
+Automate the hard Meta Ads Manager work for dropshipping while keeping risky money-spending decisions under human approval. Sellora should become a profit-aware advertising decision engine, not a simple rules bot.
+
+## Final Workflow
+
+Product Pool → Economics Engine → Creative Matrix → Advantage+ Campaign Builder → Tracking Health → Funnel Analytics → Confidence Engine → Recommendations → Safe Actions
+
+## Implementation Phases
+
+| Phase | Name | Outcome |
+|---|---|---|
+| 0 | Stabilize current code | Sync branch, fix build/TypeScript, confirm current Ad Manager and Meta credentials work |
+| 1 | Meta Insights Foundation | Pull campaign/adset/ad/creative insights, add deeper metrics, store snapshots |
+| 2 | Shopify + Economics Engine | Connect campaigns to products, calculate margin, break-even CPA/ROAS, reconcile Shopify vs Meta |
+| 3 | Pixel + CAPI Tracking Health | Check Pixel/CAPI, purchase events, value/currency, deduplication, discrepancies |
+| 4 | Funnel Diagnosis | Diagnose creative, traffic/site-speed, page/offer, checkout, or tracking problems |
+| 5 | Creative Testing Matrix | Track angle, hook, concept, format, creator type, CTA, offer, and performance |
+| 6 | Confidence + Recommendations | Add NOT_ENOUGH_DATA/WATCH/LIKELY_LOSER/CONFIRMED_LOSER/POTENTIAL_WINNER/CONFIRMED_WINNER states and daily action list |
+| 7 | Advantage+ Campaign Builder | Create modern Meta campaign drafts: Sales objective, Purchase optimization, Advantage+ Audience/Placements, PAUSED by default |
+| 8 | Safe Action Buttons | Pause/resume/resolve/generate creative brief, with full action logging |
+| 9 | Controlled Auto-Optimizer | Recommendation-only first, then approved auto-pause; budget scaling remains approval-based initially |
+
+## Recommended First Build Scope
+
+1. Phase 0 — stabilize current branch/build.
+2. Phase 1 — Meta insights foundation.
+3. Start Phase 2 — economics fields and break-even CPA.
+4. Start Phase 3 — tracking health card.
+5. Basic Phase 6 — recommendation states only.
+
+**Do not enable automatic budget increases in the first implementation pass.**
+

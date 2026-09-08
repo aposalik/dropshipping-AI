@@ -1,0 +1,63 @@
+{
+  "task": "Niche scraper — round 3 (Salik 2026-09-06, second 'Issues Found' brief): TikTok health/limit, two-pass default, opportunity-based Find Best Market, View All Product Ads, Product Pool, drop NL+BR. Round 2 (six fixes) in completedStepsRound2; round 1 in completedStepsRound1.",
+  "completedSteps": [
+    "Issue 1a (critical): 'Actor health fail (tiktok): field ad_archive_id missing on 5/5' was the GATE misfiring, not the actor. assertActorHealth held one hard-coded Facebook field list and the TikTok leg called it, so every healthy TikTok run threw. lib/ad-sources/apify.ts now has HealthProfile = 'facebook'|'tiktok' with per-profile HealthField[] (getter functions, dotted readPath, alternates per field because the community actor renames keys), array-aware presence test, profile-specific noun in the message. Call site lib/ad-sources/tiktok.ts passes 'tiktok'.",
+    "Issue 1b (critical): '200 selected searched ~1000'. Three stacked multipliers: two-pass ran TWO full budgets; resultsPerPage is per QUERY with an old Math.max(10,..) floor; maxProfilesPerQuery:1 buys an extra profile crawl per query. Fixed with splitTikTokBudget(total,twoPass) 60/40 (lib/tiktok-analyze.ts), planTikTokRun(terms,maxItems) sizing pages by budget/(queries x PROFILE_EXPANSION=2) and DROPPING queries rather than shrinking below MIN_RESULTS_PER_QUERY=5 (lib/ad-sources/tiktok.ts), read-side .slice(0,cap) in readTikTokDataset, and the retained &maxItems= URL fence. clampTikTokItems clamps to [20,200].",
+    "Issue 1b threading: run/route.ts POST reads body.tiktokLimit -> clamp -> splitTikTokBudget; response returns tiktokLimit/tiktokPass1Items/tiktokPass2Items/tiktokProjectedItems. GET RECOMPUTES the same split from (tiktokLimit, twoPass) query params rather than passing derived numbers around — the manual run is stateless across the client loop. tiktok-pass2 skips when pass2 < 1; tiktok-results reads with the right cap and slices to pass1+pass2. cron/tick uses CRON_TIKTOK_ITEMS = splitTikTokBudget(TIKTOK_DEFAULT_ITEMS,false).pass1 (cron is single-pass).",
+    "Issue 1b UI: TIKTOK_LIMITS = [50,100,200] select next to the TikTok toggle (only rendered when TikTok is on); tiktokLimit sent in the handleRun POST body AND as &tiktokLimit=&twoPass= on the tiktok-pass2 and tiktok-results GETs; added to the handleRun useCallback deps.",
+    "Issue 2: Two-Pass defaults ON in all three places that must agree — POST body destructure (twoPass = true), GET recompute, and useState(true) on the toggle.",
+    "Issue 3 (find best market returns saturated countries): TWO defects. (a) scoreCountry was ad-count-only — base 90/70/30 x feasibility, with demand/advertisers/imageMatches computed then discarded. Now a weighted composite: demand .35 + competition .30 + saturation .20 + headroom .15, feasibility applied LAST as a multiplier (a legal blocker degrades every dimension, it is not a term you out-vote). demandPart(null)=40 neutral prior so a failed Trends lookup does not read as 'no demand'; saturationPart rewards FEW advertisers (one incumbent is beatable, thirty are not); headroomPart penalises perceptual-hash creative matches. (b) buildScan sorted purely on the number, so a saturated market could win — VERDICT_TIER {go:0,early:1,saturated:2,skip:3,unknown:4} is now the primary sort key, score only breaks ties within a tier. The zero-ads+no-demand skip gate and the adCount===null -> score:null/unknown fail-open are preserved.",
+    "Issue 3 surfacing: OpportunityParts persisted on CountryVerdict as `opportunity`, mirrored into the page's local type, rendered in the BestMarketCell tooltip as 'demand X · competition X · saturation X · headroom X'; two new reasons (advertiser concentration when adCount > EARLY_MAX && advertisers <= 2; creative headroom when imageMatches > 0). Button relabelled 🎯 Find Best Market with an opportunity-worded tooltip; ↻ re-scan added to the success branch and a re-scan link to the no-gap branch.",
+    "Issue 4: 🔎 View All Product Ads next to 📢 View Ad in the expanded row — buildAdLibraryUrl(productSearchQuery(product), product.currentMarketplace || market || 'US'). productSearchQuery() splits the cluster title on |,–—- and takes the head noun (cluster titles are link_titles like 'Name | Brand — Free Shipping'; searching the whole string returns nothing). The SAME helper feeds handleMarketScan and the pooled allAdsUrl so the three can never drift.",
+    "Issue 5 API: app/api/niche-scraper/pool/route.ts rewritten — GET ?status= (validated, LIMIT 500); POST rejects empty product_name, duplicate-guards on lower(product_name) + ifnull(store_domain,'') returning {ok,id,duplicate:true}, returns Number(lastInsertRowid) (bigint on libSQL), writes market_scan_json as NULL not '{}' when unscanned; new PATCH for status (validated against the 5) and/or market_scan_json; DELETE unchanged.",
+    "Issue 5 client: handleAddToPool now enriches meta_json with supplier/euReach/collationDelta/hasVideo/ctaText/adVariants/platform/niche/sourceMarket/searchQuery/allAdsUrl/pooledAt, throws on !res.ok and surfaces failures via setError (was a bare catch {} — the button flipped to '✓ Added' on a save that never happened), stores the returned id in poolIds. addedToPool is keyed by LOWERCASED PRODUCT NAME, not product.id: run ids cannot be rehydrated from the DB, so the id key made '✓ Added' die on every refresh. Mount effect GETs the pool and seeds membership. Follow-on effect PATCHes market_scan_json onto an already-pooled row when a scan lands later (the common order — Find Best Market costs money and is usually the second step).",
+    "Issue 5 page: new app/(dashboard)/product-pool/page.tsx — status filter chips with live counts, expandable row with the research snapshot and the saved market scan side by side, the four saved links, optimistic status select that ROLLS BACK on a failed PATCH, delete behind a confirm. Renders exclusively from the DB and never re-derives: re-scoring a saved row against today's data would quietly rewrite the reason it was saved. Mount fetch written in promise-callback form with a liveness guard (react-hooks/set-state-in-effect is an ERROR in this repo, not a warning).",
+    "Issue 5 nav: Sidebar entry /product-pool (Warehouse icon, section 'niche-scraper' — whoever may scrape may read what they saved), nav.productPool added to locales/en.json ('Product Pool') and locales/tr.json ('Ürün Havuzu').",
+    "Issue 6: MARKETPLACE_CODES in lib/niche-analyze.ts and MARKETPLACES in the scraper page both drop NL and BR (8 UI entries: US GB DE FR AU CA IT ES). An unrecognised code still falls back to 'US' in run/route.ts so an old market=NL bookmark degrades instead of 400-ing. TARGET_COUNTRIES in market-gap.ts never contained them. Remaining NL/BR references are in the ad-video avatar/language maps — a different workflow, deliberately untouched.",
+    "docs/NICHE-SCRAPER-WORKFLOW-v2.md bumped to v2.2: new fix table, §1.1 marketplace list, §1.2 per-actor health profiles, §1.2a two-pass default, §2.1 the item-budget section with the worked 200/100/50 table, §6 rewritten with a per-row action table and the View Ad vs View All Product Ads distinction, NEW §9 the opportunity score (both defects, all four parts, the tier sort), NEW §10 the Product Pool with its load-bearing design notes."
+  ],
+  "completedStepsRound2": [
+    "TikTok actor 400 on start — maxProfilesPerQuery: 1",
+    "RDAP unknown-age penalty + self-branded-store exclusion (brand filter 5)",
+    "CJ supplier query = tail-biased product noun, accept on 2-of-3 keywords",
+    "FB and TikTok cross-referenced, NOT merged — two lists, two tabs, two scorers, pairId, no score bonus",
+    "Supplier cache TTL split by outcome: 14 d hit / 3 d empty",
+    "TikTok freshness graded off firstSeen; lastSeen a separate liveness penalty"
+  ],
+  "completedStepsRound1": [
+    "Supplier waterfall CJ -> AliExpress -> Zendrop",
+    "Hook phrases -> 6 semantic categories + day-index rotation",
+    "gateSeeds() supplier pre-check before the expensive Pass 2",
+    "assertActorHealth / readDiscoveryDataset (502 + actorHealth:false)",
+    "4 hard brand exclusions + rejected.brand counters",
+    "Settings supplier section",
+    "lib/tiktok-analyze.ts independent TikTok pipeline"
+  ],
+  "completedStepsRound3Followup": [
+    "BUG (Salik, live): 'Could not add \"...\" to the pool: HTTP 500'. ROOT CAUSE was NOT the pool route — it was lib/db.ts bootstrap(). SCHEMA was split with a bare SCHEMA.split(';'), and line 280 has a semicolon INSIDE a `--` comment ('...costs money per call; steady-state it makes the...'). The chunk boundary landed mid-comment, the next chunk opened with bare prose, db.execute threw SQL_PARSE_ERROR, and the un-caught throw aborted the loop. Because _bootstrapped was latched to true on ENTRY, every later call skipped bootstrap entirely — so the failure was invisible after the first request and the database stayed half-built for the life of the process.",
+    "BLAST RADIUS confirmed against the live Turso DB: 4 tables and 5 indexes declared below that comment were NEVER created (niche_localized_terms, niche_auto_jobs, niche_seen_products, niche_auto_results + idx_auto_jobs_status, idx_auto_jobs_date, idx_seen_fp, idx_seen_dhash, idx_auto_results_date), and migrate() never ran at all, so niche_progress_pool was missing market_scan_json / assigned_to / claimed_at / source_run_date. The pool INSERT names market_scan_json, hence 'no such column' -> 500. The nightly auto-scraper and the seen-product dedupe were silently broken by the same defect.",
+    "FIX 1 lib/db.ts: splitStatements() strips `--` line comments (quote-aware) before splitting on ';', so a semicolon in prose can never re-arm the trap. Per-statement try/catch that console.errors instead of aborting, so one bad statement cannot cost the remaining tables or the migrations. bootstrap() memoised on the PROMISE and cleared on failure, so a genuine failure retries on the next request instead of latching.",
+    "FIX 2 app/api/niche-scraper/pool/route.ts: all four verbs wrapped, fail() helper returns { error: message } with a real 500 and logs '[pool] VERB: ...'. Numeric bindings coerced through num() so a NaN can never reach the driver. req.json() guarded on both POST and PATCH. PATCH validates status BEFORE opening the try.",
+    "FIX 3 niche-scraper/page.tsx handleAddToPool: reads the JSON error body and surfaces it, so the next failure names its cause instead of 'HTTP 500'.",
+    "LIVE DB REPAIRED via _progress/repair-schema.mjs (additive only — CREATE TABLE/INDEX IF NOT EXISTS + ALTER TABLE ADD COLUMN, mirrors lib/db.ts): 4 tables + 5 indexes created, 4 columns added. Verified 0 missing, and the exact pool INSERT now succeeds (tested inside a rolled-back transaction, no junk row). Working before redeploy; the code fix makes it self-heal anyway.",
+    "Re-verified: tsc --noEmit clean, scoped eslint clean (2 pre-existing <img> warnings), next build succeeded."
+  ],
+  "nextStep": "Salik to press + Pool again — it now writes. Still outstanding from round 3: a live billed Apify run to confirm (a) the TikTok health gate passes on real data and (b) a 200 selection returns <= 200 items. Needs Salik's go-ahead — it costs money. Also worth watching: the nightly auto-scraper has never had its tables until today, so its first real run is unproven.",
+  "outputFiles": [
+    "panel/lib/ad-sources/apify.ts",
+    "panel/lib/ad-sources/tiktok.ts",
+    "panel/lib/tiktok-analyze.ts",
+    "panel/lib/market-gap.ts",
+    "panel/lib/niche-analyze.ts",
+    "panel/app/api/niche-scraper/run/route.ts",
+    "panel/app/api/niche-scraper/cron/tick/route.ts",
+    "panel/app/api/niche-scraper/pool/route.ts",
+    "panel/app/(dashboard)/niche-scraper/page.tsx",
+    "panel/app/(dashboard)/product-pool/page.tsx",
+    "panel/components/Sidebar.tsx",
+    "panel/locales/en.json",
+    "panel/locales/tr.json",
+    "docs/NICHE-SCRAPER-WORKFLOW-v2.md"
+  ],
+  "updatedAt": "2026-09-06T12:00:00.000Z"
+}

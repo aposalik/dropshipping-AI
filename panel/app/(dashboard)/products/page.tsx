@@ -1,7 +1,7 @@
 'use client';
 import { useState, useCallback, useRef } from 'react';
 import { LineChart, Line, ResponsiveContainer, Tooltip } from 'recharts';
-import { useTranslation } from '@/lib/i18n';
+import { useTranslation, StaticText } from '@/lib/i18n';
 import TopBar from '@/components/TopBar';
 
 const NICHES = [
@@ -45,6 +45,7 @@ interface Product {
 }
 
 function ScoreInfoTooltip() {
+  const { tx } = useTranslation();
   const [visible, setVisible] = useState(false);
   const rows = [
     { label: 'High profit margin (≥65%)', points: '+20', good: true },
@@ -85,15 +86,13 @@ function ScoreInfoTooltip() {
           pointerEvents: 'none',
         }}>
           <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text)', marginBottom: 6 }}>
-            How Products Are Scored
-          </div>
+            <StaticText text={"How Products Are Scored"} /></div>
           <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 10, lineHeight: 1.5 }}>
-            Every product starts at <strong style={{ color: 'var(--text)' }}>50 pts</strong>. Points are added or removed based on profitability, weight, and risk.
-          </div>
+            <StaticText text={"Every product starts at"} />{' '}<strong style={{ color: 'var(--text)' }}><StaticText text={"50 pts"} /></strong><StaticText text={". Points are added or removed based on profitability, weight, and risk."} /></div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
             {rows.map(r => (
               <div key={r.label} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-                <span style={{ fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.3 }}>{r.label}</span>
+                <span style={{ fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.3 }}>{tx(r.label)}</span>
                 <span style={{
                   fontSize: 11, fontWeight: 700, whiteSpace: 'nowrap',
                   color: r.good ? 'var(--success)' : 'var(--danger)',
@@ -105,8 +104,7 @@ function ScoreInfoTooltip() {
             marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--border)',
             fontSize: 10, color: 'var(--text-muted)', lineHeight: 1.4,
           }}>
-            Sell price = CJ cost × 3 (3× markup). Margin = profit / sell price.
-          </div>
+            <StaticText text={"Sell price = CJ cost × 3 (3× markup). Margin = profit / sell price."} /></div>
         </div>
       )}
     </div>
@@ -114,6 +112,7 @@ function ScoreInfoTooltip() {
 }
 
 function ScoreBadge({ score }: { score: number }) {
+  const { tx } = useTranslation();
   const color = score >= 75 ? 'var(--success)' : score >= 50 ? 'var(--warning)' : 'var(--danger)';
   const bg = score >= 75 ? 'rgba(52,211,153,0.12)' : score >= 50 ? 'rgba(251,191,36,0.12)' : 'rgba(248,113,113,0.12)';
   const label = score >= 75 ? 'HOT' : score >= 60 ? 'GOOD' : score >= 40 ? 'MAYBE' : 'SKIP';
@@ -122,13 +121,14 @@ function ScoreBadge({ score }: { score: number }) {
       <div style={{
         background: bg, color, border: `1px solid ${color}`,
         borderRadius: 99, padding: '2px 8px', fontSize: 10, fontWeight: 700, letterSpacing: '0.06em',
-      }}>{label}</div>
+      }}>{tx(label)}</div>
       <span style={{ color, fontWeight: 700, fontSize: 13 }}>{score}</span>
     </div>
   );
 }
 
 function TrendBadge({ trend }: { trend?: TrendData; loading?: boolean }) {
+  const { tx } = useTranslation();
   if (!trend) return null;
   const map = {
     rising: { color: 'var(--success)', bg: 'rgba(52,211,153,0.12)', icon: '↑', label: 'Rising' },
@@ -143,7 +143,7 @@ function TrendBadge({ trend }: { trend?: TrendData; loading?: boolean }) {
       background: t.bg, color: t.color, border: `1px solid ${t.color}`,
       borderRadius: 99, padding: '2px 7px', fontSize: 10, fontWeight: 700,
     }}>
-      {t.icon} {t.label} {trend.score > 0 && <span style={{ opacity: 0.7 }}>({trend.score})</span>}
+      {t.icon} {tx(t.label)} {trend.score > 0 && <span style={{ opacity: 0.7 }}>({trend.score})</span>}
     </div>
   );
 }
@@ -175,6 +175,7 @@ function ProductCard({
   product: Product;
   onCheckTrend: (id: string, keyword: string) => void;
 }) {
+  const { locale, tx } = useTranslation();
   const [imgErr, setImgErr] = useState(false);
   const margin = product.margin;
   const marginColor = margin >= 60 ? 'var(--success)' : margin >= 40 ? 'var(--warning)' : 'var(--danger)';
@@ -220,10 +221,9 @@ function ProductCard({
         {/* Pricing row */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, flexWrap: 'wrap' }}>
           <span style={{ color: 'var(--text-muted)' }}>CJ: <strong style={{ color: 'var(--text)' }}>${product.cjPrice.toFixed(2)}</strong></span>
-          <span style={{ color: 'var(--text-muted)' }}>Sell: <strong style={{ color: 'var(--success)' }}>${product.sellPrice.toFixed(2)}</strong></span>
+          <span style={{ color: 'var(--text-muted)' }}><StaticText text={"Sell:"} />{' '}<strong style={{ color: 'var(--success)' }}>${product.sellPrice.toFixed(2)}</strong></span>
           <span style={{ background: 'rgba(52,211,153,0.1)', color: marginColor, border: `1px solid ${marginColor}`, borderRadius: 99, padding: '1px 6px', fontSize: 10, fontWeight: 700 }}>
-            {margin}% margin
-          </span>
+            {margin}<StaticText text={"% margin"} /></span>
         </div>
 
         {/* CJ Stats — populated from product detail API */}
@@ -233,7 +233,7 @@ function ProductCard({
           gridTemplateColumns: '1fr 1fr 1fr', gap: 6,
         }}>
           <div style={{ textAlign: 'center' }}>
-            <div style={{ fontSize: 9, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 3 }}>Weekly Orders</div>
+            <div style={{ fontSize: 9, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 3 }}><StaticText text={"Weekly Orders"} /></div>
             {product.weeklyOrders > 0 ? (() => {
               const hot = product.weeklyOrders >= 100;
               const good = product.weeklyOrders >= 20;
@@ -242,13 +242,13 @@ function ProductCard({
             })() : <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>—</div>}
           </div>
           <div style={{ textAlign: 'center' }}>
-            <div style={{ fontSize: 9, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 3 }}>Reviews</div>
+            <div style={{ fontSize: 9, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 3 }}><StaticText text={"Reviews"} /></div>
             {product.reviewCount > 0
-              ? <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)' }}>{product.reviewCount.toLocaleString()}</div>
+              ? <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)' }}>{product.reviewCount.toLocaleString(locale === 'tr' ? 'tr-TR' : 'en-US')}</div>
               : <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>—</div>}
           </div>
           <div style={{ textAlign: 'center' }}>
-            <div style={{ fontSize: 9, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 3 }}>Rating</div>
+            <div style={{ fontSize: 9, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 3 }}><StaticText text={"Rating"} /></div>
             {product.reviewStar > 0
               ? <div style={{ fontSize: 13, fontWeight: 700, color: product.reviewStar >= 4.5 ? 'var(--success)' : product.reviewStar >= 3.5 ? 'var(--warning)' : 'var(--danger)' }}>{product.reviewStar.toFixed(1)} ★</div>
               : <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>—</div>}
@@ -257,13 +257,13 @@ function ProductCard({
 
         {/* Weight */}
         <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-          Weight: {product.weight > 0 ? `${product.weight < 1 ? `${Math.round(product.weight * 1000)}g` : `${product.weight.toFixed(2)}kg`}` : 'unknown'}
+          <StaticText text={"Weight:"} />{' '}{product.weight > 0 ? `${product.weight < 1 ? `${Math.round(product.weight * 1000)}g` : `${product.weight.toFixed(2)}kg`}` : tx("unknown")}
         </div>
 
         {/* Trends row */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           {product.trendLoading ? (
-            <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>Checking trends...</div>
+            <div style={{ fontSize: 10, color: 'var(--text-muted)' }}><StaticText text={"Checking trends..."} /></div>
           ) : product.trend && !product.trend.failed ? (
             <>
               <TrendBadge trend={product.trend} />
@@ -284,7 +284,7 @@ function ProductCard({
                 fontSize: 10, cursor: 'pointer', fontWeight: 600,
               }}
             >
-              {product.trend?.failed ? 'Trends unavailable — configure SerpAPI' : 'Check Trends'}
+              {product.trend?.failed ? tx("Trends unavailable — configure SerpAPI") : tx("Check Trends")}
             </button>
           )}
         </div>
@@ -301,11 +301,9 @@ function ProductCard({
         {/* Actions */}
         <div className="flex gap-1.5 mt-auto pt-1">
           <a href={product.url} target="_blank" rel="noopener noreferrer" className="s-btn s-btn-secondary s-btn-xs flex-1 justify-center no-underline">
-            View on CJ
-          </a>
+            <StaticText text={"View on CJ"} /></a>
           <button className="s-btn s-btn-accent-outline s-btn-xs flex-1 justify-center">
-            Add to Store
-          </button>
+            <StaticText text={"Add to Store"} /></button>
         </div>
       </div>
     </div>
@@ -313,6 +311,7 @@ function ProductCard({
 }
 
 export default function ProductsPage() {
+  const { tx } = useTranslation();
   const { t } = useTranslation();
   const [source, setSource] = useState<'cj' | 'zendrop'>('cj');
   const [niche, setNiche] = useState('all');
@@ -352,7 +351,7 @@ export default function ProductsPage() {
         });
         const ct = zdRes.headers.get('content-type') ?? '';
         if (!ct.includes('application/json')) {
-          setError('Zendrop API returned HTML — check your API base URL in Settings.');
+          setError(tx("Zendrop API returned HTML — check your API base URL in Settings."));
           setProducts([]); setHasMore(false); return;
         }
         const data = await zdRes.json();
@@ -390,11 +389,11 @@ export default function ProductsPage() {
         setHasMore(n === 'recommended' ? false : ((data as { hasMore?: boolean }).hasMore ?? incoming.length >= 50));
       }
     } catch (e: unknown) {
-      if ((e as Error).name !== 'AbortError') setError('Failed to fetch products.');
+      if ((e as Error).name !== 'AbortError') setError(tx("Failed to fetch products."));
     } finally {
       setLoading(false);
     }
-  }, [source]);
+  }, [source, tx]);
 
   const handleSearch = () => {
     setPage(1);
@@ -473,7 +472,7 @@ export default function ProductsPage() {
                 className="s-pill" data-active={source === s.id}
                 style={{ border: 'none', borderRadius: 7 }}
               >
-                {s.label}
+                {tx(s.label)}
               </button>
             ))}
           </div>
@@ -489,7 +488,7 @@ export default function ProductsPage() {
             { label: 'Avg Margin', value: `${avgMargin}%`, color: avgMargin >= 50 ? 'var(--success)' : 'var(--warning)' },
           ].map(s => (
             <div key={s.label} className="s-stat" style={{ padding: '10px 16px' }}>
-              <div className="s-stat-label" style={{ marginBottom: 2 }}>{s.label}</div>
+              <div className="s-stat-label" style={{ marginBottom: 2 }}>{tx(s.label)}</div>
               <div className="s-stat-value" style={{ fontSize: 18, color: s.color ?? 'var(--text)' }}>{s.value}</div>
             </div>
           ))}
@@ -500,7 +499,7 @@ export default function ProductsPage() {
       {source === 'cj' && <div className="flex gap-1.5 mb-4 flex-wrap">
         {NICHES.map(n => (
           <button key={n.id} onClick={() => handleNiche(n.id)} className="s-pill flex items-center gap-1.5" data-active={niche === n.id}>
-            <span>{n.icon}</span> {n.label}
+            <span>{n.icon}</span> {tx(n.label)}
           </button>
         ))}
       </div>}
@@ -508,30 +507,28 @@ export default function ProductsPage() {
       {/* Search bar */}
       <div className="flex gap-2 mb-6">
         <input
-          placeholder="Search specific product (e.g. posture corrector)..."
+          placeholder={tx("Search specific product (e.g. posture corrector)...")}
           value={search}
           onChange={e => setSearch(e.target.value)}
           onKeyDown={e => e.key === 'Enter' && handleSearch()}
           className="s-input" style={{ flex: 1, maxWidth: 420 }}
         />
         <button onClick={handleSearch} disabled={loading} className="s-btn s-btn-primary">
-          {loading ? 'Fetching...' : source === 'zendrop' ? 'Search Zendrop' : 'Search CJ'}
+          {loading ? tx("Fetching...") : source === 'zendrop' ? tx("Search Zendrop") : tx("Search CJ")}
         </button>
         {products.length > 0 && (
-          <button onClick={handleRefresh} disabled={loading} title="Bypass cache and fetch fresh results from CJ" className="s-btn s-btn-secondary">
-            Refresh
-          </button>
+          <button onClick={handleRefresh} disabled={loading} title={tx("Bypass cache and fetch fresh results from CJ")} className="s-btn s-btn-secondary">
+            <StaticText text={"Refresh"} /></button>
         )}
       </div>
 
       {/* Error */}
       {error && (
         <div className="rounded-xl p-4 mb-5 text-[13px]" style={{ background: 'var(--danger-light)', border: '1px solid rgba(239,68,68,0.3)', color: 'var(--danger)' }}>
-          <strong>Error:</strong> {error}
+          <strong><StaticText text={"Error:"} /></strong> {error}
           {error.includes('cj_email') && (
             <div className="mt-1.5 text-xs" style={{ color: 'var(--text-muted)' }}>
-              Go to <a href="/settings" style={{ color: 'var(--accent)' }}>Settings</a> and add your CJ Dropshipping email and password.
-            </div>
+              <StaticText text={"Go to"} />{' '}<a href="/settings" style={{ color: 'var(--accent)' }}><StaticText text={"Settings"} /></a> {' '}<StaticText text={"and add your CJ Dropshipping email and password."} /></div>
           )}
         </div>
       )}
@@ -539,10 +536,10 @@ export default function ProductsPage() {
       {/* Sorting key */}
       {products.length > 0 && (
         <div style={{ marginBottom: 12, fontSize: 11, color: 'var(--text-muted)', display: 'flex', gap: 16 }}>
-          <span>Sorted by score (highest first)</span>
-          <span style={{ color: 'var(--success)' }}>GREEN = 75+</span>
-          <span style={{ color: 'var(--warning)' }}>YELLOW = 50–74</span>
-          <span style={{ color: 'var(--danger)' }}>RED = below 50</span>
+          <span><StaticText text={"Sorted by score (highest first)"} /></span>
+          <span style={{ color: 'var(--success)' }}><StaticText text={"GREEN = 75+"} /></span>
+          <span style={{ color: 'var(--warning)' }}><StaticText text={"YELLOW = 50–74"} /></span>
+          <span style={{ color: 'var(--danger)' }}><StaticText text={"RED = below 50"} /></span>
         </div>
       )}
 
@@ -557,38 +554,35 @@ export default function ProductsPage() {
           <div className="text-center mt-6">
             {hasMore ? (
               <button onClick={handleLoadMore} disabled={loading} className="s-btn s-btn-secondary">
-                {loading ? 'Loading...' : 'Load More'}
+                {loading ? tx("Loading...") : tx("Load More")}
               </button>
             ) : (
               <div className="text-xs py-2.5" style={{ color: 'var(--text-muted)' }}>
-                All {products.length} products shown — try a different keyword for more results
-              </div>
+                <StaticText text={"All"} />{' '}{products.length} {' '}<StaticText text={"products shown — try a different keyword for more results"} /></div>
             )}
           </div>
         </>
       ) : !loading && !error ? (
         <div className="s-empty">
           <div className="s-empty-icon" style={{ color: 'var(--accent)' }}>◈</div>
-          <div className="s-empty-title">Find Niche Products</div>
+          <div className="s-empty-title"><StaticText text={"Find Niche Products"} /></div>
           <div className="s-empty-desc" style={{ marginBottom: 12 }}>
-            Select a niche tab or type a keyword, then click Search CJ to find scored products.
-          </div>
+            <StaticText text={"Select a niche tab or type a keyword, then click Search CJ to find scored products."} /></div>
           <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
-            Hover the <strong style={{ color: 'var(--text)' }}>?</strong> next to the page title to see how products are scored.
-          </div>
+            <StaticText text={"Hover the"} />{' '}<strong style={{ color: 'var(--text)' }}>?</strong> {' '}<StaticText text={"next to the page title to see how products are scored."} /></div>
         </div>
       ) : loading && products.length === 0 ? (
         <div className="s-empty">
           <div className="flex items-center justify-center gap-3 mb-2" style={{ color: 'var(--text-muted)' }}>
             <div className="s-spinner" />
           </div>
-          <div className="s-empty-desc">Fetching products from CJ Dropshipping...</div>
+          <div className="s-empty-desc"><StaticText text={"Fetching products from CJ Dropshipping..."} /></div>
         </div>
       ) : null}
 
       {/* Vendor info footer */}
       <div className="s-card mt-10" style={{ padding: '16px 20px' }}>
-        <div className="s-label mb-2.5">VENDOR ROADMAP</div>
+        <div className="s-label mb-2.5"><StaticText text={"VENDOR ROADMAP"} /></div>
         <div className="flex gap-4 flex-wrap">
           {[
             { name: 'CJ Dropshipping', status: 'active', detail: '5–12 day US shipping, no MOQ' },
@@ -599,7 +593,7 @@ export default function ProductsPage() {
               <div className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ background: v.status === 'active' ? 'var(--success)' : 'var(--border)' }} />
               <div>
                 <div className="text-xs font-semibold" style={{ color: v.status === 'active' ? 'var(--text)' : 'var(--text-muted)' }}>
-                  {v.name} {v.status === 'active' && <span className="s-badge s-badge-success ml-1" style={{ fontSize: 9 }}>LIVE</span>}
+                  {v.name} {v.status === 'active' && <span className="s-badge s-badge-success ml-1" style={{ fontSize: 9 }}><StaticText text={"LIVE"} /></span>}
                 </div>
                 <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{v.detail}</div>
               </div>

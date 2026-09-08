@@ -227,6 +227,18 @@ const SCHEMA = `
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
 
+  -- Domain registration dates for the brand exclusion filter.
+  -- registered_at NULL means "RDAP answered but carried no registration
+  -- event" — a cached negative. A domain that could not be looked up at
+  -- all is simply ABSENT, and the filter must read a missing row as
+  -- "unknown age, keep the product", never as "old". Registration dates
+  -- do not change, so successful rows never expire.
+  CREATE TABLE IF NOT EXISTS niche_domain_age (
+    domain        TEXT PRIMARY KEY,
+    registered_at TEXT,
+    checked_at    TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
   CREATE TABLE IF NOT EXISTS ugc_avatars (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     label       TEXT NOT NULL,

@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import TopBar from '@/components/TopBar';
-import { useTranslation } from '@/lib/i18n';
+import { useTranslation, StaticText } from '@/lib/i18n';
 import {
   Plus, Trash2, RefreshCw, X, Key, CheckCircle, AlertCircle,
   DollarSign, Zap, TrendingUp, Pencil,
@@ -70,6 +70,7 @@ function BalanceGauge({
   onRefresh: () => void;
   refreshing: boolean;
 }) {
+  const { locale, tx } = useTranslation();
   const meta = providerMeta(conn.provider);
 
   // For ElevenLabs with a fetched character balance
@@ -86,7 +87,7 @@ function BalanceGauge({
     // Use live fetched balance
     remaining = conn.balance!;
     // chars don't have a simple "funded" concept — show as raw remaining
-    displayRemaining = `${Number(remaining).toLocaleString()} chars`;
+    displayRemaining = `${Number(remaining).toLocaleString(locale === 'tr' ? 'tr-TR' : 'en-US')} ${tx('chars')}`;
     displayFunded = 'Live data';
     unit = 'chars';
     pctUsed = 0; // no denominator available without subscription limit
@@ -123,7 +124,7 @@ function BalanceGauge({
             <div style={{ width: 12, height: 12, borderRadius: '50%', background: meta.color }} />
           </div>
           <div>
-            <p style={{ margin: 0, fontWeight: 700, fontSize: 14, color: 'var(--text)' }}>{meta.label}</p>
+            <p style={{ margin: 0, fontWeight: 700, fontSize: 14, color: 'var(--text)' }}>{tx(meta.label)}</p>
             <p style={{ margin: 0, fontSize: 12, color: 'var(--text-muted)' }}>{conn.label}</p>
           </div>
         </div>
@@ -132,7 +133,7 @@ function BalanceGauge({
             <button
               onClick={onRefresh}
               disabled={refreshing}
-              title="Refresh balance"
+              title={tx("Refresh balance")}
               style={{ padding: 6, background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', borderRadius: 6 }}
             >
               <RefreshCw size={14} style={{ animation: refreshing ? 'spin 1s linear infinite' : 'none' }} />
@@ -141,7 +142,7 @@ function BalanceGauge({
           {!isCharBased && (
             <button
               onClick={onSetBudget}
-              title={conn.top_up_usd ? 'Edit funded amount' : 'Set funded amount'}
+              title={conn.top_up_usd ? tx("Edit funded amount") : 'Set funded amount'}
               style={{ padding: 6, background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', borderRadius: 6 }}
             >
               <Pencil size={14} />
@@ -153,8 +154,7 @@ function BalanceGauge({
       {/* Big remaining number */}
       <div>
         <p style={{ margin: '0 0 2px', fontSize: 11, fontWeight: 600, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'var(--text-muted)' }}>
-          Remaining
-        </p>
+          <StaticText text={"Remaining"} /></p>
         <p style={{ margin: 0, fontSize: 28, fontWeight: 700, color: remaining !== null ? (isCritical ? '#ef4444' : isLow ? '#f59e0b' : 'var(--text)') : 'var(--text-muted)' }}>
           {remaining !== null ? displayRemaining : '—'}
         </p>
@@ -163,8 +163,7 @@ function BalanceGauge({
             onClick={onSetBudget}
             style={{ marginTop: 6, background: 'none', border: 'none', cursor: 'pointer', fontSize: 12, color: meta.color, padding: 0, fontWeight: 500 }}
           >
-            + Set funded amount to track remaining
-          </button>
+            <StaticText text={"+ Set funded amount to track remaining"} /></button>
         )}
       </div>
 
@@ -181,8 +180,8 @@ function BalanceGauge({
             }} />
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--text-muted)' }}>
-            <span style={{ color: barColor, fontWeight: 500 }}>${spent.toFixed(2)} spent</span>
-            <span>of {displayFunded} funded</span>
+            <span style={{ color: barColor, fontWeight: 500 }}>${spent.toFixed(2)} {' '}<StaticText text={"spent"} /></span>
+            <span><StaticText text={"of"} />{' '}{displayFunded} {' '}<StaticText text={"funded"} /></span>
           </div>
         </>
       )}
@@ -190,9 +189,8 @@ function BalanceGauge({
       {/* ElevenLabs: chars remaining label */}
       {isCharBased && (
         <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-          Live from ElevenLabs API
-          {conn.last_checked && (
-            <span> · checked {new Date(conn.last_checked + ' UTC').toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</span>
+          <StaticText text={"Live from ElevenLabs API"} />{conn.last_checked && (
+            <span> {' '}<StaticText text={"· checked"} />{' '}{new Date(conn.last_checked + ' UTC').toLocaleTimeString(locale === 'tr' ? 'tr-TR' : 'en-GB', { hour: '2-digit', minute: '2-digit' })}</span>
           )}
         </div>
       )}
@@ -202,12 +200,12 @@ function BalanceGauge({
 
 /* ── Spend donut chart (SVG) ─────────────────────────────────────────────── */
 function DonutChart({ data }: { data: UsageByProvider[] }) {
+  const { tx } = useTranslation();
   const total = data.reduce((s, d) => s + (d.total || 0), 0);
   if (total === 0) {
     return (
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: 160, color: 'var(--text-muted)', fontSize: 13 }}>
-        No spend recorded yet
-      </div>
+        <StaticText text={"No spend recorded yet"} /></div>
     );
   }
   const R = 56; const r = 34; const cx = 80; const cy = 80;
@@ -234,14 +232,14 @@ function DonutChart({ data }: { data: UsageByProvider[] }) {
         {slices.map((s, i) => (
           <path key={i} d={arc(s.start, s.end)} fill={providerMeta(s.provider).color} opacity={0.85} />
         ))}
-        <text x={cx} y={cy - 6} textAnchor="middle" fontSize="11" fontWeight="600" fill="var(--text-muted)">Total</text>
+        <text x={cx} y={cy - 6} textAnchor="middle" fontSize="11" fontWeight="600" fill="var(--text-muted)"><StaticText text={"Total"} /></text>
         <text x={cx} y={cy + 10} textAnchor="middle" fontSize="14" fontWeight="700" fill="var(--text)">${total.toFixed(2)}</text>
       </svg>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         {slices.map((s, i) => (
           <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <div style={{ width: 10, height: 10, borderRadius: '50%', background: providerMeta(s.provider).color, flexShrink: 0 }} />
-            <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{providerMeta(s.provider).label}</span>
+            <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{tx(providerMeta(s.provider).label)}</span>
             <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)', marginLeft: 'auto', paddingLeft: 16 }}>${(s.total || 0).toFixed(2)}</span>
           </div>
         ))}
@@ -255,8 +253,7 @@ function SpendLineChart({ data }: { data: DailyPoint[] }) {
   if (data.length === 0) {
     return (
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: 100, color: 'var(--text-muted)', fontSize: 13 }}>
-        No spend data yet
-      </div>
+        <StaticText text={"No spend data yet"} /></div>
     );
   }
   const W = 560; const H = 100; const pad = 12;
@@ -293,6 +290,7 @@ function SetBudgetModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const { tx } = useTranslation();
   const meta = providerMeta(conn.provider);
   const [amount, setAmount] = useState(conn.top_up_usd?.toString() ?? '');
   const [saving, setSaving] = useState(false);
@@ -331,12 +329,11 @@ function SetBudgetModal({
         onClick={e => e.stopPropagation()}
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-          <h2 style={{ margin: 0, fontSize: 17, fontWeight: 600, color: 'var(--text)' }}>Set Funded Amount</h2>
+          <h2 style={{ margin: 0, fontSize: 17, fontWeight: 600, color: 'var(--text)' }}><StaticText text={"Set Funded Amount"} /></h2>
           <button onClick={onClose} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', padding: 4 }}><X size={20} /></button>
         </div>
         <p style={{ margin: '0 0 24px', fontSize: 13, color: 'var(--text-muted)' }}>
-          How much did you add to your <strong style={{ color: meta.color }}>{meta.label}</strong> account? The remaining balance is calculated from this minus tracked spend.
-        </p>
+          <StaticText text={"How much did you add to your"} />{' '}<strong style={{ color: meta.color }}>{meta.label}</strong> {' '}<StaticText text={"account? The remaining balance is calculated from this minus tracked spend."} /></p>
 
         <form onSubmit={handleSave}>
           <div style={{ position: 'relative', marginBottom: 20 }}>
@@ -353,14 +350,12 @@ function SetBudgetModal({
             />
           </div>
           <p style={{ margin: '0 0 20px', fontSize: 12, color: 'var(--text-muted)' }}>
-            Leave blank to stop tracking remaining balance for this key.
-          </p>
+            <StaticText text={"Leave blank to stop tracking remaining balance for this key."} /></p>
           <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end' }}>
             <button type="button" onClick={onClose} style={{ padding: '10px 20px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, cursor: 'pointer', color: 'var(--text-secondary)', fontSize: 14 }}>
-              Cancel
-            </button>
+              <StaticText text={"Cancel"} /></button>
             <button type="submit" disabled={saving} style={{ padding: '10px 20px', background: meta.color, border: 'none', borderRadius: 8, cursor: 'pointer', color: '#fff', fontSize: 14, fontWeight: 600, opacity: saving ? 0.7 : 1 }}>
-              {saving ? 'Saving…' : 'Save'}
+              {saving ? tx("Saving…") : tx("Save")}
             </button>
           </div>
         </form>
@@ -371,6 +366,7 @@ function SetBudgetModal({
 
 /* ── Add Key Modal ───────────────────────────────────────────────────────── */
 function AddKeyModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+  const { tx } = useTranslation();
   const [provider, setProvider] = useState('openai');
   const [label, setLabel] = useState('');
   const [apiKey, setApiKey] = useState('');
@@ -387,7 +383,7 @@ function AddKeyModal({ onClose, onSaved }: { onClose: () => void; onSaved: () =>
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!label.trim() || !apiKey.trim()) { setError('Label and API key are required'); return; }
+    if (!label.trim() || !apiKey.trim()) { setError(tx("Label and API key are required")); return; }
     setSaving(true); setError('');
 
     const res = await fetch('/api/admin/api-connections', {
@@ -419,42 +415,41 @@ function AddKeyModal({ onClose, onSaved }: { onClose: () => void; onSaved: () =>
         onClick={e => e.stopPropagation()}
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 24 }}>
-          <h2 style={{ margin: 0, fontSize: 18, fontWeight: 600, color: 'var(--text)' }}>Add API Key</h2>
+          <h2 style={{ margin: 0, fontSize: 18, fontWeight: 600, color: 'var(--text)' }}><StaticText text={"Add API Key"} /></h2>
           <button onClick={onClose} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', padding: 4 }}><X size={20} /></button>
         </div>
 
         <form onSubmit={handleSubmit}>
           <div style={{ marginBottom: 16 }}>
-            <label style={{ display: 'block', fontSize: 13, fontWeight: 500, color: 'var(--text-secondary)', marginBottom: 6 }}>Provider</label>
+            <label style={{ display: 'block', fontSize: 13, fontWeight: 500, color: 'var(--text-secondary)', marginBottom: 6 }}><StaticText text={"Provider"} /></label>
             <select value={provider} onChange={e => setProvider(e.target.value)} style={inputStyle}>
-              {PROVIDERS.map(p => <option key={p.value} value={p.value}>{p.label}</option>)}
+              {PROVIDERS.map(p => <option key={p.value} value={p.value}>{tx(p.label)}</option>)}
             </select>
           </div>
           <div style={{ marginBottom: 16 }}>
-            <label style={{ display: 'block', fontSize: 13, fontWeight: 500, color: 'var(--text-secondary)', marginBottom: 6 }}>Label</label>
-            <input placeholder="e.g. Main OpenAI key" value={label} onChange={e => setLabel(e.target.value)} style={inputStyle} />
+            <label style={{ display: 'block', fontSize: 13, fontWeight: 500, color: 'var(--text-secondary)', marginBottom: 6 }}><StaticText text={"Label"} /></label>
+            <input placeholder={tx("e.g. Main OpenAI key")} value={label} onChange={e => setLabel(e.target.value)} style={inputStyle} />
           </div>
           <div style={{ marginBottom: 16 }}>
-            <label style={{ display: 'block', fontSize: 13, fontWeight: 500, color: 'var(--text-secondary)', marginBottom: 6 }}>API Key</label>
+            <label style={{ display: 'block', fontSize: 13, fontWeight: 500, color: 'var(--text-secondary)', marginBottom: 6 }}><StaticText text={"API Key"} /></label>
             <input type="password" placeholder="sk-••••••••" value={apiKey} onChange={e => setApiKey(e.target.value)} style={inputStyle} />
           </div>
           <div style={{ marginBottom: 20, position: 'relative' }}>
             <label style={{ display: 'block', fontSize: 13, fontWeight: 500, color: 'var(--text-secondary)', marginBottom: 6 }}>
-              Funded Amount <span style={{ fontWeight: 400, color: 'var(--text-muted)' }}>(optional)</span>
+              <StaticText text={"Funded Amount"} />{' '}<span style={{ fontWeight: 400, color: 'var(--text-muted)' }}><StaticText text={"(optional)"} /></span>
             </label>
             <span style={{ position: 'absolute', left: 14, top: 'calc(50% + 9px)', transform: 'translateY(-50%)', fontSize: 14, color: 'var(--text-muted)', pointerEvents: 'none' }}>$</span>
             <input type="number" min="0" step="0.01" placeholder="0.00" value={topUp} onChange={e => setTopUp(e.target.value)} style={{ ...inputStyle, paddingLeft: 28 }} />
-            <p style={{ margin: '5px 0 0', fontSize: 11, color: 'var(--text-muted)' }}>How much credit you loaded — used to calculate remaining balance.</p>
+            <p style={{ margin: '5px 0 0', fontSize: 11, color: 'var(--text-muted)' }}><StaticText text={"How much credit you loaded — used to calculate remaining balance."} /></p>
           </div>
 
           {error && <p style={{ margin: '0 0 16px', fontSize: 13, color: 'var(--danger)' }}>{error}</p>}
 
           <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end' }}>
             <button type="button" onClick={onClose} style={{ padding: '10px 20px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, cursor: 'pointer', color: 'var(--text-secondary)', fontSize: 14 }}>
-              Cancel
-            </button>
+              <StaticText text={"Cancel"} /></button>
             <button type="submit" disabled={saving} style={{ padding: '10px 20px', background: 'var(--accent)', border: 'none', borderRadius: 8, cursor: 'pointer', color: 'var(--accent-text)', fontSize: 14, fontWeight: 600, opacity: saving ? 0.7 : 1 }}>
-              {saving ? 'Saving…' : 'Add Key'}
+              {saving ? tx("Saving…") : tx("Add Key")}
             </button>
           </div>
         </form>
@@ -465,7 +460,7 @@ function AddKeyModal({ onClose, onSaved }: { onClose: () => void; onSaved: () =>
 
 /* ── Main page ───────────────────────────────────────────────────────────── */
 export default function ApiConnectionsPage() {
-  const { t } = useTranslation();
+  const { locale, t, tx } = useTranslation();
   const [connections, setConnections] = useState<ApiConnection[]>([]);
   const [usage, setUsage] = useState<UsageData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -487,7 +482,7 @@ export default function ApiConnectionsPage() {
   useEffect(() => { fetchAll(); }, [fetchAll]);
 
   async function handleDelete(id: number) {
-    if (!confirm('Remove this API key?')) return;
+    if (!confirm(tx("Remove this API key?"))) return;
     await fetch(`/api/admin/api-connections/${id}`, { method: 'DELETE' });
     fetchAll();
   }
@@ -513,7 +508,7 @@ export default function ApiConnectionsPage() {
   const statCards = [
     { label: 'Total Remaining', value: `$${totalRemaining.toFixed(2)}`, icon: <DollarSign size={18} />, color: '#10a37f' },
     { label: 'This Month Spent', value: `$${(usage?.monthlyTotal ?? 0).toFixed(2)}`, icon: <TrendingUp size={18} />, color: '#ef4444' },
-    { label: 'All-Time Calls', value: (usage?.allTimeCalls ?? 0).toLocaleString(), icon: <Zap size={18} />, color: '#f59e0b' },
+    { label: 'All-Time Calls', value: (usage?.allTimeCalls ?? 0).toLocaleString(locale === 'tr' ? 'tr-TR' : 'en-US'), icon: <Zap size={18} />, color: '#f59e0b' },
     { label: 'Connected APIs', value: connections.length.toString(), icon: <Key size={18} />, color: 'var(--accent)' },
   ];
 
@@ -530,7 +525,7 @@ export default function ApiConnectionsPage() {
               <div style={{ width: 36, height: 36, borderRadius: 10, background: card.color + '22', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 12, color: card.color }}>
                 {card.icon}
               </div>
-              <p style={{ margin: 0, fontSize: 11, fontWeight: 600, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: 4 }}>{card.label}</p>
+              <p style={{ margin: 0, fontSize: 11, fontWeight: 600, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: 4 }}>{tx(card.label)}</p>
               <p style={{ margin: 0, fontSize: 26, fontWeight: 700, color: 'var(--text)' }}>{loading ? '—' : card.value}</p>
             </div>
           ))}
@@ -539,7 +534,7 @@ export default function ApiConnectionsPage() {
         {/* Balance Gauges */}
         {connections.length > 0 && (
           <div style={{ marginBottom: 24 }}>
-            <h3 style={{ margin: '0 0 14px', fontSize: 15, fontWeight: 600, color: 'var(--text)' }}>Remaining Balance per API</h3>
+            <h3 style={{ margin: '0 0 14px', fontSize: 15, fontWeight: 600, color: 'var(--text)' }}><StaticText text={"Remaining Balance per API"} /></h3>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 14 }}>
               {connections.map(conn => (
                 <BalanceGauge
@@ -558,14 +553,14 @@ export default function ApiConnectionsPage() {
         {/* Charts row */}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 24 }}>
           <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, padding: 24 }}>
-            <h3 style={{ margin: '0 0 20px', fontSize: 14, fontWeight: 600, color: 'var(--text)' }}>Spend by Provider (30d)</h3>
+            <h3 style={{ margin: '0 0 20px', fontSize: 14, fontWeight: 600, color: 'var(--text)' }}><StaticText text={"Spend by Provider (30d)"} /></h3>
             <DonutChart data={usage?.byProvider ?? []} />
           </div>
           <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, padding: 24 }}>
-            <h3 style={{ margin: '0 0 20px', fontSize: 14, fontWeight: 600, color: 'var(--text)' }}>Daily Spend (30d)</h3>
+            <h3 style={{ margin: '0 0 20px', fontSize: 14, fontWeight: 600, color: 'var(--text)' }}><StaticText text={"Daily Spend (30d)"} /></h3>
             <SpendLineChart data={usage?.dailyChart ?? []} />
             <p style={{ margin: '12px 0 0', fontSize: 12, color: 'var(--text-muted)' }}>
-              All-time total: <strong style={{ color: 'var(--text)' }}>${(usage?.allTimeTotal ?? 0).toFixed(2)}</strong>
+              <StaticText text={"All-time total:"} />{' '}<strong style={{ color: 'var(--text)' }}>${(usage?.allTimeTotal ?? 0).toFixed(2)}</strong>
             </p>
           </div>
         </div>
@@ -573,32 +568,30 @@ export default function ApiConnectionsPage() {
         {/* API Keys table */}
         <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, overflow: 'hidden' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '16px 20px', borderBottom: '1px solid var(--border)' }}>
-            <h3 style={{ margin: 0, fontSize: 15, fontWeight: 600, color: 'var(--text)' }}>Connected API Keys</h3>
+            <h3 style={{ margin: 0, fontSize: 15, fontWeight: 600, color: 'var(--text)' }}><StaticText text={"Connected API Keys"} /></h3>
             <button
               onClick={() => setShowAdd(true)}
               style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '9px 18px', background: 'var(--accent)', border: 'none', borderRadius: 8, cursor: 'pointer', color: 'var(--accent-text)', fontSize: 14, fontWeight: 600 }}
             >
               <Plus size={16} />
-              Add Key
-            </button>
+              <StaticText text={"Add Key"} /></button>
           </div>
 
           {loading ? (
-            <div style={{ padding: 40, textAlign: 'center', color: 'var(--text-muted)', fontSize: 14 }}>Loading…</div>
+            <div style={{ padding: 40, textAlign: 'center', color: 'var(--text-muted)', fontSize: 14 }}><StaticText text={"Loading…"} /></div>
           ) : connections.length === 0 ? (
             <div style={{ padding: 60, textAlign: 'center' }}>
               <Key size={40} style={{ color: 'var(--text-muted)', opacity: 0.4, margin: '0 auto 16px', display: 'block' }} />
-              <p style={{ margin: 0, fontSize: 15, fontWeight: 500, color: 'var(--text-muted)' }}>No API keys added yet</p>
-              <p style={{ margin: '6px 0 20px', fontSize: 13, color: 'var(--text-muted)', opacity: 0.7 }}>Add your first key to start tracking spend and remaining balance</p>
+              <p style={{ margin: 0, fontSize: 15, fontWeight: 500, color: 'var(--text-muted)' }}><StaticText text={"No API keys added yet"} /></p>
+              <p style={{ margin: '6px 0 20px', fontSize: 13, color: 'var(--text-muted)', opacity: 0.7 }}><StaticText text={"Add your first key to start tracking spend and remaining balance"} /></p>
               <button onClick={() => setShowAdd(true)} style={{ padding: '10px 20px', background: 'var(--accent)', border: 'none', borderRadius: 8, cursor: 'pointer', color: 'var(--accent-text)', fontSize: 14, fontWeight: 600 }}>
-                Add First Key
-              </button>
+                <StaticText text={"Add First Key"} /></button>
             </div>
           ) : (
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead>
                 <tr style={{ borderBottom: '1px solid var(--border)' }}>
-                  {['Provider', 'Label', 'Key', 'Funded', 'Remaining', 'Last Checked', ''].map(h => (
+                  {[tx("Provider"), tx("Label"), tx("Key"), tx("Funded"), tx("Remaining"), tx("Last Checked"), ''].map(h => (
                     <th key={h} style={{ padding: '11px 16px', textAlign: 'left', fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
                       {h}
                     </th>
@@ -624,7 +617,7 @@ export default function ApiConnectionsPage() {
                           <div style={{ width: 28, height: 28, borderRadius: 8, background: meta.color + '22', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                             <div style={{ width: 10, height: 10, borderRadius: '50%', background: meta.color }} />
                           </div>
-                          <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--text)' }}>{meta.label}</span>
+                          <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--text)' }}>{tx(meta.label)}</span>
                         </div>
                       </td>
                       <td style={{ padding: '13px 16px', fontSize: 14, color: 'var(--text-secondary)' }}>{conn.label}</td>
@@ -635,14 +628,14 @@ export default function ApiConnectionsPage() {
                       </td>
                       <td style={{ padding: '13px 16px', fontSize: 14, color: 'var(--text-secondary)' }}>
                         {isCharBased ? '—' : conn.top_up_usd !== null ? `$${conn.top_up_usd.toFixed(2)}` : (
-                          <button onClick={() => setBudgetConn(conn)} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 12, color: meta.color, padding: 0 }}>Set amount</button>
+                          <button onClick={() => setBudgetConn(conn)} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 12, color: meta.color, padding: 0 }}><StaticText text={"Set amount"} /></button>
                         )}
                       </td>
                       <td style={{ padding: '13px 16px' }}>
                         {isCharBased ? (
                           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                             <CheckCircle size={14} style={{ color: '#10a37f' }} />
-                            <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)' }}>{Number(conn.balance).toLocaleString()} chars</span>
+                            <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)' }}>{Number(conn.balance).toLocaleString(locale === 'tr' ? 'tr-TR' : 'en-US')} {' '}<StaticText text={"chars"} /></span>
                           </div>
                         ) : remaining !== null ? (
                           <span style={{ fontSize: 14, fontWeight: 700, color: remaining < (conn.top_up_usd! * 0.1) ? '#ef4444' : remaining < (conn.top_up_usd! * 0.25) ? '#f59e0b' : '#10a37f' }}>
@@ -650,28 +643,27 @@ export default function ApiConnectionsPage() {
                           </span>
                         ) : (
                           <span style={{ fontSize: 13, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
-                            <AlertCircle size={13} style={{ opacity: 0.5 }} /> Not tracked
-                          </span>
+                            <AlertCircle size={13} style={{ opacity: 0.5 }} /> {' '}<StaticText text={"Not tracked"} /></span>
                         )}
                       </td>
                       <td style={{ padding: '13px 16px', fontSize: 12, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
                         {conn.last_checked
-                          ? new Date(conn.last_checked + ' UTC').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+                          ? new Date(conn.last_checked + ' UTC').toLocaleDateString(locale === 'tr' ? 'tr-TR' : 'en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
                           : '—'}
                       </td>
                       <td style={{ padding: '13px 16px' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
                           {!isCharBased && (
-                            <button onClick={() => setBudgetConn(conn)} title="Edit funded amount" style={{ padding: 7, background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', borderRadius: 6 }}>
+                            <button onClick={() => setBudgetConn(conn)} title={tx("Edit funded amount")} style={{ padding: 7, background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', borderRadius: 6 }}>
                               <Pencil size={15} />
                             </button>
                           )}
                           {meta.hasBalance && (
-                            <button onClick={() => handleRefresh(conn.id)} disabled={refreshingId === conn.id} title="Refresh balance" style={{ padding: 7, background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', borderRadius: 6 }}>
+                            <button onClick={() => handleRefresh(conn.id)} disabled={refreshingId === conn.id} title={tx("Refresh balance")} style={{ padding: 7, background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', borderRadius: 6 }}>
                               <RefreshCw size={15} style={{ animation: refreshingId === conn.id ? 'spin 1s linear infinite' : 'none' }} />
                             </button>
                           )}
-                          <button onClick={() => handleDelete(conn.id)} title="Remove" style={{ padding: 7, background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--danger)', borderRadius: 6 }}>
+                          <button onClick={() => handleDelete(conn.id)} title={tx("Remove")} style={{ padding: 7, background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--danger)', borderRadius: 6 }}>
                             <Trash2 size={15} />
                           </button>
                         </div>
@@ -685,8 +677,7 @@ export default function ApiConnectionsPage() {
         </div>
 
         <p style={{ marginTop: 12, fontSize: 12, color: 'var(--text-muted)' }}>
-          Remaining = Funded amount − tracked spend. Set the funded amount per key using the pencil icon. ElevenLabs balance is fetched live from their API.
-        </p>
+          <StaticText text={"Remaining = Funded amount − tracked spend. Set the funded amount per key using the pencil icon. ElevenLabs balance is fetched live from their API."} /></p>
       </div>
 
       {showAdd && <AddKeyModal onClose={() => setShowAdd(false)} onSaved={() => { setShowAdd(false); fetchAll(); }} />}

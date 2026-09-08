@@ -1,6 +1,6 @@
 'use client';
 import { useState, useRef, useCallback } from 'react';
-import { useTranslation } from '@/lib/i18n';
+import { useTranslation, StaticText } from '@/lib/i18n';
 import TopBar from '@/components/TopBar';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -18,6 +18,13 @@ interface PostPlan {
   pexelsQuery?: string;
   heroImagePrompt?: string;
   captionText: string;
+}
+
+interface VerificationMeta {
+  pass: boolean | null;
+  problems?: string[];
+  frameBreakOk?: boolean;
+  turkishGlyphsOk?: boolean;
 }
 
 interface PexelsPhoto {
@@ -44,24 +51,24 @@ interface ErrorLogEntry {
   hint: string;
 }
 
-function getErrorHint(step: string, message: string): string {
+function getErrorHint(step: string, message: string, tx: (source: string) => string): string {
   const m = message.toLowerCase();
-  if (m.includes('api key') || m.includes('api_key') || m.includes('not configured')) return `Settings sayfasında "${step}" için gerekli API anahtarı eksik veya hatalı. Settings > API Keys bölümünü kontrol edin.`;
-  if (m.includes('401') || m.includes('unauthorized')) return 'Oturum süresi dolmuş olabilir. Sayfayı yenileyip tekrar giriş yapın.';
-  if (m.includes('429') || m.includes('rate limit') || m.includes('quota')) return 'API istek limiti aşıldı. 30-60 saniye bekleyip tekrar deneyin veya farklı bir API anahtarı kullanın.';
-  if (m.includes('boş yanıt') || m.includes('empty')) return 'AI modeli boş yanıt döndürdü. Konuyu farklı kelimelerle ifade edip tekrar deneyin.';
-  if (m.includes('kesildi') || m.includes('max_tokens')) return 'AI yanıtı çok uzun olduğu için kesildi. Daha kısa ve öz bir konu açıklaması yazın.';
-  if (m.includes('json') || m.includes('parse') || m.includes('bulunamadı')) return 'AI beklenmedik formatta yanıt verdi. Tekrar deneyin — genellikle ikinci denemede düzelir.';
-  if (m.includes('pexels')) return 'Pexels API sorunu. Settings > pexels_api_key değerini kontrol edin (pexels.com/api adresinden ücretsiz alabilirsiniz).';
-  if (m.includes('cloudinary')) return 'Cloudinary yükleme hatası. Settings > cloudinary_cloud_name, cloudinary_api_key ve cloudinary_api_secret değerlerini kontrol edin.';
-  if (m.includes('gemini')) return 'Gemini Vision API hatası. Settings > gemini_api_key değerini kontrol edin (aistudio.google.com adresinden ücretsiz alabilirsiniz).';
-  if (m.includes('openai') || m.includes('gpt')) return 'OpenAI API hatası. Settings > openai_api_key değerini ve kredi bakiyenizi kontrol edin (platform.openai.com/billing).';
-  if (m.includes('claude') || m.includes('anthropic')) return 'Claude API hatası. Settings > claude_api_key değerini kontrol edin (console.anthropic.com).';
-  if (m.includes('fetch') || m.includes('network') || m.includes('failed to fetch')) return 'Sunucuya bağlanılamadı. İnternet bağlantınızı kontrol edin ve sayfayı yenileyin.';
-  if (step === 'Görsel Oluşturma') return 'OpenAI görsel API\'si ile iletişim kurulamadı. openai_api_key anahtarını ve hesap kredi bakiyenizi kontrol edin.';
-  if (step === 'Plan Oluşturma') return 'Claude veya OpenAI plan API\'si ile iletişim kurulamadı. claude_api_key veya openai_api_key anahtarlarından birini Settings\'e ekleyin.';
-  if (step === 'Referans Analizi') return 'Gemini görseli analiz edemedi. gemini_api_key anahtarını kontrol edin veya farklı bir görsel deneyin.';
-  return 'Beklenmedik bir hata oluştu. Tekrar deneyin.';
+  if (m.includes('api key') || m.includes('api_key') || m.includes('not configured')) return tx('Settings sayfasında "{step}" için gerekli API anahtarı eksik veya hatalı. Settings > API Keys bölümünü kontrol edin.').replace('{step}', tx(step));
+  if (m.includes('401') || m.includes('unauthorized')) return tx('Oturum süresi dolmuş olabilir. Sayfayı yenileyip tekrar giriş yapın.');
+  if (m.includes('429') || m.includes('rate limit') || m.includes('quota')) return tx('API istek limiti aşıldı. 30-60 saniye bekleyip tekrar deneyin veya farklı bir API anahtarı kullanın.');
+  if (m.includes('boş yanıt') || m.includes('empty')) return tx('AI modeli boş yanıt döndürdü. Konuyu farklı kelimelerle ifade edip tekrar deneyin.');
+  if (m.includes('kesildi') || m.includes('max_tokens')) return tx('AI yanıtı çok uzun olduğu için kesildi. Daha kısa ve öz bir konu açıklaması yazın.');
+  if (m.includes('json') || m.includes('parse') || m.includes('bulunamadı')) return tx('AI beklenmedik formatta yanıt verdi. Tekrar deneyin — genellikle ikinci denemede düzelir.');
+  if (m.includes('pexels')) return tx('Pexels API sorunu. Settings > pexels_api_key değerini kontrol edin (pexels.com/api adresinden ücretsiz alabilirsiniz).');
+  if (m.includes('cloudinary')) return tx('Cloudinary yükleme hatası. Settings > cloudinary_cloud_name, cloudinary_api_key ve cloudinary_api_secret değerlerini kontrol edin.');
+  if (m.includes('gemini')) return tx('Gemini Vision API hatası. Settings > gemini_api_key değerini kontrol edin (aistudio.google.com adresinden ücretsiz alabilirsiniz).');
+  if (m.includes('openai') || m.includes('gpt')) return tx('OpenAI API hatası. Settings > openai_api_key değerini ve kredi bakiyenizi kontrol edin (platform.openai.com/billing).');
+  if (m.includes('claude') || m.includes('anthropic')) return tx('Claude API hatası. Settings > claude_api_key değerini kontrol edin (console.anthropic.com).');
+  if (m.includes('fetch') || m.includes('network') || m.includes('failed to fetch')) return tx('Sunucuya bağlanılamadı. İnternet bağlantınızı kontrol edin ve sayfayı yenileyin.');
+  if (step === 'Görsel Oluşturma') return tx('OpenAI görsel API\'si ile iletişim kurulamadı. openai_api_key anahtarını ve hesap kredi bakiyenizi kontrol edin.');
+  if (step === 'Plan Oluşturma') return tx('Claude veya OpenAI plan API\'si ile iletişim kurulamadı. claude_api_key veya openai_api_key anahtarlarından birini Settings\'e ekleyin.');
+  if (step === 'Referans Analizi') return tx('Gemini görseli analiz edemedi. gemini_api_key anahtarını kontrol edin veya farklı bir görsel deneyin.');
+  return tx('Beklenmedik bir hata oluştu. Tekrar deneyin.');
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -73,6 +80,7 @@ function cn(...classes: (string | boolean | undefined)[]) {
 // ─── Sub-components ───────────────────────────────────────────────────────────
 
 function StepIndicator({ current, steps }: { current: Step; steps: Step[] }) {
+  const { tx } = useTranslation();
   const labels: Record<Step, string> = {
     input: 'Bilgi Gir',
     plan: 'Planı İncele',
@@ -93,11 +101,60 @@ function StepIndicator({ current, steps }: { current: Step; steps: Step[] }) {
             {i < idx ? '✓' : i + 1}
           </div>
           <span className={cn('text-sm hidden sm:block', i === idx ? 'text-white font-medium' : 'text-gray-500')}>
-            {labels[s]}
+            {tx(labels[s])}
           </span>
           {i < steps.length - 1 && <div className={cn('w-8 h-px', i < idx ? 'bg-orange-500' : 'bg-gray-700')} />}
         </div>
       ))}
+    </div>
+  );
+}
+
+function ModeCard(
+  { title, desc, selected, onClick }:
+  { title: string; desc: string; selected: boolean; onClick: () => void }
+) {
+  return (
+    <button
+      onClick={onClick}
+      className={cn(
+        'text-left p-4 rounded-xl border-2 transition-all',
+        selected ? 'border-orange-500 bg-orange-500/10' : 'border-gray-700 hover:border-gray-500 bg-gray-800/50'
+      )}
+    >
+      <p className={cn('text-sm font-semibold mb-1', selected ? 'text-orange-400' : 'text-gray-300')}>{title}</p>
+      <p className="text-xs text-gray-500 leading-relaxed">{desc}</p>
+    </button>
+  );
+}
+
+function VerificationBadge({ v }: { v: VerificationMeta }) {
+  const { tx } = useTranslation();
+  // pass === null means the inspector itself could not be reached. That is not
+  // a failed render, so it must not be shown as one.
+  if (v.pass === true) {
+    return (
+      <div className="rounded-xl border border-green-600/40 bg-green-600/10 px-4 py-3">
+        <p className="text-sm font-medium text-green-400"><StaticText text={"Görsel doğrulandı"} /></p>
+        <p className="text-xs text-gray-400 mt-1"><StaticText text={"Çerçeve kırılımı ve Türkçe karakterler kontrol edildi."} /></p>
+      </div>
+    );
+  }
+  const tone = v.pass === null ? 'yellow' : 'red';
+  return (
+    <div className={cn(
+      'rounded-xl border px-4 py-3',
+      tone === 'yellow' ? 'border-yellow-600/40 bg-yellow-600/10' : 'border-red-600/40 bg-red-600/10'
+    )}>
+      <p className={cn('text-sm font-medium', tone === 'yellow' ? 'text-yellow-400' : 'text-red-400')}>
+        {v.pass === null ? tx("Doğrulama yapılamadı") : tx("Doğrulama uyarısı")}
+      </p>
+      {(v.problems?.length ?? 0) > 0 && (
+        <ul className="text-xs text-gray-400 mt-2 space-y-1 list-disc list-inside">
+          {v.problems!.map((p, i) => <li key={i}>{p}</li>)}
+        </ul>
+      )}
+      <p className="text-xs text-gray-500 mt-2"><StaticText text={"Görseli kontrol edin veya yeniden oluşturun."} /></p>
     </div>
   );
 }
@@ -133,7 +190,7 @@ function FormatCard({ format, selected, onClick }: { format: PostFormat; selecte
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 export default function PostGeneratorPage() {
-  const { t } = useTranslation();
+  const { tx } = useTranslation();
 
   // Step state
   const [step, setStep] = useState<Step>('input');
@@ -142,6 +199,11 @@ export default function PostGeneratorPage() {
   // Input state
   const [description, setDescription] = useState('');
   const [format, setFormat] = useState<PostFormat>('3:4');
+  // 'concept' renders the whole post in one generative pass (frame-breaks,
+  // nested posts, interface furniture). 'brand' uses the Sharp compositor,
+  // which guarantees an exact logo and exact Turkish typography but cannot
+  // express a design whose subject IS the interface. See lib/concept-post.ts.
+  const [mode, setMode] = useState<'concept' | 'brand'>('concept');
   const [referenceFile, setReferenceFile] = useState<File | null>(null);
   const [referencePreview, setReferencePreview] = useState<string | null>(null);
   const [referenceCloudUrl, setReferenceCloudUrl] = useState<string | null>(null);
@@ -155,6 +217,8 @@ export default function PostGeneratorPage() {
   // Plan state
   const [postPlan, setPostPlan] = useState<PostPlan | null>(null);
   const [referenceAnalysis, setReferenceAnalysis] = useState<Record<string, unknown> | null>(null);
+  const [conceptSpec, setConceptSpec] = useState<Record<string, unknown> | null>(null);
+  const [verification, setVerification] = useState<VerificationMeta | null>(null);
   const [pexelsPhotos, setPexelsPhotos] = useState<PexelsPhoto[]>([]);
   const [selectedHeroUrl, setSelectedHeroUrl] = useState<string | null>(null);
   const [heroSource, setHeroSource] = useState<'pexels' | 'ai'>('ai');
@@ -179,10 +243,10 @@ export default function PostGeneratorPage() {
       time,
       step,
       message,
-      hint: getErrorHint(step, message),
+      hint: getErrorHint(step, message, tx),
     };
     setErrorLog(prev => [entry, ...prev]);
-  }, []);
+  }, [tx]);
 
   const refInputRef = useRef<HTMLInputElement>(null);
   const libInputRef = useRef<HTMLInputElement>(null);
@@ -225,7 +289,7 @@ export default function PostGeneratorPage() {
     const signRes = await fetch('/api/preplarge/sign-upload', { method: 'POST' });
     if (!signRes.ok) {
       const err = await signRes.json().catch(() => ({ error: `Upload sign failed (${signRes.status})` }));
-      throw new Error(err.error || 'Cloudinary imzalama başarısız');
+      throw new Error(err.error || tx('Cloudinary imzalama başarısız'));
     }
     const { timestamp, signature, apiKey, cloudName, folder } = await signRes.json();
 
@@ -275,18 +339,21 @@ export default function PostGeneratorPage() {
           format,
           referenceImageUrl: refUrl,
           libraryUrls: selectedLibraryUrls,
+          mode,
         }),
       });
 
       if (!planRes.ok) {
         const err = await planRes.json().catch(() => ({})) as { error?: string };
-        throw new Error(err.error || 'Plan oluşturulamadı');
+        throw new Error(err.error || tx('Plan oluşturulamadı'));
       }
 
-      const { postPlan: plan, styleSpec } = await planRes.json();
+      const { postPlan: plan, styleSpec, conceptSpec: cSpec } = await planRes.json();
       setPostPlan(plan);
       // styleSpec drives the compositor layout; null → HOUSE_SPEC default.
       setReferenceAnalysis(styleSpec || null);
+      // conceptSpec drives the single-shot renderer; mutually exclusive with styleSpec.
+      setConceptSpec(cSpec || null);
 
       // Set hero source from GPT recommendation (user can override in UI)
       const recommended: 'pexels' | 'ai' = plan.heroImageSource === 'pexels' ? 'pexels' : 'ai';
@@ -304,13 +371,13 @@ export default function PostGeneratorPage() {
           if (photos?.length > 0 && recommended === 'pexels') setSelectedHeroUrl(photos[0].url);
         } else {
           const errData = await pexRes.json().catch(() => ({})) as { error?: string };
-          const pexMsg = errData.error || 'Pexels fotoğrafları yüklenemedi';
+          const pexMsg = errData.error || tx('Pexels fotoğrafları yüklenemedi');
           setPexelsError(pexMsg);
           pushError('Pexels Fotoğrafları', pexMsg);
         }
       }
     } catch (e: unknown) {
-      pushError('Plan Oluşturma', e instanceof Error ? e.message : 'Bir hata oluştu');
+      pushError('Plan Oluşturma', e instanceof Error ? e.message : tx('Bir hata oluştu'));
       setStep('input');
     }
   };
@@ -338,6 +405,7 @@ export default function PostGeneratorPage() {
           heroImageUrl: heroSource === 'pexels' ? selectedHeroUrl : null,
           referenceImageUrl: referenceCloudUrl,
           referenceAnalysis,
+          conceptSpec,
           libraryUrls: selectedLibraryUrls,
           format,
         }),
@@ -345,15 +413,16 @@ export default function PostGeneratorPage() {
 
       if (!res.ok) {
         const err = await res.json().catch(() => ({})) as { error?: string };
-        throw new Error(err.error || `Görsel oluşturulamadı (${res.status})`);
+        throw new Error(err.error || `${tx('Görsel oluşturulamadı')} (${res.status})`);
       }
 
-      const { imageUrl } = await res.json();
+      const { imageUrl, meta } = await res.json();
       setResultImageUrl(imageUrl);
+      setVerification(meta?.verification ?? null);
       setGeneratingStep('done');
       setStep('preview');
     } catch (e: unknown) {
-      pushError('Görsel Oluşturma', e instanceof Error ? e.message : 'Görsel oluşturulurken hata oluştu');
+      pushError('Görsel Oluşturma', e instanceof Error ? e.message : tx('Görsel oluşturulurken hata oluştu'));
       setStep('plan');
     }
   };
@@ -372,6 +441,8 @@ export default function PostGeneratorPage() {
     setHeroAiPrompt('');
     setPexelsError(null);
     setResultImageUrl(null);
+    setConceptSpec(null);
+    setVerification(null);
     setError(null);
     setSelectedLibraryUrls([]);
   };
@@ -382,7 +453,7 @@ export default function PostGeneratorPage() {
 
   return (
     <div className="min-h-screen bg-gray-950 text-white">
-      <TopBar title="Sosyal Medya Görseli" />
+      <TopBar title={tx("Sosyal Medya Görseli")} />
       <div className="max-w-2xl mx-auto px-4 py-8">
         <StepIndicator current={step} steps={STEPS} />
 
@@ -390,8 +461,8 @@ export default function PostGeneratorPage() {
         {step === 'input' && (
           <div className="space-y-6">
             <div>
-              <h1 className="text-2xl font-bold text-white mb-1">Instagram Görseli Oluştur</h1>
-              <p className="text-gray-400 text-sm">Konu açıklaması girin, AI sizin için profesyonel bir post tasarlasın.</p>
+              <h1 className="text-2xl font-bold text-white mb-1"><StaticText text={"Instagram Görseli Oluştur"} /></h1>
+              <p className="text-gray-400 text-sm"><StaticText text={"Konu açıklaması girin, AI sizin için profesyonel bir post tasarlasın."} /></p>
             </div>
 
             {error && (
@@ -401,20 +472,39 @@ export default function PostGeneratorPage() {
             {/* Description */}
             <div>
               <label className="block text-sm font-medium text-gray-300 mb-2">
-                Post Konusu <span className="text-orange-500">*</span>
+                <StaticText text={"Post Konusu"} />{' '}<span className="text-orange-500">*</span>
               </label>
               <textarea
                 value={description}
                 onChange={e => setDescription(e.target.value)}
-                placeholder="Örn: E-ticaret satıcılarının hazırlık merkezine stok gönderirken yaptığı hatalar..."
+                placeholder={tx("Örn: E-ticaret satıcılarının hazırlık merkezine stok gönderirken yaptığı hatalar...")}
                 rows={4}
                 className="w-full bg-gray-800 border border-gray-700 rounded-xl px-4 py-3 text-white placeholder-gray-500 resize-none focus:outline-none focus:border-orange-500 transition-colors text-sm"
               />
             </div>
 
+            {/* Mode */}
+            <div>
+              <label className="block text-sm font-medium text-gray-300 mb-3"><StaticText text={"Tasarım Modu"} /></label>
+              <div className="grid grid-cols-2 gap-3">
+                <ModeCard
+                  title={tx("Konsept")}
+                  desc={tx("Tüm post tek seferde üretilir. Çerçeveyi kıran, post içinde post gibi yaratıcı tasarımlar için.")}
+                  selected={mode === 'concept'}
+                  onClick={() => setMode('concept')}
+                />
+                <ModeCard
+                  title={tx("Marka")}
+                  desc={tx("Fotoğraf üretilir, yazı ve logo üzerine tam hassasiyetle yerleştirilir. Net kurumsal postlar için.")}
+                  selected={mode === 'brand'}
+                  onClick={() => setMode('brand')}
+                />
+              </div>
+            </div>
+
             {/* Format */}
             <div>
-              <label className="block text-sm font-medium text-gray-300 mb-3">Format</label>
+              <label className="block text-sm font-medium text-gray-300 mb-3"><StaticText text={"Format"} /></label>
               <div className="flex gap-3">
                 <FormatCard format="3:4" selected={format === '3:4'} onClick={() => setFormat('3:4')} />
                 <FormatCard format="9:16" selected={format === '9:16'} onClick={() => setFormat('9:16')} />
@@ -424,9 +514,9 @@ export default function PostGeneratorPage() {
             {/* Reference image upload */}
             <div>
               <label className="block text-sm font-medium text-gray-300 mb-2">
-                Referans Görsel <span className="text-gray-500 font-normal">(İsteğe bağlı)</span>
+                <StaticText text={"Referans Görsel"} />{' '}<span className="text-gray-500 font-normal"><StaticText text={"(İsteğe bağlı)"} /></span>
               </label>
-              <p className="text-xs text-gray-500 mb-3">Beğendiğiniz bir post ekleyin — AI aynı tasarım stilini uygular.</p>
+              <p className="text-xs text-gray-500 mb-3"><StaticText text={"Beğendiğiniz bir post ekleyin — AI aynı tasarım stilini uygular."} /></p>
               <input
                 ref={refInputRef}
                 type="file"
@@ -436,7 +526,7 @@ export default function PostGeneratorPage() {
               />
               {referencePreview ? (
                 <div className="relative inline-block">
-                  <img src={referencePreview} alt="Reference" className="h-40 rounded-xl object-cover border border-gray-700" />
+                  <img src={referencePreview} alt={tx("Reference")} className="h-40 rounded-xl object-cover border border-gray-700" />
                   <button
                     onClick={() => { setReferenceFile(null); setReferencePreview(null); setReferenceCloudUrl(null); }}
                     className="absolute -top-2 -right-2 w-6 h-6 bg-red-600 rounded-full text-white text-xs flex items-center justify-center hover:bg-red-500"
@@ -450,8 +540,8 @@ export default function PostGeneratorPage() {
                   <svg className="w-8 h-8 text-gray-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5}>
                     <path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" />
                   </svg>
-                  <p className="text-sm text-gray-500">Referans post yükle</p>
-                  <p className="text-xs text-gray-600">JPG, PNG — max 10MB</p>
+                  <p className="text-sm text-gray-500"><StaticText text={"Referans post yükle"} /></p>
+                  <p className="text-xs text-gray-600"><StaticText text="JPG, PNG — max 10MB" /></p>
                 </button>
               )}
             </div>
@@ -465,8 +555,8 @@ export default function PostGeneratorPage() {
                 <div className="flex items-center gap-3">
                   <span className="text-lg">🗂</span>
                   <div className="text-left">
-                    <p className="text-sm font-medium text-gray-200">Marka Kütüphanesi</p>
-                    <p className="text-xs text-gray-500">Logo ve marka materyalleri {selectedLibraryUrls.length > 0 && `· ${selectedLibraryUrls.length} seçili`}</p>
+                    <p className="text-sm font-medium text-gray-200"><StaticText text={"Marka Kütüphanesi"} /></p>
+                    <p className="text-xs text-gray-500"><StaticText text={"Logo ve marka materyalleri"} />{' '}{selectedLibraryUrls.length > 0 && `· ${selectedLibraryUrls.length} ${tx('seçili')}`}</p>
                   </div>
                 </div>
                 <svg className={cn('w-4 h-4 text-gray-500 transition-transform', libraryOpen && 'rotate-180')} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
@@ -476,11 +566,11 @@ export default function PostGeneratorPage() {
               {libraryOpen && (
                 <div className="p-4 bg-gray-900/50">
                   {!libraryLoaded ? (
-                    <p className="text-sm text-gray-500 text-center py-4">Yükleniyor...</p>
+                    <p className="text-sm text-gray-500 text-center py-4"><StaticText text="Yükleniyor..." /></p>
                   ) : libraryItems.length === 0 ? (
                     <div className="text-center py-4">
-                      <p className="text-sm text-gray-500">Kütüphane boş</p>
-                      <p className="text-xs text-gray-600 mt-1">Video oluşturucudan marka materyali ekleyebilirsiniz.</p>
+                      <p className="text-sm text-gray-500"><StaticText text={"Kütüphane boş"} /></p>
+                      <p className="text-xs text-gray-600 mt-1"><StaticText text={"Video oluşturucudan marka materyali ekleyebilirsiniz."} /></p>
                     </div>
                   ) : (
                     <div className="grid grid-cols-4 gap-2">
@@ -518,8 +608,7 @@ export default function PostGeneratorPage() {
                   : 'bg-gray-700 cursor-not-allowed text-gray-500'
               )}
             >
-              Plan Oluştur →
-            </button>
+              <StaticText text={"Plan Oluştur →"} /></button>
           </div>
         )}
 
@@ -527,8 +616,8 @@ export default function PostGeneratorPage() {
         {step === 'plan' && (
           <div className="space-y-6">
             <div>
-              <h2 className="text-2xl font-bold text-white mb-1">Post Planını İncele</h2>
-              <p className="text-gray-400 text-sm">AI'ın oluşturduğu planı düzenleyin ve görseli onaylayın.</p>
+              <h2 className="text-2xl font-bold text-white mb-1"><StaticText text={"Post Planını İncele"} /></h2>
+              <p className="text-gray-400 text-sm"><StaticText text={"AI'ın oluşturduğu planı düzenleyin ve görseli onaylayın."} /></p>
             </div>
 
             {error && (
@@ -539,14 +628,14 @@ export default function PostGeneratorPage() {
               <div className="flex flex-col items-center gap-4 py-16">
                 <div className="w-10 h-10 border-2 border-orange-500 border-t-transparent rounded-full animate-spin" />
                 <p className="text-gray-400 text-sm">
-                  {referenceFile ? 'Referans görsel analiz ediliyor, plan oluşturuluyor...' : 'Plan oluşturuluyor...'}
+                  {referenceFile ? tx("Referans görsel analiz ediliyor, plan oluşturuluyor...") : tx("Plan oluşturuluyor...")}
                 </p>
               </div>
             ) : (
               <>
                 {/* Headline */}
                 <div>
-                  <label className="block text-xs font-medium text-gray-400 mb-1 uppercase tracking-wider">Başlık</label>
+                  <label className="block text-xs font-medium text-gray-400 mb-1 uppercase tracking-wider"><StaticText text={"Başlık"} /></label>
                   <input
                     value={postPlan.headline}
                     onChange={e => setPostPlan(p => p ? { ...p, headline: e.target.value } : p)}
@@ -556,7 +645,7 @@ export default function PostGeneratorPage() {
 
                 {/* Subtext */}
                 <div>
-                  <label className="block text-xs font-medium text-gray-400 mb-1 uppercase tracking-wider">Alt Metin</label>
+                  <label className="block text-xs font-medium text-gray-400 mb-1 uppercase tracking-wider"><StaticText text={"Alt Metin"} /></label>
                   <textarea
                     value={postPlan.subtext}
                     onChange={e => setPostPlan(p => p ? { ...p, subtext: e.target.value } : p)}
@@ -567,7 +656,7 @@ export default function PostGeneratorPage() {
 
                 {/* CTA */}
                 <div>
-                  <label className="block text-xs font-medium text-gray-400 mb-1 uppercase tracking-wider">CTA Butonu</label>
+                  <label className="block text-xs font-medium text-gray-400 mb-1 uppercase tracking-wider"><StaticText text={"CTA Butonu"} /></label>
                   <input
                     value={postPlan.ctaText}
                     onChange={e => setPostPlan(p => p ? { ...p, ctaText: e.target.value } : p)}
@@ -578,10 +667,9 @@ export default function PostGeneratorPage() {
                 {/* Hero source toggle — user controls this, not AI */}
                 <div>
                   <label className="block text-xs font-medium text-gray-400 mb-2 uppercase tracking-wider">
-                    Görsel Kaynağı
-                    {postPlan.heroImageSource && (
+                    <StaticText text={"Görsel Kaynağı"} />{postPlan.heroImageSource && (
                       <span className="ml-2 normal-case text-gray-600 font-normal">
-                        (AI önerisi: {postPlan.heroImageSource === 'pexels' ? 'stok fotoğraf' : 'AI görseli'})
+                        <StaticText text={"(AI önerisi:"} />{' '}{postPlan.heroImageSource === 'pexels' ? tx("stok fotoğraf") : tx("AI görseli")})
                       </span>
                     )}
                   </label>
@@ -595,8 +683,7 @@ export default function PostGeneratorPage() {
                           : 'text-gray-400 hover:text-white hover:bg-gray-800'
                       )}
                     >
-                      📷 Stok Fotoğraf
-                    </button>
+                      <StaticText text={"📷 Stok Fotoğraf"} /></button>
                     <button
                       onClick={() => setHeroSource('ai')}
                       className={cn(
@@ -606,8 +693,7 @@ export default function PostGeneratorPage() {
                           : 'text-gray-400 hover:text-white hover:bg-gray-800'
                       )}
                     >
-                      🤖 AI Görseli
-                    </button>
+                      <StaticText text={"🤖 AI Görseli"} /></button>
                   </div>
                 </div>
 
@@ -616,7 +702,7 @@ export default function PostGeneratorPage() {
                   <div>
                     <div className="flex items-center justify-between mb-2">
                       <label className="block text-xs font-medium text-gray-400 uppercase tracking-wider">
-                        Fotoğraf Seç {selectedHeroUrl && <span className="text-green-500 ml-1">✓ Seçildi</span>}
+                        <StaticText text={"Fotoğraf Seç"} />{' '}{selectedHeroUrl && <span className="text-green-500 ml-1"><StaticText text={"✓ Seçildi"} /></span>}
                       </label>
                       {postPlan.pexelsQuery && (
                         <span className="text-[11px] text-gray-500">"{postPlan.pexelsQuery}"</span>
@@ -625,14 +711,13 @@ export default function PostGeneratorPage() {
                     {pexelsError ? (
                       <div className="bg-red-900/30 border border-red-700 rounded-lg px-4 py-3 text-red-300 text-sm">
                         {pexelsError.includes('API key') || pexelsError.includes('configured')
-                          ? 'Pexels API anahtarı ayarlanmamış — Settings sayfasından pexels_api_key ekleyin.'
+                          ? tx("Pexels API anahtarı ayarlanmamış — Settings sayfasından pexels_api_key ekleyin.")
                           : pexelsError}
                       </div>
                     ) : pexelsPhotos.length === 0 ? (
                       <div className="flex items-center justify-center py-8 gap-2 text-gray-500 text-sm">
                         <div className="w-4 h-4 border-2 border-gray-600 border-t-transparent rounded-full animate-spin" />
-                        Fotoğraflar yükleniyor...
-                      </div>
+                        <StaticText text={"Fotoğraflar yükleniyor..."} /></div>
                     ) : (
                       <div className="grid grid-cols-3 gap-2">
                         {pexelsPhotos.map(photo => (
@@ -657,7 +742,7 @@ export default function PostGeneratorPage() {
                         ))}
                       </div>
                     )}
-                    <p className="text-[11px] text-gray-500 mt-2">Seçilen fotoğraf kompozisyona tam olarak yerleştirilir — metin ve logo üzerine eklenir.</p>
+                    <p className="text-[11px] text-gray-500 mt-2"><StaticText text={"Seçilen fotoğraf kompozisyona tam olarak yerleştirilir — metin ve logo üzerine eklenir."} /></p>
                   </div>
                 )}
 
@@ -665,22 +750,21 @@ export default function PostGeneratorPage() {
                 {heroSource === 'ai' && (
                   <div>
                     <label className="block text-xs font-medium text-gray-400 mb-1 uppercase tracking-wider">
-                      AI Görsel Yönlendirmesi
-                    </label>
+                      <StaticText text={"AI Görsel Yönlendirmesi"} /></label>
                     <textarea
                       value={heroAiPrompt}
                       onChange={e => setHeroAiPrompt(e.target.value)}
                       rows={3}
-                      placeholder="AI için görsel açıklaması (İngilizce)..."
+                      placeholder={tx("AI için görsel açıklaması (İngilizce)...")}
                       className="w-full bg-gray-800 border border-gray-700 rounded-lg px-4 py-3 text-gray-200 resize-none focus:outline-none focus:border-orange-500 text-sm"
                     />
-                    <p className="text-[11px] text-gray-500 mt-1">GPT Image 2 bu açıklamayı kullanarak gerçekçi bir sahne oluşturur.</p>
+                    <p className="text-[11px] text-gray-500 mt-1"><StaticText text={"GPT Image 2 bu açıklamayı kullanarak gerçekçi bir sahne oluşturur."} /></p>
                   </div>
                 )}
 
                 {/* Caption preview */}
                 <div>
-                  <label className="block text-xs font-medium text-gray-400 mb-1 uppercase tracking-wider">Instagram Açıklaması</label>
+                  <label className="block text-xs font-medium text-gray-400 mb-1 uppercase tracking-wider"><StaticText text={"Instagram Açıklaması"} /></label>
                   <textarea
                     value={postPlan.captionText}
                     onChange={e => setPostPlan(p => p ? { ...p, captionText: e.target.value } : p)}
@@ -694,8 +778,7 @@ export default function PostGeneratorPage() {
                     onClick={() => setStep('input')}
                     className="px-6 py-3 rounded-xl border border-gray-700 text-gray-300 hover:bg-gray-800 transition-colors text-sm"
                   >
-                    ← Geri
-                  </button>
+                    <StaticText text={"← Geri"} /></button>
                   <button
                     onClick={handleGeneratePost}
                     disabled={heroSource === 'pexels' && !selectedHeroUrl}
@@ -706,8 +789,7 @@ export default function PostGeneratorPage() {
                         : 'bg-gray-700 cursor-not-allowed text-gray-500'
                     )}
                   >
-                    Görseli Oluştur →
-                  </button>
+                    <StaticText text={"Görseli Oluştur →"} /></button>
                 </div>
               </>
             )}
@@ -724,11 +806,11 @@ export default function PostGeneratorPage() {
             </div>
 
             <div className="text-center space-y-2">
-              <h2 className="text-xl font-bold text-white">Görsel Oluşturuluyor</h2>
+              <h2 className="text-xl font-bold text-white"><StaticText text={"Görsel Oluşturuluyor"} /></h2>
               <p className="text-gray-400 text-sm">
-                {generatingStep === 'analyzing' && 'Referans analiz ediliyor...'}
-                {generatingStep === 'fetching' && 'Hero görsel hazırlanıyor...'}
-                {generatingStep === 'composing' && 'Tasarım oluşturuluyor...'}
+                {generatingStep === 'analyzing' && tx("Referans analiz ediliyor...")}
+                {generatingStep === 'fetching' && tx("Hero görsel hazırlanıyor...")}
+                {generatingStep === 'composing' && tx("Tasarım oluşturuluyor...")}
               </p>
             </div>
 
@@ -748,7 +830,7 @@ export default function PostGeneratorPage() {
                       {done && '✓'}
                     </div>
                     <span className={cn('text-sm', active ? 'text-white' : done ? 'text-gray-400' : 'text-gray-600')}>
-                      {s === 'fetching' ? 'Hero görsel hazırlanıyor' : 'Tasarım kompozisyonu oluşturuluyor'}
+                      {s === 'fetching' ? tx("Hero görsel hazırlanıyor") : tx("Tasarım kompozisyonu oluşturuluyor")}
                     </span>
                   </div>
                 );
@@ -761,15 +843,15 @@ export default function PostGeneratorPage() {
         {step === 'preview' && resultImageUrl && postPlan && (
           <div className="space-y-6">
             <div>
-              <h2 className="text-2xl font-bold text-white mb-1">Görsel Hazır!</h2>
-              <p className="text-gray-400 text-sm">Instagram'a paylaşmadan önce önizleyin ve indirin.</p>
+              <h2 className="text-2xl font-bold text-white mb-1"><StaticText text={"Görsel Hazır!"} /></h2>
+              <p className="text-gray-400 text-sm"><StaticText text={"Instagram'a paylaşmadan önce önizleyin ve indirin."} /></p>
             </div>
 
             {/* Image preview */}
             <div className="flex justify-center">
               <img
                 src={resultImageUrl}
-                alt="Generated post"
+                alt={tx("Generated post")}
                 className={cn(
                   'rounded-2xl shadow-2xl border border-gray-700 object-cover',
                   format === '3:4' ? 'max-w-[320px] w-full' : 'max-w-[240px] w-full'
@@ -777,16 +859,18 @@ export default function PostGeneratorPage() {
               />
             </div>
 
+            {/* Verification result — concept mode only */}
+            {verification && <VerificationBadge v={verification} />}
+
             {/* Caption copy */}
             <div className="bg-gray-800/50 border border-gray-700 rounded-xl p-4">
               <div className="flex items-center justify-between mb-2">
-                <label className="text-xs font-medium text-gray-400 uppercase tracking-wider">Instagram Açıklaması</label>
+                <label className="text-xs font-medium text-gray-400 uppercase tracking-wider"><StaticText text={"Instagram Açıklaması"} /></label>
                 <button
                   onClick={() => navigator.clipboard.writeText(postPlan.captionText)}
                   className="text-xs text-orange-400 hover:text-orange-300 transition-colors"
                 >
-                  Kopyala
-                </button>
+                  <StaticText text={"Kopyala"} /></button>
               </div>
               <p className="text-sm text-gray-300 whitespace-pre-wrap leading-relaxed">{postPlan.captionText}</p>
             </div>
@@ -797,8 +881,7 @@ export default function PostGeneratorPage() {
                 onClick={handleReset}
                 className="px-5 py-3 rounded-xl border border-gray-700 text-gray-300 hover:bg-gray-800 transition-colors text-sm"
               >
-                Yeni Görsel
-              </button>
+                <StaticText text={"Yeni Görsel"} /></button>
               <a
                 href={resultImageUrl}
                 download="preplarge-post.png"
@@ -806,8 +889,7 @@ export default function PostGeneratorPage() {
                 rel="noopener noreferrer"
                 className="flex-1 py-3 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-semibold text-center transition-colors shadow-lg shadow-orange-900/30"
               >
-                ↓ İndir
-              </a>
+                <StaticText text={"↓ İndir"} /></a>
             </div>
           </div>
         )}
@@ -824,7 +906,7 @@ export default function PostGeneratorPage() {
             >
               <div className="flex items-center gap-2">
                 <span className="text-red-400 text-sm">⚠</span>
-                <span className="text-sm font-semibold text-gray-300">Hata Geçmişi</span>
+                <span className="text-sm font-semibold text-gray-300"><StaticText text={"Hata Geçmişi"} /></span>
                 <span className="text-xs bg-red-900/60 text-red-300 px-2 py-0.5 rounded-full font-medium">
                   {errorLog.length}
                 </span>
@@ -834,8 +916,7 @@ export default function PostGeneratorPage() {
                   onClick={e => { e.stopPropagation(); setErrorLog([]); }}
                   className="text-xs text-gray-600 hover:text-gray-400 transition-colors"
                 >
-                  Temizle
-                </button>
+                  <StaticText text={"Temizle"} /></button>
                 <svg
                   className={cn('w-4 h-4 text-gray-500 transition-transform', errorLogOpen && 'rotate-180')}
                   viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}
@@ -861,7 +942,7 @@ export default function PostGeneratorPage() {
                         entry.step === 'Pexels Fotoğrafları' ? 'bg-teal-900/60 text-teal-300' :
                         'bg-gray-800 text-gray-400'
                       )}>
-                        {entry.step}
+                        {tx(entry.step)}
                       </span>
                     </div>
 
@@ -873,7 +954,7 @@ export default function PostGeneratorPage() {
                     {/* Hint — what this means and what to do */}
                     <div className="flex gap-2">
                       <span className="text-blue-400 text-xs flex-shrink-0 mt-0.5">→</span>
-                      <p className="text-xs text-gray-400 leading-relaxed">{entry.hint}</p>
+                      <p className="text-xs text-gray-400 leading-relaxed">{getErrorHint(entry.step, entry.message, tx)}</p>
                     </div>
                   </div>
                 ))}

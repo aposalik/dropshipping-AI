@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTheme } from '@/lib/theme';
-import { useTranslation, Locale } from '@/lib/i18n';
+import { useTranslation, Locale, StaticText } from '@/lib/i18n';
 import { Sun, Moon, Globe, Eye, EyeOff } from 'lucide-react';
 
 export default function LoginPage() {
@@ -231,8 +231,7 @@ export default function LoginPage() {
           className="text-center text-xs mt-6"
           style={{ color: 'var(--text-muted)' }}
         >
-          Sellora &mdash; AI Commerce Platform
-        </p>
+          <StaticText text="Sellora &mdash; AI Commerce Platform" /></p>
       </div>
     </div>
   );

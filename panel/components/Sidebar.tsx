@@ -28,6 +28,10 @@ const NAV_ITEMS: NavItem[] = [
   /* Same permission section as the manual scraper — whoever may run a
      scrape may read the overnight results of one. */
   { href: '/niche-auto', labelKey: 'nav.nicheAuto', icon: <Moon size={20} />, section: 'niche-scraper' },
+  /* The pool is what the scraper is FOR, so it sits directly under it
+     and shares its permission section — a saved product carries the same
+     research data the scrape produced. */
+  { href: '/product-pool', labelKey: 'nav.productPool', icon: <Warehouse size={20} />, section: 'niche-scraper' },
   { href: '/store-builder', labelKey: 'nav.storeBuilder', icon: <Store size={20} />, section: 'store-builder' },
   { href: '/create-ad-videos', labelKey: 'nav.createAdVideos', icon: <Video size={20} />, section: 'create-ad-videos' },
   { href: '/ad-image-generator', labelKey: 'nav.adImageGenerator', icon: <ImageIcon size={20} />, section: 'ad-image-generator' },

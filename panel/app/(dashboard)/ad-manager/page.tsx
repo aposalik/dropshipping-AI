@@ -1,7 +1,7 @@
 'use client';
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
-import { useTranslation } from '@/lib/i18n';
+import { useTranslation, StaticText } from '@/lib/i18n';
 import TopBar from '@/components/TopBar';
 
 type DatePreset = 'today' | 'last_7d' | 'last_30d';
@@ -78,6 +78,7 @@ const ALERT_TYPE_LABELS: Record<string, string> = {
 };
 
 export default function AdManagerPage() {
+  const { tx } = useTranslation();
   const { t } = useTranslation();
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [datePreset, setDatePreset] = useState<DatePreset>('last_7d');
@@ -119,10 +120,10 @@ export default function AdManagerPage() {
         setCampaigns(data.campaigns || []);
       }
     } catch {
-      setError('Network error — could not reach the server');
+      setError(tx("Network error — could not reach the server"));
     }
     setLoading(false);
-  }, []);
+  }, [tx]);
 
   const loadAlerts = useCallback(async () => {
     setAlertsLoading(true);
@@ -264,32 +265,32 @@ export default function AdManagerPage() {
       {/* Header */}
       <div className="flex justify-end items-start mb-7">
         <div className="flex gap-1.5 items-center">
-          <Link href="/ad-manager/create" className="s-btn s-btn-primary no-underline">+ New Campaign</Link>
+          <Link href="/ad-manager/create" className="s-btn s-btn-primary no-underline"><StaticText text={"+ New Campaign"} /></Link>
           {(['today', 'last_7d', 'last_30d'] as DatePreset[]).map(p => (
             <button key={p} onClick={() => setDatePreset(p)} className="s-pill" data-active={datePreset === p}>
-              {DATE_LABELS[p]}
+              {tx(DATE_LABELS[p])}
             </button>
           ))}
           <button onClick={() => loadCampaigns(datePreset)} disabled={loading} className="s-btn s-btn-secondary s-btn-sm">
-            {loading ? '...' : 'Refresh'}
+            {loading ? '...' : tx("Refresh")}
           </button>
         </div>
       </div>
 
       {/* Stat tiles */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16, marginBottom: 24 }}>
-        <StatTile label="Total Spend" value={`$${totalSpend.toFixed(2)}`} sub={DATE_LABELS[datePreset]} color="var(--accent)" />
-        <StatTile label="Active Campaigns" value={String(activeCount)} sub={`of ${campaigns.length} total`} color="var(--success)" />
+        <StatTile label={tx("Total Spend")} value={`$${totalSpend.toFixed(2)}`} sub={tx(DATE_LABELS[datePreset])} color="var(--accent)" />
+        <StatTile label={tx("Active Campaigns")} value={String(activeCount)} sub={`of ${campaigns.length} total`} color="var(--success)" />
         <StatTile
-          label="Avg ROAS"
+          label={tx("Avg ROAS")}
           value={avgROAS === 0 ? '—' : `${avgROAS.toFixed(2)}x`}
           sub="Return on ad spend"
           color={avgROAS >= 2 ? 'var(--success)' : avgROAS >= 1 ? 'var(--warning)' : avgROAS === 0 ? 'var(--text-muted)' : 'var(--danger)'}
         />
         <StatTile
-          label="Purchases"
+          label={tx("Purchases")}
           value={String(totalPurchases)}
-          sub={DATE_LABELS[datePreset]}
+          sub={tx(DATE_LABELS[datePreset])}
           color={totalPurchases > 0 ? 'var(--success)' : 'var(--text-muted)'}
         />
       </div>
@@ -305,7 +306,7 @@ export default function AdManagerPage() {
         }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <span style={{ fontSize: 16 }}>◉</span>
-            <span style={{ fontWeight: 600, fontSize: 14 }}>AI Insights</span>
+            <span style={{ fontWeight: 600, fontSize: 14 }}><StaticText text={"AI Insights"} /></span>
             {analysis && (
               <HealthBadge health={analysis.account_health} />
             )}
@@ -315,7 +316,7 @@ export default function AdManagerPage() {
               <span style={{ fontSize: 11, color: 'var(--danger)' }}>{analysisError}</span>
             )}
             <button onClick={runAnalysis} disabled={analyzing} className="s-btn s-btn-accent-outline s-btn-sm">
-              {analyzing ? 'Analyzing...' : analysis ? 'Re-run Analysis' : 'Run Analysis'}
+              {analyzing ? tx("Analyzing...") : analysis ? tx("Re-run Analysis") : tx("Run Analysis")}
             </button>
             <button onClick={() => setAiExpanded(x => !x)} className="s-btn s-btn-ghost s-btn-xs">
               {aiExpanded ? '▲' : '▼'}
@@ -327,32 +328,30 @@ export default function AdManagerPage() {
           <div style={{ padding: '20px' }}>
             {!analysis && !analyzing && !analysisError && (
               <div style={{ color: 'var(--text-muted)', fontSize: 13, textAlign: 'center', padding: '12px 0' }}>
-                Click "Run Analysis" to get Claude-powered insights on your campaigns.
-              </div>
+                <StaticText text={"Click \"Run Analysis\" to get Claude-powered insights on your campaigns."} /></div>
             )}
             {analyzing && (
               <div style={{ color: 'var(--text-muted)', fontSize: 13, textAlign: 'center', padding: '12px 0' }}>
-                Analyzing your campaigns with Claude...
-              </div>
+                <StaticText text={"Analyzing your campaigns with Claude..."} /></div>
             )}
             {analysis && (
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
-                <InsightCard icon="◆" label="Account Health" color="var(--accent)">
+                <InsightCard icon="◆" label={tx("Account Health")} color="var(--accent)">
                   <div style={{ fontSize: 13 }}>{analysis.health_reason}</div>
                 </InsightCard>
-                <InsightCard icon="▲" label="Best Performer" color="var(--success)">
+                <InsightCard icon="▲" label={tx("Best Performer")} color="var(--success)">
                   <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 4 }}>{analysis.best_performer.name}</div>
                   <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{analysis.best_performer.reason}</div>
                 </InsightCard>
-                <InsightCard icon="▼" label="Worst Performer" color="var(--danger)">
+                <InsightCard icon="▼" label={tx("Worst Performer")} color="var(--danger)">
                   <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 4 }}>{analysis.worst_performer.name}</div>
                   <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{analysis.worst_performer.action}</div>
                 </InsightCard>
-                <InsightCard icon="◈" label="Audience Suggestion" color="var(--warning)">
+                <InsightCard icon="◈" label={tx("Audience Suggestion")} color="var(--warning)">
                   <div style={{ fontSize: 13 }}>{analysis.audience_suggestion}</div>
                 </InsightCard>
                 <div style={{ gridColumn: '1 / -1' }}>
-                  <InsightCard icon="◎" label="Test Next Week" color="var(--accent)">
+                  <InsightCard icon="◎" label={tx("Test Next Week")} color="var(--accent)">
                     <div style={{ fontSize: 13 }}>{analysis.test_idea}</div>
                   </InsightCard>
                 </div>
@@ -373,7 +372,7 @@ export default function AdManagerPage() {
         }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <span style={{ fontSize: 16 }}>◐</span>
-            <span style={{ fontWeight: 600, fontSize: 14 }}>Alerts</span>
+            <span style={{ fontWeight: 600, fontSize: 14 }}><StaticText text={"Alerts"} /></span>
             {alerts.length > 0 && (
               <span style={{
                 background: 'var(--danger)', color: '#fff',
@@ -384,7 +383,7 @@ export default function AdManagerPage() {
               </span>
             )}
             {alertsLoading && (
-              <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Loading...</span>
+              <span style={{ fontSize: 11, color: 'var(--text-muted)' }}><StaticText text={"Loading..."} /></span>
             )}
           </div>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
@@ -392,15 +391,14 @@ export default function AdManagerPage() {
               <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{rulesResult}</span>
             )}
             <button onClick={runRules} disabled={rulesRunning} className="s-btn s-btn-secondary s-btn-sm">
-              {rulesRunning ? 'Checking...' : 'Run Rule Check'}
+              {rulesRunning ? tx("Checking...") : tx("Run Rule Check")}
             </button>
           </div>
         </div>
 
         {!alertsLoading && alerts.length === 0 && (
           <div style={{ padding: '16px 20px', fontSize: 13, color: 'var(--text-muted)' }}>
-            No open alerts. Click "Run Rule Check" to evaluate your campaigns.
-          </div>
+            <StaticText text={"No open alerts. Click \"Run Rule Check\" to evaluate your campaigns."} /></div>
         )}
 
         {alerts.length > 0 && (
@@ -421,16 +419,15 @@ export default function AdManagerPage() {
       {isNotConfigured && (
         <div className="s-empty">
           <div className="s-empty-icon">◎</div>
-          <div className="s-empty-title">Meta Ads not connected</div>
+          <div className="s-empty-title"><StaticText text={"Meta Ads not connected"} /></div>
           <div className="s-empty-desc" style={{ marginBottom: 20 }}>
-            Add your Ad Account ID and System User Token to start tracking campaigns.
-          </div>
-          <Link href="/settings" className="s-btn s-btn-primary no-underline">Go to Settings</Link>
+            <StaticText text={"Add your Ad Account ID and System User Token to start tracking campaigns."} /></div>
+          <Link href="/settings" className="s-btn s-btn-primary no-underline"><StaticText text={"Go to Settings"} /></Link>
         </div>
       )}
 
       {/* Other errors */}
-      {!loading && error && !error.includes('not configured') && (
+      {!loading && error && !error.includes(tx("not configured")) && (
         <div className="rounded-xl p-4 mb-6 text-[13px]" style={{ background: 'var(--danger-light)', border: '1px solid rgba(239,68,68,0.3)', color: 'var(--danger)' }}>
           {error}
         </div>
@@ -451,7 +448,7 @@ export default function AdManagerPage() {
       {/* Empty state */}
       {!loading && !error && campaigns.length === 0 && (
         <div className="s-empty">
-          <div className="s-empty-desc">No campaigns found for this period.</div>
+          <div className="s-empty-desc"><StaticText text={"No campaigns found for this period."} /></div>
         </div>
       )}
 
@@ -534,6 +531,7 @@ function InsightCard({ icon, label, color, children }: {
 function AlertRow({ alert, resolving, onResolve }: {
   alert: Alert; resolving: boolean; onResolve: () => void;
 }) {
+  const { tx } = useTranslation();
   const isCritical = alert.level === 'critical';
   return (
     <div style={{
@@ -550,16 +548,16 @@ function AlertRow({ alert, resolving, onResolve }: {
         border: `1px solid ${isCritical ? 'rgba(248,113,113,0.3)' : 'rgba(251,191,36,0.3)'}`,
         whiteSpace: 'nowrap',
       }}>
-        {isCritical ? 'CRITICAL' : 'WARNING'}
+        {isCritical ? tx("CRITICAL") : tx("WARNING")}
       </div>
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 3 }}>
-          {ALERT_TYPE_LABELS[alert.type] ?? alert.type}
+          {tx(ALERT_TYPE_LABELS[alert.type] ?? alert.type)}
         </div>
         <div style={{ fontSize: 13 }}>{alert.message}</div>
       </div>
       <button onClick={onResolve} disabled={resolving} className="s-btn s-btn-secondary s-btn-xs flex-shrink-0">
-        {resolving ? '...' : 'Resolve'}
+        {resolving ? '...' : tx("Resolve")}
       </button>
     </div>
   );
@@ -584,6 +582,7 @@ function CampaignCard({
   togglingAdSet: (id: string) => boolean;
   campaignAlerts: Alert[];
 }) {
+  const { tx } = useTranslation();
   const isActive = campaign.status === 'ACTIVE';
   const roas = parseFloat(campaign.roas);
   const freq = parseFloat(campaign.frequency);
@@ -613,8 +612,7 @@ function CampaignCard({
               <StatusBadge active={isActive} />
               {campaign.daily_budget && (
                 <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                  ${campaign.daily_budget}/day
-                </span>
+                  ${campaign.daily_budget}<StaticText text={"/day"} /></span>
               )}
               {campaignAlerts.length > 0 && (
                 <span style={{
@@ -623,27 +621,27 @@ function CampaignCard({
                   color: hasCritical ? 'var(--danger)' : 'var(--warning)',
                   border: `1px solid ${hasCritical ? 'rgba(248,113,113,0.3)' : 'rgba(251,191,36,0.3)'}`,
                 }}>
-                  {campaignAlerts.length} alert{campaignAlerts.length !== 1 ? 's' : ''}
+                  {campaignAlerts.length} {' '}<StaticText text={"alert"} />{campaignAlerts.length !== 1 ? 's' : ''}
                 </span>
               )}
             </div>
           </div>
           <div className="flex gap-2 flex-shrink-0">
             <button onClick={onToggleExpand} className="s-pill" data-active={expanded}>
-              {expanded ? '▲ Ad Sets' : '▼ Ad Sets'}
+              {expanded ? tx("▲ Ad Sets") : tx("▼ Ad Sets")}
             </button>
             <button onClick={onToggle} disabled={toggling} className={`s-btn s-btn-sm ${isActive ? 's-btn-danger' : ''}`}
               style={!isActive ? { background: 'var(--success-light)', color: 'var(--success)', border: '1px solid var(--success)' } : {}}>
-              {toggling ? '...' : isActive ? 'Pause' : 'Resume'}
+              {toggling ? '...' : isActive ? tx("Pause") : tx("Resume")}
             </button>
           </div>
         </div>
 
         {/* Metrics */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 10 }}>
-          <Metric label="Spend" value={`$${campaign.spend}`} />
-          <Metric label="Impressions" value={campaign.impressions.toLocaleString()} />
-          <Metric label="Clicks" value={campaign.clicks.toLocaleString()} />
+          <Metric label={tx("Spend")} value={`$${campaign.spend}`} />
+          <Metric label={tx("Impressions")} value={campaign.impressions.toLocaleString()} />
+          <Metric label={tx("Clicks")} value={campaign.clicks.toLocaleString()} />
           <Metric label="CTR" value={`${campaign.ctr}%`} />
           <Metric label="CPC" value={campaign.cpc === '0.00' ? '—' : `$${campaign.cpc}`} />
           <Metric label="ROAS" value={roas === 0 ? '—' : `${campaign.roas}x`} color={roasColor} />
@@ -657,10 +655,10 @@ function CampaignCard({
             background: freqWarning ? 'rgba(248,113,113,0.06)' : 'var(--surface-2)',
             border: freqWarning ? '1px solid rgba(248,113,113,0.2)' : '1px solid var(--border)',
           }}>
-            <span style={{ color: 'var(--text-muted)' }}>Frequency</span>
+            <span style={{ color: 'var(--text-muted)' }}><StaticText text={"Frequency"} /></span>
             <span style={{ fontWeight: 600, color: freqWarning ? 'var(--danger)' : 'var(--text)' }}>
               {campaign.frequency}
-              {freqWarning && <span style={{ fontWeight: 400, marginLeft: 6, fontSize: 11 }}>creative fatigue risk</span>}
+              {freqWarning && <span style={{ fontWeight: 400, marginLeft: 6, fontSize: 11 }}><StaticText text={"creative fatigue risk"} /></span>}
             </span>
           </div>
         )}
@@ -672,7 +670,7 @@ function CampaignCard({
             display: 'flex', justifyContent: 'space-between', alignItems: 'center',
             background: 'rgba(52,211,153,0.06)', border: '1px solid rgba(52,211,153,0.15)',
           }}>
-            <span style={{ color: 'var(--text-muted)' }}>Purchases</span>
+            <span style={{ color: 'var(--text-muted)' }}><StaticText text={"Purchases"} /></span>
             <span style={{ fontWeight: 700, color: 'var(--success)' }}>{campaign.purchases}</span>
           </div>
         )}
@@ -692,12 +690,12 @@ function CampaignCard({
             <div style={{ padding: '16px 20px', color: 'var(--danger)', fontSize: 13 }}>{adsetsError}</div>
           )}
           {!adsetsLoading && !adsetsError && adsets !== null && adsets.length === 0 && (
-            <div style={{ padding: '20px', color: 'var(--text-muted)', fontSize: 13 }}>No ad sets found.</div>
+            <div style={{ padding: '20px', color: 'var(--text-muted)', fontSize: 13 }}><StaticText text={"No ad sets found."} /></div>
           )}
           {!adsetsLoading && !adsetsError && adsets !== null && adsets.length > 0 && (
             <div style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 2 }}>
-                Ad Sets ({adsets.length})
+                <StaticText text={"Ad Sets ("} />{adsets.length})
               </div>
               {adsets.map(adset => (
                 <AdSetRow
@@ -718,6 +716,7 @@ function CampaignCard({
 function AdSetRow({ adset, toggling, onToggle }: {
   adset: AdSet; toggling: boolean; onToggle: () => void;
 }) {
+  const { tx } = useTranslation();
   const isActive = adset.status === 'ACTIVE';
   const roas = parseFloat(adset.roas);
   const roasColor = roas >= 2 ? 'var(--success)' : roas >= 1 ? 'var(--warning)' : roas === 0 ? 'var(--text-muted)' : 'var(--danger)';
@@ -740,10 +739,10 @@ function AdSetRow({ adset, toggling, onToggle }: {
               <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{adset.targeting.countries.join(', ')}</span>
             )}
             {adset.targeting?.age_min != null && (
-              <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Age {adset.targeting.age_min}–{adset.targeting.age_max ?? '65+'}</span>
+              <span style={{ fontSize: 11, color: 'var(--text-muted)' }}><StaticText text={"Age"} />{' '}{adset.targeting.age_min}–{adset.targeting.age_max ?? '65+'}</span>
             )}
             {adset.daily_budget && (
-              <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>${adset.daily_budget}/day</span>
+              <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>${adset.daily_budget}<StaticText text={"/day"} /></span>
             )}
           </div>
         </div>
@@ -759,13 +758,13 @@ function AdSetRow({ adset, toggling, onToggle }: {
             borderColor: isActive ? 'rgba(248,113,113,0.3)' : 'rgba(52,211,153,0.3)',
           }}
         >
-          {toggling ? '...' : isActive ? 'Pause' : 'Resume'}
+          {toggling ? '...' : isActive ? tx("Pause") : tx("Resume")}
         </button>
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 8 }}>
-        <Metric label="Spend" value={`$${adset.spend}`} />
-        <Metric label="Impressions" value={adset.impressions.toLocaleString()} />
-        <Metric label="Clicks" value={adset.clicks.toLocaleString()} />
+        <Metric label={tx("Spend")} value={`$${adset.spend}`} />
+        <Metric label={tx("Impressions")} value={adset.impressions.toLocaleString()} />
+        <Metric label={tx("Clicks")} value={adset.clicks.toLocaleString()} />
         <Metric label="CTR" value={`${adset.ctr}%`} />
         <Metric label="CPC" value={adset.cpc === '0.00' ? '—' : `$${adset.cpc}`} />
         <Metric label="ROAS" value={roas === 0 ? '—' : `${adset.roas}x`} color={roasColor} />
@@ -777,8 +776,7 @@ function AdSetRow({ adset, toggling, onToggle }: {
           ))}
           {adset.targeting.interests.length > 6 && (
             <span style={{ fontSize: 10, color: 'var(--text-muted)', alignSelf: 'center' }}>
-              +{adset.targeting.interests.length - 6} more
-            </span>
+              +{adset.targeting.interests.length - 6} {' '}<StaticText text={"more"} /></span>
           )}
         </div>
       )}
@@ -787,10 +785,11 @@ function AdSetRow({ adset, toggling, onToggle }: {
 }
 
 function StatusBadge({ active }: { active: boolean }) {
+  const { tx } = useTranslation();
   return (
     <span className={`s-badge ${active ? 's-badge-success' : 's-badge-muted'}`}>
       <span className="w-1.5 h-1.5 rounded-full inline-block" style={{ background: active ? 'var(--success)' : 'var(--text-muted)' }} />
-      {active ? 'ACTIVE' : 'PAUSED'}
+      {active ? tx("ACTIVE") : tx("PAUSED")}
     </span>
   );
 }

@@ -1,4 +1,5 @@
 'use client';
+import { StaticText, useTranslation } from '@/lib/i18n';
 
 import { useState, useEffect, useCallback, Fragment } from 'react';
 import TopBar from '@/components/TopBar';
@@ -112,6 +113,7 @@ const STATUS_COLOR: Record<string, string> = {
 
 /* ─── Verdict pill ──────────────────────────────────────────────── */
 function VerdictPill({ v }: { v: CountryVerdict }) {
+  const { tx } = useTranslation();
   const cfg = VERDICT_CONFIG[v.verdict] ?? VERDICT_CONFIG.unknown;
   return (
     <span
@@ -119,7 +121,7 @@ function VerdictPill({ v }: { v: CountryVerdict }) {
       style={{ background: cfg.bg, color: cfg.color }}
       title={v.reasons.join(' · ')}
     >
-      {FLAG[v.country] ?? ''} {v.country} {cfg.label}
+      {FLAG[v.country] ?? ''} {v.country} {tx(cfg.label)}
       {v.score !== null && <span style={{ opacity: 0.75 }}>{v.score}</span>}
     </span>
   );
@@ -127,6 +129,7 @@ function VerdictPill({ v }: { v: CountryVerdict }) {
 
 /* ─── Expanded per-country breakdown ────────────────────────────── */
 function ScanDetail({ scan }: { scan: MarketScan }) {
+  const { locale, tx } = useTranslation();
   /* Ranked, but unknowns are pushed to the bottom rather than dropped.
      A market we failed to check is information the reviewer needs — it
      is the difference between "nobody advertises there" and "we don't
@@ -141,11 +144,11 @@ function ScanDetail({ scan }: { scan: MarketScan }) {
       <table className="w-full text-[12px]">
         <thead>
           <tr style={{ color: 'var(--text-muted)' }}>
-            <th className="text-left pb-2">Market</th>
-            <th className="text-left pb-2">Verdict</th>
-            <th className="text-right pb-2">Ads</th>
-            <th className="text-right pb-2">Trend</th>
-            <th className="text-left pb-2 pl-3">Why</th>
+            <th className="text-left pb-2"><StaticText text={"Market"} /></th>
+            <th className="text-left pb-2"><StaticText text={"Verdict"} /></th>
+            <th className="text-right pb-2"><StaticText text={"Ads"} /></th>
+            <th className="text-right pb-2"><StaticText text={"Trend"} /></th>
+            <th className="text-left pb-2 pl-3"><StaticText text={"Why"} /></th>
           </tr>
         </thead>
         <tbody>
@@ -154,21 +157,21 @@ function ScanDetail({ scan }: { scan: MarketScan }) {
             return (
               <tr key={v.country} style={{ borderTop: '1px solid var(--border)' }}>
                 <td className="py-2" style={{ color: 'var(--text)' }}>
-                  {FLAG[v.country]} {COUNTRY_NAME[v.country] ?? v.country}
+                  {FLAG[v.country]} {tx(COUNTRY_NAME[v.country] ?? v.country)}
                   {v.gpsr && (
                     <span
                       className="ml-1"
-                      title="GPSR: an EU Responsible Person is required for this product before you can sell here."
+                      title={tx("GPSR: an EU Responsible Person is required for this product before you can sell here.")}
                     >⚖</span>
                   )}
                 </td>
                 <td className="py-2" style={{ color: cfg.color, fontWeight: 600 }}>
-                  {cfg.icon} {cfg.label}
+                  {cfg.icon} {tx(cfg.label)}
                   {v.confidence !== 'high' && (
                     <span
                       className="ml-1"
                       style={{ color: 'var(--text-muted)', fontWeight: 400 }}
-                      title={`${v.confidence} confidence — searched with: ${v.queriesUsed.join(', ')}`}
+                      title={`${tx(v.confidence)} ${tx('confidence — searched with:')} ${v.queriesUsed.join(', ')}`}
                     >⚠</span>
                   )}
                 </td>
@@ -190,8 +193,8 @@ function ScanDetail({ scan }: { scan: MarketScan }) {
         </tbody>
       </table>
       <div className="mt-2 text-[11px]" style={{ color: 'var(--text-muted)' }}>
-        Scanned {new Date(scan.scannedAt).toLocaleString()} · from {FLAG[scan.sourceCountry]} {scan.sourceCountry}
-        {' · '}{scan.cost.apifyAds} ads (${scan.cost.apifyUsd.toFixed(3)})
+        <StaticText text={"Scanned"} />{' '}{new Date(scan.scannedAt).toLocaleString(locale === 'tr' ? 'tr-TR' : 'en-US')} {' '}<StaticText text={"· from"} />{' '}{FLAG[scan.sourceCountry]} {scan.sourceCountry}
+        {' · '}{scan.cost.apifyAds} {' '}<StaticText text={"ads ($"} />{scan.cost.apifyUsd.toFixed(3)})
       </div>
     </div>
   );
@@ -199,6 +202,7 @@ function ScanDetail({ scan }: { scan: MarketScan }) {
 
 /* ═══════════════════════════════════════════════════════════════ */
 export default function NicheAutoPage() {
+  const { tx } = useTranslation();
   const [state, setState] = useState<AutoState | null>(null);
   const [loading, setLoading] = useState(true);
   const [expanded, setExpanded] = useState<Record<number, boolean>>({});
@@ -333,8 +337,8 @@ export default function NicheAutoPage() {
   if (loading) {
     return (
       <div>
-        <TopBar title="Niche Scraper Automatic" subtitle="Overnight market-gap discovery" />
-        <div style={{ padding: '24px 28px', color: 'var(--text-muted)' }}>Loading…</div>
+        <TopBar title={tx("Niche Scraper Automatic")} subtitle={tx("Overnight market-gap discovery")} />
+        <div style={{ padding: '24px 28px', color: 'var(--text-muted)' }}><StaticText text={"Loading…"} /></div>
       </div>
     );
   }
@@ -342,8 +346,8 @@ export default function NicheAutoPage() {
   if (!state) {
     return (
       <div>
-        <TopBar title="Niche Scraper Automatic" subtitle="Overnight market-gap discovery" />
-        <div style={{ padding: '24px 28px', color: '#ef4444' }}>{msg || 'Could not load.'}</div>
+        <TopBar title={tx("Niche Scraper Automatic")} subtitle={tx("Overnight market-gap discovery")} />
+        <div style={{ padding: '24px 28px', color: '#ef4444' }}>{msg || tx("Could not load.")}</div>
       </div>
     );
   }
@@ -354,7 +358,7 @@ export default function NicheAutoPage() {
 
   return (
     <div>
-      <TopBar title="Niche Scraper Automatic" subtitle="Overnight market-gap discovery" />
+      <TopBar title={tx("Niche Scraper Automatic")} subtitle={tx("Overnight market-gap discovery")} />
       <div style={{ padding: '24px 28px', maxWidth: 1400 }}>
 
         {/* ─── Control panel ─────────────────────────────── */}
@@ -383,13 +387,11 @@ export default function NicheAutoPage() {
                   left: s.enabled ? 18 : 2, transition: 'left 0.2s',
                 }} />
               </span>
-              Automation {s.enabled ? 'ON' : 'OFF'}
+              <StaticText text={"Automation"} />{' '}{s.enabled ? tx("ON") : tx("OFF")}
             </button>
 
             <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>
-              Runs at <strong style={{ color: 'var(--text)' }}>02:00</strong> Istanbul ·
-              {' '}<strong style={{ color: 'var(--text)' }}>{s.jobsPerNight}</strong> niches/night
-            </div>
+              <StaticText text={"Runs at"} />{' '}<strong style={{ color: 'var(--text)' }}>02:00</strong> {' '}<StaticText text={"Istanbul ·"} />{' '}<strong style={{ color: 'var(--text)' }}>{s.jobsPerNight}</strong> {' '}<StaticText text={"niches/night"} /></div>
 
             <div className="flex-1" />
 
@@ -399,11 +401,10 @@ export default function NicheAutoPage() {
                 checked={s.dryRun}
                 onChange={e => patchSettings({ dryRun: e.target.checked })}
               />
-              Dry run (no spend)
-            </label>
+              <StaticText text={"Dry run (no spend)"} /></label>
 
             <div>
-              <label className="s-label">Nightly cap ($)</label>
+              <label className="s-label"><StaticText text={"Nightly cap ($)"} /></label>
               <input
                 type="number" min={1} step={1} defaultValue={s.budgetUsd}
                 onBlur={e => patchSettings({ budgetUsd: Number(e.target.value) })}
@@ -412,8 +413,7 @@ export default function NicheAutoPage() {
             </div>
 
             <button onClick={runNow} className="s-btn" style={{ padding: '10px 18px' }}>
-              Run now
-            </button>
+              <StaticText text={"Run now"} /></button>
           </div>
 
           {/* Spend. Shown always, not only when close to the cap — a
@@ -429,8 +429,7 @@ export default function NicheAutoPage() {
               }} />
             </div>
             <span className="text-[12px]" style={{ color: 'var(--text-muted)' }}>
-              ${state.spend.spent.toFixed(3)} / ${state.spend.cap.toFixed(2)} tonight
-            </span>
+              ${state.spend.spent.toFixed(3)} / ${state.spend.cap.toFixed(2)} {' '}<StaticText text={"tonight"} /></span>
           </div>
 
           {state.lastError && (
@@ -453,7 +452,7 @@ export default function NicheAutoPage() {
             style={{ background: 'var(--surface)', border: '1px solid var(--border)' }}
           >
             <div className="text-sm font-semibold mb-3" style={{ color: 'var(--text)' }}>
-              Run status · {state.date}
+              <StaticText text={"Run status ·"} />{' '}{state.date}
             </div>
             <div className="flex flex-wrap gap-2">
               {state.jobs.map(j => (
@@ -467,8 +466,8 @@ export default function NicheAutoPage() {
                     {FLAG[j.source_country]} {j.niche}
                   </span>
                   <span style={{ color: STATUS_COLOR[j.status] ?? 'var(--text-muted)', marginLeft: 8 }}>
-                    {j.status === 'done' ? '✓ done'
-                      : j.status === 'failed' ? `✕ failed${j.attempts ? ` (${j.attempts} tries)` : ''}`
+                    {j.status === 'done' ? tx("✓ done")
+                      : j.status === 'failed' ? `${tx('✕ failed')}${j.attempts ? ` (${j.attempts} ${tx('tries')})` : ''}`
                       : STEP_LABEL[j.step] ?? j.step}
                   </span>
                 </div>
@@ -480,7 +479,7 @@ export default function NicheAutoPage() {
         {/* ─── Date picker ───────────────────────────────── */}
         {state.dates.length > 1 && (
           <div className="mb-4 flex items-center gap-2 flex-wrap">
-            <span className="text-[12px]" style={{ color: 'var(--text-muted)' }}>Night:</span>
+            <span className="text-[12px]" style={{ color: 'var(--text-muted)' }}><StaticText text={"Night:"} /></span>
             {state.dates.slice(0, 10).map(d => (
               <button
                 key={d.run_date}
@@ -505,15 +504,14 @@ export default function NicheAutoPage() {
             style={{ background: 'var(--surface)', border: '1px solid var(--border)', color: 'var(--text-muted)' }}
           >
             {s.enabled
-              ? 'Nothing yet for this night. Results appear here after the 02:00 run.'
-              : 'Automation is off. Turn it on to get a queue of products each morning.'}
+              ? tx("Nothing yet for this night. Results appear here after the 02:00 run.")
+              : tx("Automation is off. Turn it on to get a queue of products each morning.")}
           </div>
         ) : (
           <>
             <div className="text-sm font-semibold mb-3" style={{ color: 'var(--text)' }}>
-              {pending.length} to review
-              {done.length > 0 && (
-                <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}> · {done.length} reviewed</span>
+              {pending.length} {' '}<StaticText text={"to review"} />{done.length > 0 && (
+                <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}> · {done.length} {' '}<StaticText text={"reviewed"} /></span>
               )}
             </div>
 
@@ -525,10 +523,10 @@ export default function NicheAutoPage() {
                 <thead>
                   <tr style={{ background: 'var(--surface-2)', color: 'var(--text-muted)' }}>
                     <th className="text-left px-4 py-3" style={{ width: 60 }}></th>
-                    <th className="text-left px-2 py-3">Product</th>
-                    <th className="text-left px-2 py-3" style={{ width: 120 }}>Niche</th>
-                    <th className="text-left px-2 py-3" style={{ width: 300 }}>Markets</th>
-                    <th className="text-right px-4 py-3" style={{ width: 190 }}>Decision</th>
+                    <th className="text-left px-2 py-3"><StaticText text={"Product"} /></th>
+                    <th className="text-left px-2 py-3" style={{ width: 120 }}><StaticText text={"Niche"} /></th>
+                    <th className="text-left px-2 py-3" style={{ width: 300 }}><StaticText text={"Markets"} /></th>
+                    <th className="text-right px-4 py-3" style={{ width: 190 }}><StaticText text={"Decision"} /></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -556,8 +554,7 @@ export default function NicheAutoPage() {
                           <td className="px-2 py-3">
                             <div style={{ color: 'var(--text)', fontWeight: 500 }}>{product.name}</div>
                             <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                              {product.storeDomain} · {product.adCount} ads · {product.daysRunning}d
-                            </div>
+                              {product.storeDomain} · {product.adCount} {' '}<StaticText text="ads ·" />{' '}{product.daysRunning}<StaticText text="d" /></div>
                           </td>
                           <td className="px-2 py-3" style={{ color: 'var(--text-muted)' }}>
                             {row.niche}
@@ -565,7 +562,7 @@ export default function NicheAutoPage() {
                           <td className="px-2 py-3">
                             <div className="flex flex-wrap gap-1">
                               {scan.verdicts.length === 0
-                                ? <span style={{ color: 'var(--text-muted)' }}>not scanned</span>
+                                ? <span style={{ color: 'var(--text-muted)' }}><StaticText text={"not scanned"} /></span>
                                 : scan.verdicts.map(v => <VerdictPill key={v.country} v={v} />)}
                             </div>
                             <button
@@ -573,12 +570,12 @@ export default function NicheAutoPage() {
                               className="mt-1 text-[11px] cursor-pointer"
                               style={{ color: 'var(--accent)', background: 'none', border: 'none', padding: 0 }}
                             >
-                              {open ? 'hide detail' : 'why?'}
+                              {open ? tx("hide detail") : tx("why?")}
                             </button>
                           </td>
                           <td className="px-4 py-3 text-right">
                             {row.reviewed ? (
-                              <span style={{ color: 'var(--text-muted)' }}>reviewed</span>
+                              <span style={{ color: 'var(--text-muted)' }}><StaticText text={"reviewed"} /></span>
                             ) : (
                               <div className="flex gap-2 justify-end">
                                 <button
@@ -590,7 +587,7 @@ export default function NicheAutoPage() {
                                     border: '1px solid var(--border)',
                                   }}
                                 >
-                                  {working === 'reject' ? '…' : 'Skip'}
+                                  {working === 'reject' ? '…' : tx("Skip")}
                                 </button>
                                 <button
                                   onClick={() => review(row, 'approve')}
@@ -598,7 +595,7 @@ export default function NicheAutoPage() {
                                   className="s-btn s-btn-primary"
                                   style={{ padding: '6px 14px', fontSize: 12 }}
                                 >
-                                  {working === 'approve' ? '…' : '→ Pool'}
+                                  {working === 'approve' ? '…' : tx("→ Pool")}
                                 </button>
                               </div>
                             )}

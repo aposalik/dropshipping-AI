@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test:niche": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/tiktok-product-gate.test.ts tests/tiktok-product-vision.test.ts tests/tiktok-opportunity-score.test.ts tests/tiktok-search-queries.test.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.121.0",

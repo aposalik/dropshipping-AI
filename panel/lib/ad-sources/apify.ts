@@ -98,6 +98,141 @@ export async function readDataset(datasetId: string, limit: number): Promise<Raw
   return await res.json() as RawAd[];
 }
 
+/* ─── Actor health check ─────────────────────────────────────────
+   Apify returns HTTP 200 whether the actor scraped 1000 ads or silently
+   scraped nothing. Meta changes the Ad Library DOM, the actor breaks,
+   and the pipeline happily processes an empty array into "0 winning
+   products found" — indistinguishable from a genuinely thin niche.
+   This turns that silence into a loud failure.
+
+   TWO THINGS THE NAIVE VERSION GETS WRONG, both load-bearing:
+
+   1. DISCOVERY ONLY. `adCount === 0` is a *legitimate and valuable*
+      answer for the market-gap presence check — an empty DE library is
+      the gap we are hunting for. Throwing on a small result set there
+      would convert every real opportunity into an error. So this is
+      opt-in per call site, never inside readDataset().
+
+   2. SAMPLE, DON'T SPOT-CHECK items[0]. A single malformed record at
+      index 0 (Apify does emit the occasional partial) would fail an
+      otherwise healthy 1000-ad run. Requiring the field on a MAJORITY
+      of a sample separates "one bad ad" from "the actor is broken".
+   ─────────────────────────────────────────────────────────────── */
+
+export class ActorHealthError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ActorHealthError';
+  }
+}
+
+/* 3. ONE PROFILE PER ACTOR SHAPE. The first version hard-coded the Ad
+      Library's field names and was then reused for the TikTok actor,
+      whose records have no `ad_archive_id` and never will — so every
+      healthy TikTok run failed with "ad_archive_id missing on 5/5".
+      A health check that cannot pass is worse than none: it converts a
+      working source into a permanent outage. Each actor therefore
+      declares the fields that prove IT is alive. */
+
+interface HealthField { label: string; get: (item: RawAd) => unknown }
+
+/** Read the first non-empty of several dotted paths. Community actors
+ *  rename fields between versions (`text` vs `desc`), and a health check
+ *  pinned to one spelling fails on a perfectly good run. */
+function readPath(item: RawAd, ...paths: string[]): unknown {
+  for (const p of paths) {
+    let cur: unknown = item;
+    for (const seg of p.split('.')) {
+      if (cur === null || typeof cur !== 'object') { cur = undefined; break; }
+      cur = (cur as Record<string, unknown>)[seg];
+    }
+    if (cur !== undefined && cur !== null && cur !== '') return cur;
+  }
+  return undefined;
+}
+
+/* `link_title` lives under `snapshot`, not at the top level — checking
+   for a top-level `link_title` would fail 100% of healthy runs. */
+const FACEBOOK_HEALTH_FIELDS: HealthField[] = [
+  { label: 'ad_archive_id', get: a => a.ad_archive_id },
+  { label: 'page_name', get: a => a.page_name },
+  {
+    label: 'snapshot.link_title',
+    get: (a) => {
+      const s = a.snapshot as Record<string, unknown> | undefined;
+      /* An ad with no link_title but a link_url is still a usable
+         record — the clusterer falls back to body copy. The actor is
+         only "broken" if the whole snapshot object is gone. */
+      return s ? (s.link_title ?? s.link_url ?? s.body) : undefined;
+    },
+  },
+];
+
+/* Mirrors normalizeVideo() in lib/ad-sources/tiktok.ts — every path it
+   reads is listed here, so "healthy" means exactly "normalisation will
+   produce a usable record". Caption is checked as text-OR-hashtags
+   because a silent product demo with only tags is a real video, not a
+   broken one. */
+const TIKTOK_HEALTH_FIELDS: HealthField[] = [
+  { label: 'id', get: v => readPath(v, 'id', 'videoId', 'awemeId') },
+  { label: 'caption', get: v => readPath(v, 'text', 'desc', 'description', 'title', 'hashtags') },
+  { label: 'author', get: v => readPath(v, 'authorMeta.name', 'author.uniqueId', 'authorName', 'author') },
+];
+
+export type HealthProfile = 'facebook' | 'tiktok';
+
+const HEALTH_PROFILES: Record<HealthProfile, { fields: HealthField[]; noun: string; hint: string }> = {
+  facebook: {
+    fields: FACEBOOK_HEALTH_FIELDS,
+    noun: 'ads',
+    hint: 'Meta may have changed the Ad Library, or the actor is rate-limited.',
+  },
+  tiktok: {
+    fields: TIKTOK_HEALTH_FIELDS,
+    noun: 'videos',
+    hint: 'TikTok may have changed its search page, or the actor is rate-limited.',
+  },
+};
+
+export function assertActorHealth(
+  items: RawAd[], context: string, minItems = 10,
+  profile: HealthProfile = 'facebook',
+): void {
+  const { fields, noun, hint } = HEALTH_PROFILES[profile] ?? HEALTH_PROFILES.facebook;
+
+  if (items.length < minItems) {
+    throw new ActorHealthError(
+      `Actor health fail (${context}): only ${items.length} ${noun} returned, expected ${minItems}+. ${hint}`,
+    );
+  }
+
+  const sample = items.slice(0, 5);
+  for (const field of fields) {
+    const present = sample.filter(a => {
+      const v = field.get(a);
+      if (Array.isArray(v)) return v.length > 0;
+      return v !== undefined && v !== null && v !== '';
+    }).length;
+    if (present * 2 <= sample.length) {
+      throw new ActorHealthError(
+        `Actor health fail (${context}): field "${field.label}" missing on `
+        + `${sample.length - present}/${sample.length} sampled ${noun}. Actor may be broken.`,
+      );
+    }
+  }
+}
+
+/** Read a discovery dataset and refuse to return a silently-broken one.
+ *  Use this everywhere the pipeline expects a BULK result; keep plain
+ *  readDataset() for presence checks where 0 is a valid answer. */
+export async function readDiscoveryDataset(
+  datasetId: string, limit: number, context: string, minItems = 10,
+): Promise<RawAd[]> {
+  const ads = await readDataset(datasetId, limit);
+  assertActorHealth(ads, context, minItems);
+  return ads;
+}
+
 /* ─── AdSource implementation ────────────────────────────────── */
 
 export const apifySource: AdSource = {

@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { useTranslation } from '@/lib/i18n';
+import { useTranslation, StaticText } from '@/lib/i18n';
 import TopBar from '@/components/TopBar';
 import {
   LineChart, Line, BarChart, Bar,
@@ -63,7 +63,7 @@ function StatCard({ label, value, sub, icon }: { label: string; value: string; s
 }
 
 export default function DashboardPage() {
-  const { t } = useTranslation();
+  const { locale, t, tx } = useTranslation();
   const [stats, setStats] = useState<Stats | null>(null);
   const [days, setDays] = useState(30);
   const [loading, setLoading] = useState(true);
@@ -81,7 +81,7 @@ export default function DashboardPage() {
     }).catch(() => setLoading(false));
   }, [days]);
 
-  const fmt = (n: number) => `$${n.toLocaleString('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const fmt = (n: number) => `$${n.toLocaleString(locale === 'tr' ? 'tr-TR' : 'en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   const fmtShort = (n: number) => n < 0.01 ? `$${n.toFixed(4)}` : `$${n.toFixed(2)}`;
 
   return (
@@ -102,9 +102,9 @@ export default function DashboardPage() {
               padding: '8px 12px',
             }}
           >
-            <option value={7}>Last 7 days</option>
-            <option value={30}>Last 30 days</option>
-            <option value={90}>Last 90 days</option>
+            <option value={7}><StaticText text={"Last 7 days"} /></option>
+            <option value={30}><StaticText text={"Last 30 days"} /></option>
+            <option value={90}><StaticText text={"Last 90 days"} /></option>
           </select>
         </div>
 
@@ -118,8 +118,7 @@ export default function DashboardPage() {
           </div>
         ) : !stats ? (
           <div className="text-center py-20" style={{ color: 'var(--danger)' }}>
-            Failed to load stats
-          </div>
+            <StaticText text={"Failed to load stats"} /></div>
         ) : (
           <>
             {/* Stat tiles */}
@@ -131,19 +130,19 @@ export default function DashboardPage() {
                 icon={<DollarSign size={18} />}
               />
               <StatCard
-                label="Total Orders"
+                label={tx("Total Orders")}
                 value={stats.totalOrders.toString()}
                 sub={`Last ${days} days`}
                 icon={<ShoppingCart size={18} />}
               />
               <StatCard
-                label="Est. Profit (30%)"
+                label={tx("Est. Profit (30%)")}
                 value={fmt(stats.estimatedProfit)}
                 sub="Estimated margin"
                 icon={<TrendingUp size={18} />}
               />
               <StatCard
-                label="Total API Spend"
+                label={tx("Total API Spend")}
                 value={fmtShort(usage?.allTimeTotal || 0)}
                 sub={`${usage?.allTimeCalls || 0} total calls`}
                 icon={<Zap size={18} />}
@@ -157,8 +156,7 @@ export default function DashboardPage() {
                 style={{ background: 'var(--surface)', border: '1px solid var(--border)' }}
               >
                 <div className="text-sm font-semibold mb-4" style={{ color: 'var(--text)' }}>
-                  Revenue Over Time
-                </div>
+                  <StaticText text={"Revenue Over Time"} /></div>
                 <ResponsiveContainer width="100%" height={240}>
                   <LineChart data={stats.revenueByDay}>
                     <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
@@ -182,12 +180,10 @@ export default function DashboardPage() {
                 style={{ background: 'var(--surface)', border: '1px solid var(--border)' }}
               >
                 <div className="text-sm font-semibold mb-4" style={{ color: 'var(--text)' }}>
-                  Revenue by Store
-                </div>
+                  <StaticText text={"Revenue by Store"} /></div>
                 {stats.stores.length === 0 ? (
                   <div className="text-center py-12 text-sm" style={{ color: 'var(--text-muted)' }}>
-                    No stores connected yet.
-                  </div>
+                    <StaticText text={"No stores connected yet."} /></div>
                 ) : (
                   <ResponsiveContainer width="100%" height={200}>
                     <PieChart>
@@ -225,32 +221,29 @@ export default function DashboardPage() {
                 <div className="flex items-center justify-between mb-5">
                   <div>
                     <div className="text-sm font-semibold" style={{ color: 'var(--text)' }}>
-                      API Spend
-                    </div>
+                      <StaticText text={"API Spend"} /></div>
                     <div className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                      All AI services combined
-                    </div>
+                      <StaticText text={"All AI services combined"} /></div>
                   </div>
                   <div className="text-right">
                     <div className="text-xl font-bold" style={{ color: 'var(--text)' }}>
                       {fmtShort(usage.allTimeTotal)}
                     </div>
                     <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                      Total all time
-                    </div>
+                      <StaticText text={"Total all time"} /></div>
                   </div>
                 </div>
 
                 {/* Period summaries */}
                 <div className="grid grid-cols-2 gap-3 mb-5">
                   <div className="rounded-lg p-3" style={{ background: 'var(--surface-2)' }}>
-                    <div className="text-xs" style={{ color: 'var(--text-muted)' }}>This Week</div>
+                    <div className="text-xs" style={{ color: 'var(--text-muted)' }}><StaticText text={"This Week"} /></div>
                     <div className="text-lg font-bold mt-1" style={{ color: 'var(--text)' }}>
                       {fmtShort(usage.weeklyTotal)}
                     </div>
                   </div>
                   <div className="rounded-lg p-3" style={{ background: 'var(--surface-2)' }}>
-                    <div className="text-xs" style={{ color: 'var(--text-muted)' }}>This Month</div>
+                    <div className="text-xs" style={{ color: 'var(--text-muted)' }}><StaticText text={"This Month"} /></div>
                     <div className="text-lg font-bold mt-1" style={{ color: 'var(--text)' }}>
                       {fmtShort(usage.monthlyTotal)}
                     </div>
@@ -261,12 +254,10 @@ export default function DashboardPage() {
                   {/* Daily spend chart */}
                   <div>
                     <div className="text-xs font-medium mb-3" style={{ color: 'var(--text-muted)' }}>
-                      Daily Spend (30 days)
-                    </div>
+                      <StaticText text={"Daily Spend (30 days)"} /></div>
                     {usage.dailyChart.length === 0 ? (
                       <div className="text-center py-8 text-xs" style={{ color: 'var(--text-muted)' }}>
-                        No usage yet
-                      </div>
+                        <StaticText text={"No usage yet"} /></div>
                     ) : (
                       <ResponsiveContainer width="100%" height={160}>
                         <BarChart data={usage.dailyChart} barSize={8}>
@@ -275,7 +266,7 @@ export default function DashboardPage() {
                           <YAxis tick={{ fill: 'var(--text-muted)', fontSize: 10 }} tickFormatter={v => `$${Number(v).toFixed(2)}`} width={50} />
                           <Tooltip
                             contentStyle={{ background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, fontSize: 12 }}
-                            formatter={(v) => [`$${Number(v).toFixed(4)}`, 'Spend']}
+                            formatter={(v) => [`$${Number(v).toFixed(4)}`, tx("Spend")]}
                           />
                           <Bar dataKey="total" fill="var(--accent)" radius={[3, 3, 0, 0]} />
                         </BarChart>
@@ -289,8 +280,7 @@ export default function DashboardPage() {
                     {usage.byProvider.length > 0 && (
                       <div className="mb-4">
                         <div className="text-xs font-medium mb-2" style={{ color: 'var(--text-muted)' }}>
-                          By Provider
-                        </div>
+                          <StaticText text={"By Provider"} /></div>
                         <div className="space-y-2">
                           {usage.byProvider.map(p => (
                             <div key={p.provider} className="flex items-center justify-between">
@@ -300,8 +290,7 @@ export default function DashboardPage() {
                                   {p.provider}
                                 </span>
                                 <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                                  {p.calls} calls
-                                </span>
+                                  {p.calls} {' '}<StaticText text={"calls"} /></span>
                               </div>
                               <span className="text-sm font-semibold" style={{ color: 'var(--text)' }}>
                                 {fmtShort(p.total)}
@@ -316,13 +305,12 @@ export default function DashboardPage() {
                     {usage.byFeature.length > 0 && (
                       <div>
                         <div className="text-xs font-medium mb-2" style={{ color: 'var(--text-muted)' }}>
-                          By Feature
-                        </div>
+                          <StaticText text={"By Feature"} /></div>
                         <div className="space-y-2">
                           {usage.byFeature.slice(0, 5).map((f, i) => (
                             <div key={i} className="flex items-center justify-between">
                               <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                                {FEATURE_LABELS[f.feature] ?? f.feature}
+                                {tx(FEATURE_LABELS[f.feature] ?? f.feature)}
                               </span>
                               <span className="text-xs font-medium" style={{ color: 'var(--text)' }}>
                                 {fmtShort(f.total)}
@@ -335,8 +323,7 @@ export default function DashboardPage() {
 
                     {usage.byProvider.length === 0 && usage.byFeature.length === 0 && (
                       <div className="text-center py-8 text-xs" style={{ color: 'var(--text-muted)' }}>
-                        No usage data yet
-                      </div>
+                        <StaticText text={"No usage data yet"} /></div>
                     )}
                   </div>
                 </div>
@@ -352,18 +339,16 @@ export default function DashboardPage() {
                 className="px-5 py-4 text-sm font-semibold border-b"
                 style={{ color: 'var(--text)', borderColor: 'var(--border)' }}
               >
-                Recent Orders
-              </div>
+                <StaticText text={"Recent Orders"} /></div>
               {stats.recentOrders.length === 0 ? (
                 <div className="p-10 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
-                  No orders found. Connect a Shopify store in Settings.
-                </div>
+                  <StaticText text={"No orders found. Connect a Shopify store in Settings."} /></div>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full" style={{ borderCollapse: 'collapse' }}>
                     <thead>
                       <tr style={{ borderBottom: '1px solid var(--border)' }}>
-                        {['Order', 'Store', 'Customer', 'Amount', 'Status', 'Date'].map(h => (
+                        {[tx("Order"), tx("Store"), tx("Customer"), tx("Amount"), tx("Status"), tx("Date")].map(h => (
                           <th
                             key={h}
                             className="text-left text-xs font-medium px-5 py-3"
@@ -399,7 +384,7 @@ export default function DashboardPage() {
                             </span>
                           </td>
                           <td className="px-5 py-3 text-xs" style={{ color: 'var(--text-muted)' }}>
-                            {new Date(order.date).toLocaleDateString()}
+                            {new Date(order.date).toLocaleDateString(locale === 'tr' ? 'tr-TR' : 'en-US')}
                           </td>
                         </tr>
                       ))}
