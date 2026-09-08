@@ -39,7 +39,7 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const stored = localStorage.getItem('sellora-locale') as Locale | null;
     if (stored && translations[stored]) {
-      setLocaleState(stored);
+      queueMicrotask(() => setLocaleState(stored));
     }
   }, []);
 

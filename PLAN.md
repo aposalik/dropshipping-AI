@@ -249,7 +249,7 @@ create-store --handle "..." --bg "#fff" --text "#111" --button "#e05c8a"
 
 # Sellora Ad Manager Automation v2 — Phase Plan
 
-**Status:** Planned on 2026-09-09. Waiting for Salik approval before implementation.
+**Status:** Phase 0 started 2026-09-09 on isolated branch `phase/ad-manager-v2-phase0`. Local work is preserved; nothing has been pushed or deployed.
 
 **Docs:**
 - `docs/AD-MANAGER-AUTOMATION-WORKFLOW.md`
@@ -269,7 +269,7 @@ Product Pool → Economics Engine → Creative Matrix → Advantage+ Campaign Bu
 
 | Phase | Name | Outcome |
 |---|---|---|
-| 0 | Stabilize current code | Sync branch, fix build/TypeScript, confirm current Ad Manager and Meta credentials work |
+| 0 | Stabilize current code | **Code complete locally:** branch reconciled, build/TypeScript/tests pass, Ad Manager lint has 0 errors. **External blocker:** stored Meta token expired 2026-08-25 and must be reconnected before live campaign verification. |
 | 1 | Meta Insights Foundation | Pull campaign/adset/ad/creative insights, add deeper metrics, store snapshots |
 | 2 | Shopify + Economics Engine | Connect campaigns to products, calculate margin, break-even CPA/ROAS, reconcile Shopify vs Meta |
 | 3 | Pixel + CAPI Tracking Health | Check Pixel/CAPI, purchase events, value/currency, deduplication, discrepancies |
@@ -289,4 +289,17 @@ Product Pool → Economics Engine → Creative Matrix → Advantage+ Campaign Bu
 5. Basic Phase 6 — recommendation states only.
 
 **Do not enable automatic budget increases in the first implementation pass.**
+
+## Phase 0 Verification — 2026-09-09
+
+- Safety snapshot: `backup/pre-phase0-20260909-0010` at commit `090454c`.
+- Isolated implementation branch: `phase/ad-manager-v2-phase0` from current `origin/main`.
+- Existing local work reapplied without merge conflicts.
+- Production build: PASS (`next build`, 99 routes/pages generated).
+- TypeScript: PASS (`tsc --noEmit`).
+- Tests: PASS (13 niche tests + 3 Meta tests).
+- Ad Manager/Meta targeted lint: 0 errors; only three existing `<img>` optimization warnings.
+- Meta API transport hardened so tokens use the `Authorization` header rather than URL/body parameters.
+- Live Meta credential check: configured, but token rejected with OAuth code 190/subcode 463 because it expired on 2026-08-25.
+- Full-repository ESLint still contains legacy errors outside the Ad Manager scope; it does not block the verified production build and remains separate cleanup debt.
 

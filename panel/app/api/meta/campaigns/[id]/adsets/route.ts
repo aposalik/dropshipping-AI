@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
-import { execute, getSetting, getSettings } from '@/lib/db';
+import { getSetting } from '@/lib/db';
 import { getAdSets, enrichAdSet, type DatePreset } from '@/lib/meta-ads';
 
 export async function GET(

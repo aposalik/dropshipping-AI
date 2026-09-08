@@ -38,10 +38,11 @@ export interface MetaAdSet {
 
 async function metaFetch<T>(path: string, params: Record<string, string>, token: string): Promise<T> {
   const url = new URL(`${META_API}${path}`);
-  url.searchParams.set('access_token', token);
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
 
-  const res = await fetch(url.toString());
+  const res = await fetch(url.toString(), {
+    headers: { Authorization: `Bearer ${token}` },
+  });
   const json = await res.json();
   if (!res.ok) {
     throw new Error(json?.error?.message || `Meta API error ${res.status}`);
@@ -91,8 +92,11 @@ export async function setObjectStatus(
   const url = new URL(`${META_API}/${objectId}`);
   const res = await fetch(url.toString(), {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ status, access_token: token }),
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ status }),
   });
   const json = await res.json();
   if (!res.ok) throw new Error(json?.error?.message || `Meta API error ${res.status}`);

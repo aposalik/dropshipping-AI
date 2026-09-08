@@ -94,7 +94,7 @@ export default function AdManagerPage() {
 
   // Alerts
   const [alerts, setAlerts] = useState<Alert[]>([]);
-  const [alertsLoading, setAlertsLoading] = useState(false);
+  const [alertsLoading, setAlertsLoading] = useState(true);
   const [resolving, setResolving] = useState<Record<number, boolean>>({});
   const [rulesRunning, setRulesRunning] = useState(false);
   const [rulesResult, setRulesResult] = useState<string>('');
@@ -106,10 +106,6 @@ export default function AdManagerPage() {
   const [aiExpanded, setAiExpanded] = useState(true);
 
   const loadCampaigns = useCallback(async (preset: DatePreset) => {
-    setLoading(true);
-    setError('');
-    setExpanded(new Set());
-    setAdsets({});
     try {
       const res = await fetch(`/api/meta/campaigns?date_preset=${preset}`);
       const data = await res.json();
@@ -126,7 +122,6 @@ export default function AdManagerPage() {
   }, [tx]);
 
   const loadAlerts = useCallback(async () => {
-    setAlertsLoading(true);
     try {
       const res = await fetch('/api/meta/alerts');
       const data = await res.json();
@@ -135,8 +130,32 @@ export default function AdManagerPage() {
     setAlertsLoading(false);
   }, []);
 
-  useEffect(() => { loadCampaigns(datePreset); }, [datePreset, loadCampaigns]);
-  useEffect(() => { loadAlerts(); }, [loadAlerts]);
+  useEffect(() => {
+    void Promise.resolve().then(() => loadCampaigns(datePreset));
+  }, [datePreset, loadCampaigns]);
+  useEffect(() => {
+    void Promise.resolve().then(() => loadAlerts());
+  }, [loadAlerts]);
+
+  function refreshCampaigns(preset = datePreset) {
+    setLoading(true);
+    setError('');
+    setExpanded(new Set());
+    setAdsets({});
+    void loadCampaigns(preset);
+  }
+
+  function selectDatePreset(preset: DatePreset) {
+    if (preset === datePreset) {
+      refreshCampaigns(preset);
+      return;
+    }
+    setDatePreset(preset);
+    setLoading(true);
+    setError('');
+    setExpanded(new Set());
+    setAdsets({});
+  }
 
   async function toggleCampaign(campaign: Campaign) {
     const newStatus = campaign.status === 'ACTIVE' ? 'PAUSED' : 'ACTIVE';
@@ -219,6 +238,7 @@ export default function AdManagerPage() {
       const data = await res.json();
       if (res.ok) {
         setRulesResult(`Checked ${data.campaigns_checked} campaigns — ${data.created} new alert${data.created !== 1 ? 's' : ''} created.`);
+        setAlertsLoading(true);
         await loadAlerts();
       } else {
         setRulesResult(data.error || 'Rule check failed');
@@ -267,11 +287,11 @@ export default function AdManagerPage() {
         <div className="flex gap-1.5 items-center">
           <Link href="/ad-manager/create" className="s-btn s-btn-primary no-underline"><StaticText text={"+ New Campaign"} /></Link>
           {(['today', 'last_7d', 'last_30d'] as DatePreset[]).map(p => (
-            <button key={p} onClick={() => setDatePreset(p)} className="s-pill" data-active={datePreset === p}>
+            <button key={p} onClick={() => selectDatePreset(p)} className="s-pill" data-active={datePreset === p}>
               {tx(DATE_LABELS[p])}
             </button>
           ))}
-          <button onClick={() => loadCampaigns(datePreset)} disabled={loading} className="s-btn s-btn-secondary s-btn-sm">
+          <button onClick={() => refreshCampaigns()} disabled={loading} className="s-btn s-btn-secondary s-btn-sm">
             {loading ? '...' : tx("Refresh")}
           </button>
         </div>

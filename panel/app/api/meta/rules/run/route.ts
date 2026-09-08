@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { execute, getSetting } from '@/lib/db';
 import { getCampaigns, enrichCampaign } from '@/lib/meta-ads';
@@ -18,7 +18,7 @@ async function createAlert(type: string, level: string, campaignId: string, mess
   );
 }
 
-export async function POST(_req: NextRequest) {
+export async function POST() {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 

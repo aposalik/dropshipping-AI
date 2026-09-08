@@ -1,15 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
-import { execute, getSetting, getSettings } from '@/lib/db';
+import { getSetting } from '@/lib/db';
 
 const META_API = 'https://graph.facebook.com/v21.0';
 
 async function metaPost<T>(path: string, token: string, body: Record<string, unknown>): Promise<T> {
   const url = new URL(`${META_API}${path}`);
-  url.searchParams.set('access_token', token);
   const res = await fetch(url.toString(), {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
     body: JSON.stringify(body),
   });
   const json = await res.json();

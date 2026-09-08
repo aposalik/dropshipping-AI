@@ -22,8 +22,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const stored = localStorage.getItem('sellora-theme') as Theme | null;
     const initial = stored || 'dark';
-    setThemeState(initial);
     document.documentElement.setAttribute('data-theme', initial);
+    queueMicrotask(() => setThemeState(initial));
   }, []);
 
   const setTheme = useCallback((t: Theme) => {

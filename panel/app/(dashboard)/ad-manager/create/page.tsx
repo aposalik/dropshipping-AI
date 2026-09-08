@@ -1,6 +1,6 @@
 'use client';
 import { StaticText, useTranslation } from '@/lib/i18n';
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 
 // ---------- TYPES ----------
@@ -78,16 +78,18 @@ export default function CreateCampaignPage() {
   const [launchError, setLaunchError]     = useState('');
   const [launchResult, setLaunchResult]   = useState<{ campaign_id: string; adset_id: string; ad_id: string } | null>(null);
 
-  useEffect(() => {
-    if (imageMode === 'products' && myProducts.length === 0) {
-      setProductsLoading(true);
-      fetch('/api/shopify/products')
-        .then(r => r.json())
-        .then(d => setMyProducts(d.products || []))
-        .catch(() => {})
-        .finally(() => setProductsLoading(false));
-    }
-  }, [imageMode]);
+  function selectImageMode(mode: 'url' | 'products') {
+    setImageMode(mode);
+    setSelectedProduct(null);
+    if (mode !== 'products' || myProducts.length > 0 || productsLoading) return;
+
+    setProductsLoading(true);
+    fetch('/api/shopify/products')
+      .then(r => r.json())
+      .then(d => setMyProducts(d.products || []))
+      .catch(() => {})
+      .finally(() => setProductsLoading(false));
+  }
 
   function togglePlacement(id: string) {
     setPlacements(prev =>
@@ -384,7 +386,7 @@ export default function CreateCampaignPage() {
 
             <div className="flex mb-5 w-fit">
               {(['url', 'products'] as const).map(mode => (
-                <button key={mode} onClick={() => { setImageMode(mode); setSelectedProduct(null); }}
+                <button key={mode} onClick={() => selectImageMode(mode)}
                   className="s-pill"
                   data-active={imageMode === mode}
                   style={imageMode === mode ? { background: 'var(--accent)', color: '#fff', borderColor: 'var(--accent)' } : {}}>
