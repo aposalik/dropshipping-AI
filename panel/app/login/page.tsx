@@ -40,11 +40,15 @@ export default function LoginPage() {
         }
         router.push('/dashboard');
       } else {
-        setError(t('auth.invalidCredentials'));
+        setError(
+          res.status >= 500
+            ? 'Login service is temporarily unavailable. Please try again.'
+            : t('auth.invalidCredentials')
+        );
         setLoading(false);
       }
     } catch {
-      setError(t('auth.invalidCredentials'));
+      setError('Cannot reach the login service. Please try again.');
       setLoading(false);
     }
   }
