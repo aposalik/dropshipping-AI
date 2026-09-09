@@ -96,6 +96,75 @@ const SCHEMA = `
   CREATE INDEX IF NOT EXISTS idx_meta_snapshots_collected
     ON meta_insight_snapshots(collected_at);
 
+  CREATE TABLE IF NOT EXISTS shopify_product_economics (
+    id                           INTEGER PRIMARY KEY AUTOINCREMENT,
+    store_id                     INTEGER NOT NULL,
+    product_id                   TEXT NOT NULL,
+    variant_id                   TEXT NOT NULL DEFAULT '',
+    product_title                TEXT NOT NULL,
+    currency                     TEXT NOT NULL DEFAULT 'USD',
+    selling_price                REAL,
+    supplier_cost                REAL,
+    inbound_freight              REAL,
+    prep_receiving               REAL,
+    pick_pack                    REAL,
+    outbound_shipping            REAL,
+    payment_fee_percent          REAL,
+    payment_fee_fixed            REAL,
+    refund_reserve_percent       REAL,
+    average_discount_percent     REAL,
+    other_variable_cost          REAL,
+    target_profit_margin_percent REAL,
+    updated_at                   TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE(store_id, product_id, variant_id),
+    FOREIGN KEY (store_id) REFERENCES shopify_stores(id)
+  );
+
+  CREATE TABLE IF NOT EXISTS meta_campaign_product_mappings (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id     TEXT NOT NULL,
+    campaign_id    TEXT NOT NULL,
+    campaign_name  TEXT NOT NULL,
+    store_id       INTEGER NOT NULL,
+    product_id     TEXT NOT NULL,
+    variant_id     TEXT NOT NULL DEFAULT '',
+    product_title  TEXT NOT NULL,
+    match_method   TEXT NOT NULL DEFAULT 'manual',
+    confirmed      INTEGER NOT NULL DEFAULT 1,
+    created_at     TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at     TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE(account_id, campaign_id),
+    FOREIGN KEY (store_id) REFERENCES shopify_stores(id)
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_meta_campaign_product
+    ON meta_campaign_product_mappings(store_id, product_id, variant_id);
+
+  CREATE TABLE IF NOT EXISTS shopify_order_snapshots (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    store_id         INTEGER NOT NULL,
+    order_id         TEXT NOT NULL,
+    order_name       TEXT NOT NULL,
+    created_at       TEXT NOT NULL,
+    currency         TEXT NOT NULL,
+    financial_status TEXT NOT NULL,
+    cancelled_at     TEXT,
+    landing_site     TEXT,
+    referring_site   TEXT,
+    source_name      TEXT,
+    gross_revenue    REAL NOT NULL DEFAULT 0,
+    discounts        REAL NOT NULL DEFAULT 0,
+    refunds          REAL NOT NULL DEFAULT 0,
+    net_revenue      REAL NOT NULL DEFAULT 0,
+    line_items_json  TEXT NOT NULL DEFAULT '[]',
+    synced_at        TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE(store_id, order_id),
+    FOREIGN KEY (store_id) REFERENCES shopify_stores(id)
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_shopify_orders_created
+    ON shopify_order_snapshots(store_id, created_at);
+
   CREATE TABLE IF NOT EXISTS ad_alerts (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     type        TEXT NOT NULL,

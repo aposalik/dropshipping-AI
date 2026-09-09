@@ -3,6 +3,7 @@ import { getSession } from '@/lib/auth';
 import { getSetting } from '@/lib/db';
 import { enrichCampaign, getCampaigns, parseDatePreset } from '@/lib/meta-ads';
 import { saveCampaignSnapshots } from '@/lib/meta-snapshots';
+import { loadCampaignEconomics } from '@/lib/economics-store';
 
 export async function GET(req: NextRequest) {
   const session = await getSession();
@@ -30,7 +31,12 @@ export async function GET(req: NextRequest) {
       snapshotSaved = false;
       console.error('[meta] campaign snapshot failed:', snapshotError);
     }
-    return NextResponse.json({ campaigns, date_preset: datePreset, snapshot_saved: snapshotSaved });
+    const economics = await loadCampaignEconomics(rawAccountId, campaigns);
+    return NextResponse.json({
+      campaigns: campaigns.map(campaign => ({ ...campaign, economics: economics[campaign.id] })),
+      date_preset: datePreset,
+      snapshot_saved: snapshotSaved,
+    });
   } catch (e: unknown) {
     return NextResponse.json(
       { error: e instanceof Error ? e.message : 'Failed to fetch campaigns' },

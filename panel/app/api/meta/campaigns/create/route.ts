@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
-import { getSetting } from '@/lib/db';
+import { execute, getSetting } from '@/lib/db';
 
 const META_API = 'https://graph.facebook.com/v21.0';
 
@@ -45,6 +45,9 @@ export async function POST(req: NextRequest) {
     adCopy,
     ctaButton,
     destinationUrl,
+    shopifyStoreId,
+    shopifyProductId,
+    shopifyProductTitle,
   } = body as {
     campaignName: string;
     dailyBudget: number;
@@ -57,6 +60,9 @@ export async function POST(req: NextRequest) {
     adCopy: string;
     ctaButton: string;
     destinationUrl: string;
+    shopifyStoreId?: number;
+    shopifyProductId?: string | number;
+    shopifyProductTitle?: string;
   };
 
   if (!campaignName?.trim()) return NextResponse.json({ error: 'Campaign name is required' }, { status: 400 });
@@ -107,6 +113,7 @@ export async function POST(req: NextRequest) {
     // 3 — Creative
     const creative = await metaPost<{ id: string }>(`/${actId}/adcreatives`, token, {
       name: `${campaignName.trim()} Creative`,
+      url_tags: `utm_source=facebook&utm_medium=paid_social&utm_campaign=${encodeURIComponent(campaign.id)}&utm_content={{ad.id}}`,
       object_story_spec: {
         page_id: pageId.trim(),
         link_data: {
@@ -129,11 +136,33 @@ export async function POST(req: NextRequest) {
       status: 'PAUSED',
     });
 
+    let mappingSaved = false;
+    if (Number.isInteger(Number(shopifyStoreId)) && shopifyProductId && shopifyProductTitle) {
+      try {
+        await execute(`INSERT INTO meta_campaign_product_mappings (
+          account_id, campaign_id, campaign_name, store_id, product_id, variant_id,
+          product_title, match_method, confirmed, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, '', ?, 'campaign_created', 1, datetime('now'), datetime('now'))
+        ON CONFLICT(account_id, campaign_id) DO UPDATE SET
+          campaign_name=excluded.campaign_name, store_id=excluded.store_id,
+          product_id=excluded.product_id, product_title=excluded.product_title,
+          match_method='campaign_created', confirmed=1, updated_at=datetime('now')`, [
+          rawAccountId, campaign.id, campaignName.trim(), Number(shopifyStoreId),
+          String(shopifyProductId), String(shopifyProductTitle),
+        ]);
+        mappingSaved = true;
+      } catch (mappingError) {
+        console.error('[meta] campaign created but product mapping failed:', mappingError);
+      }
+    }
+
     return NextResponse.json({
       ok: true,
       campaign_id: campaign.id,
       adset_id: adSet.id,
       ad_id: ad.id,
+      product_mapping_saved: mappingSaved,
+      tracking: 'utm_campaign=campaign_id&utm_content=ad_id',
     });
   } catch (e: unknown) {
     return NextResponse.json(

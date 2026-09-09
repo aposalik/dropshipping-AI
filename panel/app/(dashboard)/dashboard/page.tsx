@@ -11,7 +11,7 @@ import { DollarSign, ShoppingCart, TrendingUp, Zap } from 'lucide-react';
 interface Stats {
   totalRevenue: number;
   totalOrders: number;
-  estimatedProfit: number;
+  estimatedProfit: number | null;
   stores: { name: string; domain: string; orders: number; revenue: number }[];
   revenueByDay: { date: string; revenue: number }[];
   recentOrders: {
@@ -70,11 +70,13 @@ export default function DashboardPage() {
   const [usage, setUsage] = useState<UsageData | null>(null);
 
   useEffect(() => {
-    setLoading(true);
-    Promise.all([
-      fetch(`/api/shopify/stats?days=${days}`).then(r => r.json()),
-      fetch('/api/usage').then(r => r.json()),
-    ]).then(([s, u]) => {
+    void Promise.resolve().then(() => {
+      setLoading(true);
+      return Promise.all([
+        fetch(`/api/shopify/stats?days=${days}`).then(r => r.json()),
+        fetch('/api/usage').then(r => r.json()),
+      ]);
+    }).then(([s, u]) => {
       setStats(s);
       setUsage(u);
       setLoading(false);
@@ -136,9 +138,9 @@ export default function DashboardPage() {
                 icon={<ShoppingCart size={18} />}
               />
               <StatCard
-                label={tx("Est. Profit (30%)")}
-                value={fmt(stats.estimatedProfit)}
-                sub="Estimated margin"
+                label={tx("Reconciled Profit")}
+                value={stats.estimatedProfit == null ? '—' : fmt(stats.estimatedProfit)}
+                sub="See Ad Manager economics"
                 icon={<TrendingUp size={18} />}
               />
               <StatCard

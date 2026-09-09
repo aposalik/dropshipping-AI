@@ -6,7 +6,9 @@ import { useRouter } from 'next/navigation';
 // ---------- TYPES ----------
 interface MyProduct {
   shopifyId: number;
+  storeId: number;
   title: string;
+  handle: string;
   image: string | null;
   storeName: string;
   storeDomain: string;
@@ -100,6 +102,7 @@ export default function CreateCampaignPage() {
   function selectProduct(p: MyProduct) {
     setSelectedProduct(p);
     if (p.image) setImageUrl(p.image);
+    if (p.handle && p.storeDomain) setDestinationUrl(`https://${p.storeDomain}/products/${p.handle}`);
   }
 
   function canAdvance(): boolean {
@@ -139,6 +142,9 @@ export default function CreateCampaignPage() {
           adCopy: adCopy.trim(),
           ctaButton,
           destinationUrl: destinationUrl.trim(),
+          shopifyStoreId: selectedProduct?.storeId,
+          shopifyProductId: selectedProduct?.shopifyId,
+          shopifyProductTitle: selectedProduct?.title,
         }),
       });
       const data = await res.json();

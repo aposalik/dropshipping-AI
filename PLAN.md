@@ -249,7 +249,7 @@ create-store --handle "..." --bg "#fff" --text "#111" --button "#e05c8a"
 
 # Sellora Ad Manager Automation v2 — Phase Plan
 
-**Status:** Phase 0 complete and Phase 1 implemented locally on 2026-09-09 in isolated branch `phase/ad-manager-v2-phase0`. Nothing has been pushed or deployed.
+**Status:** Phases 0–2 implemented locally on 2026-09-09 in isolated branch `phase/ad-manager-v2-phase0`. Nothing has been pushed or deployed.
 
 **Docs:**
 - `docs/AD-MANAGER-AUTOMATION-WORKFLOW.md`
@@ -271,7 +271,7 @@ Product Pool → Economics Engine → Creative Matrix → Advantage+ Campaign Bu
 |---|---|---|
 | 0 | Stabilize current code | **Code complete locally:** branch reconciled, build/TypeScript/tests pass, Ad Manager lint has 0 errors. **External blocker:** stored Meta token expired 2026-08-25 and must be reconnected before live campaign verification. |
 | 1 | Meta Insights Foundation | **Implemented locally:** campaign/adset/ad/creative drill-down, deeper funnel metrics, daily snapshots, history API, and full insight sync. Live routes verified; connected account currently has 0 campaigns. |
-| 2 | Shopify + Economics Engine | Connect campaigns to products, calculate margin, break-even CPA/ROAS, reconcile Shopify vs Meta |
+| 2 | Shopify + Economics Engine | **Implemented locally:** campaign/product mapping, explicit cost profiles, break-even/target CPA and ROAS, Shopify order/refund snapshots, exact-UTM reconciliation, actual contribution profit, and fail-closed scaling gates. |
 | 3 | Pixel + CAPI Tracking Health | Check Pixel/CAPI, purchase events, value/currency, deduplication, discrepancies |
 | 4 | Funnel Diagnosis | Diagnose creative, traffic/site-speed, page/offer, checkout, or tracking problems |
 | 5 | Creative Testing Matrix | Track angle, hook, concept, format, creator type, CTA, offer, and performance |
@@ -317,4 +317,25 @@ Product Pool → Economics Engine → Creative Matrix → Advantage+ Campaign Bu
 - TypeScript: PASS.
 - Tests: 18/18 PASS (13 niche + 5 Meta).
 - Targeted Ad Manager/Meta lint: 0 errors; only three existing image optimization warnings.
+
+## Phase 2 Verification — 2026-09-09
+
+- Uses the existing Shopify app access token through `X-Shopify-Access-Token`; tokens are never placed in URLs or response payloads.
+- Added product economics profiles covering selling price, supplier cost, inbound freight, PrepLarge receiving, pick/pack, outbound shipping, payment fees, refund reserve, discounts, other variable costs, and target margin.
+- Added explicit Meta campaign → Shopify product mappings. Campaigns created from a selected Shopify product save the mapping automatically.
+- New Sellora campaigns include exact attribution tags: campaign ID in `utm_campaign` and dynamic ad ID in `utm_content`.
+- Added paginated Shopify product and order readers and normalized order/refund snapshots.
+- Added exact UTM reconciliation against non-cancelled/non-refunded Shopify product orders.
+- Added projected break-even CPA/ROAS and target CPA/ROAS, plus actual Shopify net revenue, costs, contribution profit, margin, CPA, and ROAS.
+- Fail-closed states: `PRODUCT NOT LINKED`, `COST DATA INCOMPLETE`, and `ATTRIBUTION INCOMPLETE`; all block scale eligibility.
+- Removed the dashboard's fabricated fixed 30% profit estimate; profit is unknown until explicit economics and reconciliation are available.
+- Added inline economics setup and profit reporting to each Ad Manager campaign card.
+- Database schema test: all three Phase 2 tables and indexes created successfully.
+- API integration test on isolated SQLite: profile PUT/GET and mapping PUT/GET PASS; projected break-even CPA returned `$21.25` for the fixture.
+- Live read-only/derived-data verification: one Shopify connection returned one active product and valid order access; current 30-day order count is 0. Another active store record returned Shopify 401 and needs reconnection or deactivation; partial sync remains operational.
+- Live Meta account still has 0 campaigns, so real campaign/order reconciliation awaits campaign and order data.
+- Production build: PASS (104 routes/pages).
+- TypeScript: PASS.
+- Tests: 27/27 PASS (13 niche + 14 Meta/economics/Shopify).
+- Targeted Phase 2 lint: 0 errors; only three existing image optimization warnings.
 

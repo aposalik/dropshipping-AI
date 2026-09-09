@@ -1,67 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { execute } from '@/lib/db';
-
-interface ShopifyStore {
-  id: number;
-  name: string;
-  shop_domain: string;
-  access_token: string;
-}
-
-interface ShopifyVariant {
-  id: number;
-  title: string;
-  price: string;
-  compare_at_price: string | null;
-  inventory_quantity: number;
-  sku: string;
-}
-
-interface ShopifyImage {
-  src: string;
-  alt: string | null;
-}
-
-interface ShopifyProduct {
-  id: number;
-  title: string;
-  body_html: string;
-  vendor: string;
-  product_type: string;
-  status: string;
-  tags: string;
-  created_at: string;
-  updated_at: string;
-  published_at: string | null;
-  variants: ShopifyVariant[];
-  images: ShopifyImage[];
-}
-
-async function fetchStoreProducts(store: ShopifyStore): Promise<ShopifyProduct[]> {
-  const all: ShopifyProduct[] = [];
-  let url: string | null =
-    `https://${store.shop_domain}/admin/api/2024-01/products.json?limit=250&fields=id,title,body_html,vendor,product_type,status,tags,created_at,updated_at,published_at,variants,images`;
-
-  while (url) {
-    const res: Response = await fetch(url, {
-      headers: {
-        'X-Shopify-Access-Token': store.access_token,
-        'Content-Type': 'application/json',
-      },
-    });
-    if (!res.ok) throw new Error(`Shopify API ${res.status} for ${store.shop_domain}`);
-    const data = await res.json() as { products: ShopifyProduct[] };
-    all.push(...(data.products || []));
-
-    // Shopify cursor pagination via Link header
-    const link: string = res.headers.get('Link') ?? '';
-    const next: string | null = link.match(/<([^>]+)>;\s*rel="next"/)?.[1] ?? null;
-    url = next;
-  }
-
-  return all;
-}
+import { fetchShopifyProducts, type ShopifyStoreCredential } from '@/lib/shopify-admin';
 
 export async function GET(req: NextRequest) {
   const session = await getSession();
@@ -77,8 +17,8 @@ export async function GET(req: NextRequest) {
     : 'SELECT id, name, shop_domain, access_token FROM shopify_stores WHERE active = 1';
 
   const stores = storeId
-    ? (await execute(query, [storeId])).rows as unknown as ShopifyStore[]
-    : (await execute(query)).rows as unknown as ShopifyStore[];
+    ? (await execute(query, [storeId])).rows as unknown as ShopifyStoreCredential[]
+    : (await execute(query)).rows as unknown as ShopifyStoreCredential[];
 
   if (stores.length === 0) {
     return NextResponse.json({ products: [], stores: [], total: 0 });
@@ -88,6 +28,7 @@ export async function GET(req: NextRequest) {
     id: number;
     shopifyId: number;
     title: string;
+    handle: string;
     vendor: string;
     productType: string;
     status: string;
@@ -109,13 +50,14 @@ export async function GET(req: NextRequest) {
   await Promise.all(
     stores.map(async store => {
       try {
-        const products = await fetchStoreProducts(store);
+        const products = await fetchShopifyProducts(store);
         products.forEach(p => {
           const firstVariant = p.variants?.[0];
           results.push({
             id: p.id,
             shopifyId: p.id,
             title: p.title,
+            handle: p.handle,
             vendor: p.vendor,
             productType: p.product_type,
             status: p.status,

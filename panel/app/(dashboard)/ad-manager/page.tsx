@@ -28,11 +28,68 @@ interface PerformanceMetrics {
   aov: string;
 }
 
+interface CampaignEconomics {
+  status: 'NOT_LINKED' | 'COST_DATA_INCOMPLETE' | 'ATTRIBUTION_INCOMPLETE' | 'READY';
+  safe_to_scale: boolean;
+  reasons: string[];
+  mapping: {
+    store_id: number; product_id: string; variant_id: string; product_title: string;
+  } | null;
+  projected: {
+    complete: boolean; missing_fields: string[]; expected_net_revenue: number | null;
+    contribution_before_ads: number | null; break_even_cpa: number | null;
+    target_cpa: number | null; break_even_roas: number | null; target_roas: number | null;
+  } | null;
+  shopify: {
+    attributed_orders: number; attributed_units: number; gross_revenue: number;
+    discounts: number; refunds: number; net_revenue: number; unattributed_product_orders: number;
+  };
+  meta: { purchases: number; purchase_value: number; spend: number };
+  reconciliation: { purchase_difference: number; revenue_difference: number; purchase_match_rate: number | null };
+  actual: {
+    product_and_fulfillment_cost: number | null; payment_cost: number | null;
+    refund_reserve: number | null; contribution_before_ads: number | null;
+    contribution_profit: number | null; margin_percent: number | null;
+    actual_cpa: number | null; actual_roas: number | null;
+  };
+}
+
 interface Campaign extends PerformanceMetrics {
   id: string;
   name: string;
   status: string;
   daily_budget: string | null;
+  economics: CampaignEconomics;
+}
+
+interface ShopifyEconomicsProduct {
+  shopifyId: number;
+  storeId: number;
+  title: string;
+  storeName: string;
+  storeDomain: string;
+  price: string;
+  status: string;
+}
+
+interface EconomicsProfile {
+  store_id: number;
+  product_id: string;
+  variant_id: string;
+  product_title: string;
+  currency: string;
+  selling_price: number;
+  supplier_cost: number;
+  inbound_freight: number;
+  prep_receiving: number;
+  pick_pack: number;
+  outbound_shipping: number;
+  payment_fee_percent: number;
+  payment_fee_fixed: number;
+  refund_reserve_percent: number;
+  average_discount_percent: number;
+  other_variable_cost: number;
+  target_profit_margin_percent: number;
 }
 
 interface AdSetTargeting {
@@ -187,11 +244,19 @@ export default function AdManagerPage() {
     setSyncing(true);
     setSyncResult('');
     try {
-      const res = await fetch(`/api/meta/insights/sync?date_preset=${datePreset}`, { method: 'POST' });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Insight sync failed');
-      const failed = data.partial_failures?.length ?? 0;
-      setSyncResult(`${data.campaigns} campaigns · ${data.adsets} ad sets · ${data.ads} ads${failed ? ` · ${failed} failed` : ''}`);
+      const days = datePreset === 'today' ? 2 : datePreset === 'last_7d' ? 8 : 31;
+      const [metaRes, shopifyRes] = await Promise.all([
+        fetch(`/api/meta/insights/sync?date_preset=${datePreset}`, { method: 'POST' }),
+        fetch(`/api/shopify/reconciliation/sync?days=${days}`, { method: 'POST' }),
+      ]);
+      const [metaData, shopifyData] = await Promise.all([metaRes.json(), shopifyRes.json()]);
+      if (!metaRes.ok) throw new Error(metaData.error || 'Meta insight sync failed');
+      const failed = metaData.partial_failures?.length ?? 0;
+      const shopifyFailures = (shopifyData.stores ?? []).filter((store: { ok: boolean }) => !store.ok).length;
+      const shopifyMessage = shopifyRes.ok
+        ? ` · ${shopifyData.orders} Shopify orders${shopifyFailures ? ` · ${shopifyFailures} store connection failed` : ''}`
+        : ` · Shopify: ${shopifyData.error || 'sync failed'}`;
+      setSyncResult(`${metaData.campaigns} campaigns · ${metaData.adsets} ad sets · ${metaData.ads} ads${shopifyMessage}${failed ? ` · ${failed} failed` : ''}`);
       refreshCampaigns();
     } catch (syncError: unknown) {
       setSyncResult(syncError instanceof Error ? syncError.message : 'Insight sync failed');
@@ -567,6 +632,7 @@ export default function AdManagerPage() {
               onToggleAd={(ad) => toggleAd(ad, campaign.id)}
               togglingObject={(id) => !!toggling[id]}
               campaignAlerts={alerts.filter(a => a.campaign_id === campaign.id)}
+              onEconomicsSaved={() => refreshCampaigns()}
             />
           ))}
         </div>
@@ -666,7 +732,7 @@ function CampaignCard({
   expanded, onToggleExpand,
   adsets, ads, adsetsLoading, adsetsError,
   onToggleAdSet, onToggleAd, togglingObject,
-  campaignAlerts,
+  campaignAlerts, onEconomicsSaved,
 }: {
   campaign: Campaign;
   toggling: boolean;
@@ -681,6 +747,7 @@ function CampaignCard({
   onToggleAd: (ad: Ad) => void;
   togglingObject: (id: string) => boolean;
   campaignAlerts: Alert[];
+  onEconomicsSaved: () => void;
 }) {
   const { tx } = useTranslation();
   const isActive = campaign.status === 'ACTIVE';
@@ -780,6 +847,8 @@ function CampaignCard({
             </span>
           </div>
         )}
+
+        <EconomicsPanel campaign={campaign} onSaved={onEconomicsSaved} />
       </div>
 
       {/* Ad Sets panel */}
@@ -826,6 +895,209 @@ function CampaignCard({
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+const ECONOMICS_FIELDS: Array<{ key: keyof EconomicsProfile; label: string; suffix?: string }> = [
+  { key: 'selling_price', label: 'Selling price' },
+  { key: 'supplier_cost', label: 'Supplier cost / unit' },
+  { key: 'inbound_freight', label: 'Inbound freight / unit' },
+  { key: 'prep_receiving', label: 'Prep receiving / unit' },
+  { key: 'pick_pack', label: 'Pick & pack / order' },
+  { key: 'outbound_shipping', label: 'US shipping / order' },
+  { key: 'payment_fee_percent', label: 'Payment fee', suffix: '%' },
+  { key: 'payment_fee_fixed', label: 'Payment fixed fee' },
+  { key: 'refund_reserve_percent', label: 'Refund reserve', suffix: '%' },
+  { key: 'average_discount_percent', label: 'Average discount', suffix: '%' },
+  { key: 'other_variable_cost', label: 'Other cost / order' },
+  { key: 'target_profit_margin_percent', label: 'Target profit margin', suffix: '%' },
+];
+
+function EconomicsPanel({ campaign, onSaved }: { campaign: Campaign; onSaved: () => void }) {
+  const { tx } = useTranslation();
+  const economics = campaign.economics;
+  const [editing, setEditing] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [products, setProducts] = useState<ShopifyEconomicsProduct[]>([]);
+  const [profiles, setProfiles] = useState<EconomicsProfile[]>([]);
+  const [selected, setSelected] = useState('');
+  const [form, setForm] = useState<Record<string, string>>({});
+
+  const statusStyle = {
+    NOT_LINKED: { label: 'PRODUCT NOT LINKED', color: 'var(--danger)', bg: 'rgba(248,113,113,.08)' },
+    COST_DATA_INCOMPLETE: { label: 'COST DATA INCOMPLETE', color: 'var(--warning)', bg: 'rgba(251,191,36,.08)' },
+    ATTRIBUTION_INCOMPLETE: { label: 'ATTRIBUTION INCOMPLETE', color: 'var(--warning)', bg: 'rgba(251,191,36,.08)' },
+    READY: { label: 'ECONOMICS READY', color: 'var(--success)', bg: 'rgba(52,211,153,.08)' },
+  }[economics.status];
+
+  function applyProduct(product: ShopifyEconomicsProduct, availableProfiles = profiles) {
+    const existing = availableProfiles.find(profile =>
+      profile.store_id === product.storeId && profile.product_id === String(product.shopifyId) && !profile.variant_id,
+    );
+    const defaults: Record<string, string> = {
+      selling_price: product.price || '0', supplier_cost: '', inbound_freight: '', prep_receiving: '',
+      pick_pack: '', outbound_shipping: '', payment_fee_percent: '2.9', payment_fee_fixed: '0.30',
+      refund_reserve_percent: '5', average_discount_percent: '0', other_variable_cost: '0',
+      target_profit_margin_percent: '15',
+    };
+    if (existing) {
+      for (const field of ECONOMICS_FIELDS) defaults[field.key] = String(existing[field.key] ?? '');
+    }
+    setSelected(`${product.storeId}:${product.shopifyId}`);
+    setForm(defaults);
+  }
+
+  async function openEditor() {
+    setEditing(true);
+    if (products.length > 0) return;
+    setLoading(true);
+    setError('');
+    try {
+      const [productsRes, profilesRes] = await Promise.all([
+        fetch('/api/shopify/products?status=active'),
+        fetch('/api/shopify/economics/profiles'),
+      ]);
+      const [productsData, profilesData] = await Promise.all([productsRes.json(), profilesRes.json()]);
+      if (!productsRes.ok) throw new Error(productsData.error || 'Could not load Shopify products');
+      if (!profilesRes.ok) throw new Error(profilesData.error || 'Could not load economics profiles');
+      const nextProducts = productsData.products ?? [];
+      const nextProfiles = profilesData.profiles ?? [];
+      setProducts(nextProducts);
+      setProfiles(nextProfiles);
+      const mapped = economics.mapping
+        ? nextProducts.find((product: ShopifyEconomicsProduct) =>
+            product.storeId === economics.mapping?.store_id
+            && String(product.shopifyId) === economics.mapping?.product_id)
+        : null;
+      if (mapped) applyProduct(mapped, nextProfiles);
+    } catch (loadError: unknown) {
+      setError(loadError instanceof Error ? loadError.message : 'Could not load economics setup');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function save() {
+    const product = products.find(item => `${item.storeId}:${item.shopifyId}` === selected);
+    if (!product) { setError('Select a Shopify product.'); return; }
+    if (ECONOMICS_FIELDS.some(field => form[field.key] === '' || Number(form[field.key]) < 0)) {
+      setError('Complete every cost field. Use 0 when a cost does not apply.');
+      return;
+    }
+    setSaving(true);
+    setError('');
+    try {
+      const profilePayload = Object.fromEntries(ECONOMICS_FIELDS.map(field => [field.key, Number(form[field.key])]));
+      const profileRes = await fetch('/api/shopify/economics/profiles', {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          store_id: product.storeId, product_id: String(product.shopifyId), variant_id: '',
+          product_title: product.title, currency: 'USD', ...profilePayload,
+        }),
+      });
+      const profileData = await profileRes.json();
+      if (!profileRes.ok) throw new Error(profileData.error || 'Could not save cost profile');
+      const mappingRes = await fetch('/api/meta/economics/mappings', {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          campaign_id: campaign.id, campaign_name: campaign.name, store_id: product.storeId,
+          product_id: String(product.shopifyId), variant_id: '', product_title: product.title,
+        }),
+      });
+      const mappingData = await mappingRes.json();
+      if (!mappingRes.ok) throw new Error(mappingData.error || 'Could not link campaign');
+      setEditing(false);
+      onSaved();
+    } catch (saveError: unknown) {
+      setError(saveError instanceof Error ? saveError.message : 'Could not save economics');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div style={{ marginTop: 10, border: '1px solid var(--border)', borderRadius: 9, overflow: 'hidden' }}>
+      <div style={{ padding: '10px 12px', display: 'flex', gap: 10, alignItems: 'center', justifyContent: 'space-between', background: statusStyle.bg }}>
+        <div style={{ minWidth: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span style={{ fontSize: 10, fontWeight: 800, color: statusStyle.color }}>{tx(statusStyle.label)}</span>
+            {economics.mapping && <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{economics.mapping.product_title}</span>}
+            {economics.safe_to_scale && <span className="s-badge s-badge-success" style={{ fontSize: 9 }}>PROFITABLE</span>}
+          </div>
+          <div style={{ marginTop: 4, fontSize: 11, color: 'var(--text-muted)' }}>
+            {economics.status === 'NOT_LINKED' && tx('Link this campaign to a Shopify product before making profit decisions.')}
+            {economics.status === 'COST_DATA_INCOMPLETE' && tx('Complete all product, PrepLarge, shipping, payment, and reserve costs.')}
+            {economics.status === 'ATTRIBUTION_INCOMPLETE' && tx('Profit is locked because Shopify orders do not have an exact campaign UTM match.')}
+            {economics.status === 'READY' && `${economics.shopify.attributed_orders} Shopify orders · $${economics.shopify.net_revenue.toFixed(2)} net revenue · $${economics.actual.contribution_profit?.toFixed(2) ?? '—'} contribution profit`}
+          </div>
+        </div>
+        <button className="s-btn s-btn-secondary s-btn-xs" onClick={() => editing ? setEditing(false) : void openEditor()}>
+          {editing ? tx('Close') : economics.mapping ? tx('Edit Economics') : tx('Set Up Economics')}
+        </button>
+      </div>
+
+      {economics.projected?.complete && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, minmax(75px, 1fr))', borderTop: '1px solid var(--border)' }}>
+          <MiniEconomics label="Break-even CPA" value={`$${economics.projected.break_even_cpa?.toFixed(2)}`} />
+          <MiniEconomics label="Target CPA" value={`$${economics.projected.target_cpa?.toFixed(2)}`} />
+          <MiniEconomics label="Break-even ROAS" value={`${economics.projected.break_even_roas?.toFixed(2) ?? '—'}x`} />
+          <MiniEconomics label="Shopify orders" value={String(economics.shopify.attributed_orders)} />
+          <MiniEconomics label="Actual CPA" value={economics.actual.actual_cpa == null ? '—' : `$${economics.actual.actual_cpa.toFixed(2)}`} />
+          <MiniEconomics label="Profit margin" value={economics.actual.margin_percent == null ? '—' : `${economics.actual.margin_percent.toFixed(1)}%`} />
+        </div>
+      )}
+
+      {editing && (
+        <div style={{ padding: 14, borderTop: '1px solid var(--border)', background: 'var(--surface-2)' }}>
+          {loading ? <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{tx('Loading Shopify products...')}</div> : (
+            <>
+              <label className="s-label">{tx('Shopify product')}</label>
+              <select className="s-input w-full" value={selected} onChange={event => {
+                const product = products.find(item => `${item.storeId}:${item.shopifyId}` === event.target.value);
+                if (product) applyProduct(product);
+              }}>
+                <option value="">{tx('Select a product')}</option>
+                {products.map(product => (
+                  <option key={`${product.storeId}:${product.shopifyId}`} value={`${product.storeId}:${product.shopifyId}`}>
+                    {product.storeName} — {product.title} (${product.price})
+                  </option>
+                ))}
+              </select>
+              {products.length === 0 && <div style={{ marginTop: 8, fontSize: 11, color: 'var(--warning)' }}>{tx('No active Shopify products found.')}</div>}
+              {selected && (
+                <div style={{ marginTop: 12, display: 'grid', gridTemplateColumns: 'repeat(4, minmax(120px, 1fr))', gap: 10 }}>
+                  {ECONOMICS_FIELDS.map(field => (
+                    <label key={field.key} style={{ fontSize: 10, color: 'var(--text-muted)' }}>
+                      {tx(field.label)} {field.suffix ?? '(USD)'}
+                      <input className="s-input w-full" type="number" min="0" max={field.suffix ? 100 : undefined} step="0.01"
+                        value={form[field.key] ?? ''}
+                        onChange={event => setForm(current => ({ ...current, [field.key]: event.target.value }))} />
+                    </label>
+                  ))}
+                </div>
+              )}
+              {error && <div style={{ color: 'var(--danger)', fontSize: 11, marginTop: 10 }}>{error}</div>}
+              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
+                <button className="s-btn s-btn-primary s-btn-sm" disabled={saving || !selected} onClick={() => void save()}>
+                  {saving ? tx('Saving...') : tx('Save Costs & Link Campaign')}
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MiniEconomics({ label, value }: { label: string; value: string }) {
+  return (
+    <div style={{ padding: '8px 10px', borderRight: '1px solid var(--border)' }}>
+      <div style={{ fontSize: 9, color: 'var(--text-muted)' }}>{label}</div>
+      <div style={{ marginTop: 2, fontSize: 11, fontWeight: 700 }}>{value}</div>
     </div>
   );
 }

@@ -1,0 +1,53 @@
+{
+  "task": "Sellora Ad Manager v2 Phase 2 — Shopify Reconciliation and Economics Engine",
+  "status": "complete-local",
+  "completedSteps": [
+    "Audited existing Shopify OAuth, product, order, Meta campaign, and Turso integration points",
+    "Added deterministic projected and actual economics calculations",
+    "Added Shopify product economics profiles",
+    "Added explicit Meta campaign to Shopify product mappings",
+    "Added paginated Shopify Admin product and order readers using the existing app access token",
+    "Added normalized Shopify order and refund snapshots",
+    "Added exact campaign UTM attribution and Meta versus Shopify reconciliation",
+    "Added fail-closed profitability states and scale safety gate",
+    "Added inline campaign economics setup and profit reporting",
+    "Added automatic mapping and attribution tags for Sellora-created campaigns",
+    "Removed the fabricated fixed 30 percent dashboard profit estimate",
+    "Added economics and Shopify transport regression tests",
+    "Verified schema, API CRUD, live Shopify read access, TypeScript, lint, tests, and production build"
+  ],
+  "nextStep": "Review Phase 2 locally. Reconnect or deactivate stale Shopify store id 1; then create or import campaign/order data to exercise live reconciliation. Phase 3 is Pixel and CAPI Tracking Health after approval.",
+  "outputFiles": [
+    "PLAN.md",
+    "panel/lib/economics.ts",
+    "panel/lib/economics-store.ts",
+    "panel/lib/shopify-admin.ts",
+    "panel/lib/db.ts",
+    "panel/app/api/shopify/economics/profiles/route.ts",
+    "panel/app/api/shopify/reconciliation/sync/route.ts",
+    "panel/app/api/meta/economics/mappings/route.ts",
+    "panel/app/api/meta/campaigns/route.ts",
+    "panel/app/api/meta/campaigns/create/route.ts",
+    "panel/app/(dashboard)/ad-manager/page.tsx",
+    "panel/tests/economics.test.ts",
+    "panel/tests/shopify-admin.test.ts"
+  ],
+  "verification": {
+    "nextBuild": "pass — 104 routes/pages",
+    "typescript": "pass",
+    "nicheTests": "13/13 pass",
+    "phaseTests": "14/14 pass",
+    "totalTests": "27/27 pass",
+    "targetedLintErrors": 0,
+    "targetedLintWarnings": 3,
+    "schemaTables": "3/3 created",
+    "isolatedApiIntegration": "profile and mapping PUT/GET pass",
+    "liveShopifyProducts": 1,
+    "liveShopifyOrders30d": 0,
+    "healthyShopifyConnections": 1,
+    "staleShopifyConnections": 1,
+    "liveMetaCampaigns": 0,
+    "deployment": "not pushed or deployed"
+  },
+  "updatedAt": "2026-09-09T21:00:00+03:00"
+}
