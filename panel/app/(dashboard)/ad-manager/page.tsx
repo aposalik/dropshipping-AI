@@ -31,6 +31,7 @@ interface PerformanceMetrics {
 interface CampaignEconomics {
   status: 'NOT_LINKED' | 'COST_DATA_INCOMPLETE' | 'ATTRIBUTION_INCOMPLETE' | 'READY';
   safe_to_scale: boolean;
+  tracking_health?: TrackingHealthStatus;
   reasons: string[];
   mapping: {
     store_id: number; product_id: string; variant_id: string; product_title: string;
@@ -133,6 +134,20 @@ interface Alert {
   created_at: string;
 }
 
+type TrackingHealthStatus = 'HEALTHY' | 'WARNING' | 'CRITICAL' | 'NOT_ENOUGH_DATA';
+interface TrackingHealthSnapshot {
+  status: TrackingHealthStatus;
+  scalingEligible: boolean;
+  reasons: string[];
+  checks: Array<{ key: string; status: TrackingHealthStatus; explanation: string; observable: boolean }>;
+  periodStart: string;
+  periodEnd: string;
+  checkedAt: string;
+  sourceCollectedAt: string;
+  freshnessHours: number;
+  totals: { purchases: number; purchaseValue: number; shopifyOrders: number; shopifyNetRevenue: number };
+}
+
 interface Analysis {
   account_health: 'good' | 'warning' | 'critical';
   health_reason: string;
@@ -164,6 +179,7 @@ export default function AdManagerPage() {
   const [error, setError] = useState('');
   const [syncing, setSyncing] = useState(false);
   const [syncResult, setSyncResult] = useState('');
+  const [trackingHealth, setTrackingHealth] = useState<TrackingHealthSnapshot | null>(null);
   const [toggling, setToggling] = useState<Record<string, boolean>>({});
 
   // Ad sets
@@ -195,6 +211,7 @@ export default function AdManagerPage() {
         setCampaigns([]);
       } else {
         setCampaigns(data.campaigns || []);
+        setTrackingHealth(data.tracking_health ?? null);
       }
     } catch {
       setError(tx("Network error — could not reach the server"));
@@ -251,6 +268,10 @@ export default function AdManagerPage() {
       ]);
       const [metaData, shopifyData] = await Promise.all([metaRes.json(), shopifyRes.json()]);
       if (!metaRes.ok) throw new Error(metaData.error || 'Meta insight sync failed');
+      const trackingRes = await fetch(`/api/meta/tracking-health?date_preset=${datePreset}`, { method: 'POST' });
+      const trackingData = await trackingRes.json();
+      if (!trackingRes.ok) throw new Error(trackingData.error || 'Tracking health evaluation failed');
+      setTrackingHealth(trackingData.snapshot ?? null);
       const failed = metaData.partial_failures?.length ?? 0;
       const shopifyFailures = (shopifyData.stores ?? []).filter((store: { ok: boolean }) => !store.ok).length;
       const shopifyMessage = shopifyRes.ok
@@ -456,6 +477,8 @@ export default function AdManagerPage() {
         />
       </div>
 
+      <TrackingHealthCard snapshot={trackingHealth} syncing={syncing} onSync={() => void syncInsights()} />
+
       {/* AI Insights card */}
       <div style={{
         marginBottom: 20, background: 'var(--surface)', border: '1px solid var(--border)',
@@ -643,6 +666,47 @@ export default function AdManagerPage() {
 }
 
 // ─── Sub-components ──────────────────────────────────────────────────────────
+
+function TrackingHealthCard({ snapshot, syncing, onSync }: { snapshot: TrackingHealthSnapshot | null; syncing: boolean; onSync: () => void }) {
+  const style = {
+    HEALTHY: { color: 'var(--success)', bg: 'rgba(52,211,153,.08)' },
+    WARNING: { color: 'var(--warning)', bg: 'rgba(251,191,36,.08)' },
+    CRITICAL: { color: 'var(--danger)', bg: 'rgba(248,113,113,.08)' },
+    NOT_ENOUGH_DATA: { color: 'var(--text-muted)', bg: 'var(--surface-2)' },
+  }[snapshot?.status ?? 'NOT_ENOUGH_DATA'];
+  const important = snapshot?.checks.filter(item => item.status !== 'HEALTHY').slice(0, 4) ?? [];
+  return (
+    <div style={{ marginBottom: 20, border: `1px solid ${style.color}`, borderRadius: 12, overflow: 'hidden', background: 'var(--surface)' }}>
+      <div style={{ padding: '14px 18px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, background: style.bg }}>
+        <div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 9, flexWrap: 'wrap' }}>
+            <strong style={{ fontSize: 14 }}>Pixel + CAPI Tracking Health</strong>
+            <span style={{ color: style.color, fontWeight: 800, fontSize: 10 }}>{snapshot?.status ?? 'NOT_ENOUGH_DATA'}</span>
+            <span style={{ color: snapshot?.scalingEligible ? 'var(--success)' : 'var(--danger)', fontWeight: 800, fontSize: 10 }}>
+              {snapshot?.scalingEligible ? 'SCALING ELIGIBLE' : 'SCALING BLOCKED'}
+            </span>
+          </div>
+          <div style={{ marginTop: 5, color: 'var(--text-muted)', fontSize: 11 }}>
+            {snapshot ? `${snapshot.periodStart} → ${snapshot.periodEnd} · checked ${new Date(snapshot.checkedAt).toLocaleString()} · ${snapshot.freshnessHours.toFixed(1)}h source age` : 'No evaluation saved yet. Connected/optimized is not proof of healthy tracking.'}
+          </div>
+        </div>
+        <button className="s-btn s-btn-accent-outline s-btn-sm" disabled={syncing} onClick={onSync}>{syncing ? 'Evaluating...' : 'Sync & Evaluate'}</button>
+      </div>
+      <div style={{ padding: '12px 18px', display: 'grid', gridTemplateColumns: 'minmax(220px, .8fr) minmax(300px, 1.2fr)', gap: 16 }}>
+        <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+          {snapshot ? `Meta ${snapshot.totals.purchases} purchases / $${snapshot.totals.purchaseValue.toFixed(2)} · Shopify ${snapshot.totals.shopifyOrders} orders / $${snapshot.totals.shopifyNetRevenue.toFixed(2)} net` : 'Run a read-only evaluation to compare Meta and Shopify over the exact same period.'}
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          {(important.length ? important : [{ key: 'healthy', status: 'HEALTHY' as const, explanation: 'Observable checks passed; unavailable diagnostics remain explicitly unscored.', observable: true }]).map(item => (
+            <div key={item.key} style={{ fontSize: 11, color: item.status === 'CRITICAL' ? 'var(--danger)' : item.status === 'WARNING' ? 'var(--warning)' : 'var(--text-muted)' }}>
+              <strong>{item.status.replaceAll('_', ' ')}:</strong> {item.explanation}
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function StatTile({ label, value, sub, color }: {
   label: string; value: string; sub: string; color: string;
@@ -1025,7 +1089,9 @@ function EconomicsPanel({ campaign, onSaved }: { campaign: Campaign; onSaved: ()
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <span style={{ fontSize: 10, fontWeight: 800, color: statusStyle.color }}>{tx(statusStyle.label)}</span>
             {economics.mapping && <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{economics.mapping.product_title}</span>}
-            {economics.safe_to_scale && <span className="s-badge s-badge-success" style={{ fontSize: 9 }}>PROFITABLE</span>}
+            {economics.safe_to_scale && <span className="s-badge s-badge-success" style={{ fontSize: 9 }}>SCALE ELIGIBLE</span>}
+            {!economics.safe_to_scale && <span className="s-badge" style={{ fontSize: 9, color: 'var(--danger)', border: '1px solid rgba(248,113,113,.3)' }}>SCALING BLOCKED</span>}
+            {economics.tracking_health && <span style={{ fontSize: 9, fontWeight: 700, color: economics.tracking_health === 'HEALTHY' ? 'var(--success)' : 'var(--warning)' }}>TRACKING {economics.tracking_health}</span>}
           </div>
           <div style={{ marginTop: 4, fontSize: 11, color: 'var(--text-muted)' }}>
             {economics.status === 'NOT_LINKED' && tx('Link this campaign to a Shopify product before making profit decisions.')}

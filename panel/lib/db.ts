@@ -165,6 +165,28 @@ const SCHEMA = `
   CREATE INDEX IF NOT EXISTS idx_shopify_orders_created
     ON shopify_order_snapshots(store_id, created_at);
 
+  CREATE TABLE IF NOT EXISTS meta_tracking_health_snapshots (
+    id                    INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id            TEXT NOT NULL,
+    date_preset           TEXT NOT NULL,
+    snapshot_date         TEXT NOT NULL,
+    period_start          TEXT NOT NULL,
+    period_end            TEXT NOT NULL,
+    status                TEXT NOT NULL,
+    scaling_eligible      INTEGER NOT NULL DEFAULT 0,
+    snapshot_json         TEXT NOT NULL,
+    checked_at            TEXT NOT NULL,
+    source_collected_at   TEXT NOT NULL,
+    created_at            TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE(account_id, date_preset, snapshot_date)
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_tracking_health_current
+    ON meta_tracking_health_snapshots(account_id, date_preset, checked_at DESC);
+
+  CREATE INDEX IF NOT EXISTS idx_tracking_health_history
+    ON meta_tracking_health_snapshots(account_id, snapshot_date DESC);
+
   CREATE TABLE IF NOT EXISTS ad_alerts (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     type        TEXT NOT NULL,

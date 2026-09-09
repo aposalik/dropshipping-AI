@@ -4,6 +4,7 @@ import { getSetting } from '@/lib/db';
 import { enrichCampaign, getCampaigns, parseDatePreset } from '@/lib/meta-ads';
 import { saveCampaignSnapshots } from '@/lib/meta-snapshots';
 import { loadCampaignEconomics } from '@/lib/economics-store';
+import { loadCurrentTrackingSnapshot } from '@/lib/tracking-health-store';
 
 export async function GET(req: NextRequest) {
   const session = await getSession();
@@ -31,11 +32,13 @@ export async function GET(req: NextRequest) {
       snapshotSaved = false;
       console.error('[meta] campaign snapshot failed:', snapshotError);
     }
-    const economics = await loadCampaignEconomics(rawAccountId, campaigns);
+    const trackingHealth = await loadCurrentTrackingSnapshot(rawAccountId, datePreset);
+    const economics = await loadCampaignEconomics(rawAccountId, campaigns, trackingHealth?.status ?? null);
     return NextResponse.json({
       campaigns: campaigns.map(campaign => ({ ...campaign, economics: economics[campaign.id] })),
       date_preset: datePreset,
       snapshot_saved: snapshotSaved,
+      tracking_health: trackingHealth,
     });
   } catch (e: unknown) {
     return NextResponse.json(

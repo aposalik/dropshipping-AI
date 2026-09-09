@@ -249,7 +249,7 @@ create-store --handle "..." --bg "#fff" --text "#111" --button "#e05c8a"
 
 # Sellora Ad Manager Automation v2 — Phase Plan
 
-**Status:** Phases 0–2 implemented locally on 2026-09-09 in isolated branch `phase/ad-manager-v2-phase0`. Nothing has been pushed or deployed.
+**Status:** Phases 0–3 implemented locally through 2026-09-10 in isolated branch `phase/ad-manager-v2-phase0`. Nothing has been pushed or deployed.
 
 **Docs:**
 - `docs/AD-MANAGER-AUTOMATION-WORKFLOW.md`
@@ -272,7 +272,7 @@ Product Pool → Economics Engine → Creative Matrix → Advantage+ Campaign Bu
 | 0 | Stabilize current code | **Code complete locally:** branch reconciled, build/TypeScript/tests pass, Ad Manager lint has 0 errors. **External blocker:** stored Meta token expired 2026-08-25 and must be reconnected before live campaign verification. |
 | 1 | Meta Insights Foundation | **Implemented locally:** campaign/adset/ad/creative drill-down, deeper funnel metrics, daily snapshots, history API, and full insight sync. Live routes verified; connected account currently has 0 campaigns. |
 | 2 | Shopify + Economics Engine | **Implemented locally:** campaign/product mapping, explicit cost profiles, break-even/target CPA and ROAS, Shopify order/refund snapshots, exact-UTM reconciliation, actual contribution profit, and fail-closed scaling gates. |
-| 3 | Pixel + CAPI Tracking Health | Check Pixel/CAPI, purchase events, value/currency, deduplication, discrepancies |
+| 3 | Pixel + CAPI Tracking Health | **Implemented locally:** deterministic fail-closed health checks, same-period Shopify comparison, daily snapshots/history, authenticated read-only sync API, dashboard cards, and scaling gate. |
 | 4 | Funnel Diagnosis | Diagnose creative, traffic/site-speed, page/offer, checkout, or tracking problems |
 | 5 | Creative Testing Matrix | Track angle, hook, concept, format, creator type, CTA, offer, and performance |
 | 6 | Confidence + Recommendations | Add NOT_ENOUGH_DATA/WATCH/LIKELY_LOSER/CONFIRMED_LOSER/POTENTIAL_WINNER/CONFIRMED_WINNER states and daily action list |
@@ -338,4 +338,20 @@ Product Pool → Economics Engine → Creative Matrix → Advantage+ Campaign Bu
 - TypeScript: PASS.
 - Tests: 27/27 PASS (13 niche + 14 Meta/economics/Shopify).
 - Targeted Phase 2 lint: 0 errors; only three existing image optimization warnings.
+
+## Phase 3 Verification — 2026-09-10
+
+- Added deterministic `HEALTHY`, `WARNING`, `CRITICAL`, and `NOT_ENOUGH_DATA` tracking-health states with check-level evidence, explanations, observation flags, timestamps, and freshness.
+- Evaluates only observed signals: Meta reporting reachability, visible Pixel assignment, funnel event plausibility, purchase value, Meta account currency, and same-period Shopify order/net-revenue data. Browser/server split, deduplication, Event Match Quality, event delay, and duplicate diagnostics remain explicitly `NOT_ENOUGH_DATA` when the API does not expose them.
+- Shopify is treated as financial truth. The comparison excludes cancelled/fully refunded orders, uses net revenue after refunds, records refund/cancellation evidence, handles currency mismatch, attribution uncertainty, both-zero periods, incomplete store coverage, and a five-purchase minimum sample.
+- Added additive `meta_tracking_health_snapshots` schema with current/history indexes and one updatable account/preset/day snapshot.
+- Added authenticated `GET /api/meta/tracking-health` for current/history and `POST /api/meta/tracking-health` for read-only external sync/evaluation. No Meta or Shopify writes are performed.
+- Added Pixel + CAPI Tracking Health dashboard card with reasons, exact period, checked/source freshness, sync control, comparison totals, and explicit scaling-blocked state.
+- Existing economics `safe_to_scale` now also fails closed unless tracking health is `HEALTHY`; monitoring and profit visibility remain available.
+- Independent safety review tightened the overall gate: missing Pixel visibility or unavailable browser/server, deduplication, Event Match Quality, delay, or duplicate-event evidence keeps the verdict `NOT_ENOUGH_DATA` and blocks scaling even when observable purchase totals align.
+- Unit/schema tests: 29/29 PASS, including all health states, zero/one-sided data, count/revenue discrepancies, currencies, freshness, missing diagnostics, scaling gate, and additive schema/index bootstrap.
+- TypeScript `tsc --noEmit`: PASS. Targeted Phase 3 ESLint: PASS. `git diff --check`: PASS.
+- Production build: PASS (105 routes/pages, including `/api/meta/tracking-health`).
+- Safe live read-only verification: Meta reachable, USD account, 0 campaigns, and no Pixel assignment visible; Shopify store 2 reachable with 0 recent orders, while store 1 still returns 401. This correctly produces no basis for a healthy/scalable verdict.
+- Honest limitation: Meta's standard Insights/account reads do not expose browser/server split, deduplication, Event Match Quality, event delay, or duplicate-event diagnostics with the current integration, so those checks are never inferred as healthy.
 

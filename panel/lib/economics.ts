@@ -74,6 +74,7 @@ export interface ProjectedEconomics {
 export interface CampaignEconomicsResult {
   status: 'NOT_LINKED' | 'COST_DATA_INCOMPLETE' | 'ATTRIBUTION_INCOMPLETE' | 'READY';
   safe_to_scale: boolean;
+  tracking_health?: 'HEALTHY' | 'WARNING' | 'CRITICAL' | 'NOT_ENOUGH_DATA';
   reasons: string[];
   mapping: CampaignProductMapping | null;
   projected: ProjectedEconomics | null;
@@ -101,6 +102,20 @@ export interface CampaignEconomicsResult {
     margin_percent: number | null;
     actual_cpa: number | null;
     actual_roas: number | null;
+  };
+}
+
+export function applyTrackingHealthGate(
+  economics: CampaignEconomicsResult,
+  trackingStatus: 'HEALTHY' | 'WARNING' | 'CRITICAL' | 'NOT_ENOUGH_DATA' | null,
+): CampaignEconomicsResult {
+  const status = trackingStatus ?? 'NOT_ENOUGH_DATA';
+  if (status === 'HEALTHY') return { ...economics, tracking_health: status };
+  return {
+    ...economics,
+    safe_to_scale: false,
+    tracking_health: status,
+    reasons: [...economics.reasons, `Scaling blocked: tracking health is ${status}.`],
   };
 }
 

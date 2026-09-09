@@ -1,0 +1,49 @@
+{
+  "task": "Sellora Ad Manager Phase 3 — Pixel + Conversions API Tracking Health",
+  "completedSteps": [
+    "implemented deterministic fail-closed tracking-health domain model",
+    "implemented exact-period Shopify versus Meta count and net-revenue comparison",
+    "added additive daily snapshot persistence and indexes",
+    "added authenticated current/history GET and read-only sync/evaluate POST API",
+    "integrated tracking health card and explicit scaling block into Ad Manager",
+    "incorporated tracking health into economics scaling eligibility",
+    "added unit and schema tests",
+    "completed TypeScript, targeted ESLint, diff, production build, and safe live read-only verification"
+  ],
+  "outputFiles": [
+    "PLAN.md",
+    "panel/lib/tracking-health.ts",
+    "panel/lib/tracking-health-store.ts",
+    "panel/lib/meta-ads.ts",
+    "panel/lib/economics.ts",
+    "panel/lib/economics-store.ts",
+    "panel/lib/db.ts",
+    "panel/app/api/meta/tracking-health/route.ts",
+    "panel/app/api/meta/campaigns/route.ts",
+    "panel/app/(dashboard)/ad-manager/page.tsx",
+    "panel/tests/tracking-health.test.ts",
+    "panel/tests/tracking-schema.test.ts",
+    "panel/tests/economics.test.ts",
+    "panel/package.json"
+  ],
+  "tests": {
+    "npm run test:meta": "PASS — 29/29",
+    "npx tsc --noEmit": "PASS",
+    "targeted eslint": "PASS",
+    "git diff --check": "PASS",
+    "npm run build": "PASS — 105 routes/pages"
+  },
+  "liveChecks": {
+    "mode": "safe read-only, clean proxy environment",
+    "meta": "reachable; USD; 0 campaigns; no Pixel assignment visible",
+    "shopifyStore2": "reachable; 0 orders in the last 30 days",
+    "shopifyStore1": "401 stale connection",
+    "verdict": "No zero-data or partially unavailable state is treated as healthy or scale-eligible"
+  },
+  "limitations": [
+    "Browser/server split, deduplication, Event Match Quality, event delay, and duplicate-event diagnostics are not exposed by the current API integration and remain NOT_ENOUGH_DATA; the overall verdict also remains NOT_ENOUGH_DATA and scaling stays blocked until this evidence is observable.",
+    "Real purchase discrepancy behavior awaits non-zero Meta and Shopify production data."
+  ],
+  "nextStep": "Phase 4 — Funnel Diagnosis",
+  "updatedAt": "2026-09-09T22:03:00Z"
+}

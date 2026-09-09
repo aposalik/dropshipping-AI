@@ -1,5 +1,6 @@
 import { execute, executeBatch } from '@/lib/db';
 import {
+  applyTrackingHealthGate,
   reconcileCampaignEconomics,
   type CampaignEconomicsResult,
   type CampaignProductMapping,
@@ -160,6 +161,7 @@ export async function loadProfiles(): Promise<ProductEconomicsProfile[]> {
 export async function loadCampaignEconomics(
   accountId: string,
   campaigns: EnrichedCampaign[],
+  trackingStatus: 'HEALTHY' | 'WARNING' | 'CRITICAL' | 'NOT_ENOUGH_DATA' | null = null,
 ): Promise<Record<string, CampaignEconomicsResult>> {
   const mappings = await loadMappings(accountId);
   const profiles = await loadProfiles();
@@ -181,7 +183,7 @@ export async function loadCampaignEconomics(
         ?? null
       : null;
     const storeOrders = mapping ? orders.filter(order => order.store_id === mapping.store_id) : [];
-    return [campaign.id, reconcileCampaignEconomics({
+    return [campaign.id, applyTrackingHealthGate(reconcileCampaignEconomics({
       mapping,
       profile,
       orders: storeOrders,
@@ -190,6 +192,6 @@ export async function loadCampaignEconomics(
         purchase_value: Number(campaign.purchase_value) || 0,
         spend: Number(campaign.spend) || 0,
       },
-    })];
+    }), trackingStatus)];
   }));
 }

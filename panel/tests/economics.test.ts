@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  applyTrackingHealthGate,
   calculateProjectedEconomics,
   isOrderAttributedToCampaign,
   reconcileCampaignEconomics,
@@ -117,6 +118,13 @@ test('does not mark profit safe when matching product orders lack campaign UTM',
   assert.equal(result.status, 'ATTRIBUTION_INCOMPLETE');
   assert.equal(result.shopify.unattributed_product_orders, 1);
   assert.equal(result.safe_to_scale, false);
+});
+
+test('tracking health is a fail-closed scaling gate', () => {
+  const profitable = reconcileCampaignEconomics({ mapping, profile, orders: [order], meta: { purchases: 1, purchase_value: 50, spend: 15 } });
+  assert.equal(applyTrackingHealthGate(profitable, 'HEALTHY').safe_to_scale, true);
+  assert.equal(applyTrackingHealthGate(profitable, 'WARNING').safe_to_scale, false);
+  assert.equal(applyTrackingHealthGate(profitable, null).tracking_health, 'NOT_ENOUGH_DATA');
 });
 
 test('does not count cancelled or fully refunded orders', () => {

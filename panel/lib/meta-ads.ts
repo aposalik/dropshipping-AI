@@ -149,7 +149,7 @@ export interface EnrichedAd extends EnrichedMetaMetrics {
   } | null;
 }
 
-async function metaFetch<T>(path: string, params: Record<string, string>, token: string): Promise<T> {
+export async function metaFetch<T>(path: string, params: Record<string, string>, token: string): Promise<T> {
   const url = new URL(`${META_API}${path}`);
   for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
 
@@ -184,6 +184,41 @@ const INSIGHT_FIELDS = [
 
 function insightField(datePreset: DatePreset): string {
   return `insights.date_preset(${datePreset}){${INSIGHT_FIELDS}}`;
+}
+
+export interface MetaTrackingConfiguration {
+  reachable: boolean;
+  currency: string | null;
+  pixelConfigured: boolean | null;
+  pixelCount: number | null;
+  configurationExplanation: string;
+}
+
+export async function getTrackingConfiguration(accountId: string, token: string): Promise<MetaTrackingConfiguration> {
+  const account = await metaFetch<{ currency?: string }>(`/act_${accountId}`, { fields: 'currency' }, token);
+  try {
+    const pixels = await metaFetch<{ data?: Array<{ id: string; name?: string; last_fired_time?: string }> }>(
+      `/act_${accountId}/adspixels`,
+      { fields: 'id,name,last_fired_time', limit: '100' },
+      token,
+    );
+    const count = pixels.data?.length ?? 0;
+    return {
+      reachable: true,
+      currency: account.currency ?? null,
+      pixelConfigured: count > 0,
+      pixelCount: count,
+      configurationExplanation: count > 0 ? `${count} Pixel/dataset source(s) visible.` : 'No Pixel/dataset source is assigned to the ad account.',
+    };
+  } catch {
+    return {
+      reachable: true,
+      currency: account.currency ?? null,
+      pixelConfigured: null,
+      pixelCount: null,
+      configurationExplanation: 'Pixel/dataset configuration is not visible with the current token permissions.',
+    };
+  }
 }
 
 export async function getCampaigns(

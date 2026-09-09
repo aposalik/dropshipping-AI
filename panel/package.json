@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test:meta": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/meta-ads.test.ts tests/economics.test.ts tests/shopify-admin.test.ts",
+    "test:meta": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/meta-ads.test.ts tests/economics.test.ts tests/shopify-admin.test.ts tests/tracking-health.test.ts tests/tracking-schema.test.ts",
     "test:niche": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/tiktok-product-gate.test.ts tests/tiktok-product-vision.test.ts tests/tiktok-opportunity-score.test.ts tests/tiktok-search-queries.test.ts"
   },
   "dependencies": {
