@@ -249,7 +249,7 @@ create-store --handle "..." --bg "#fff" --text "#111" --button "#e05c8a"
 
 # Sellora Ad Manager Automation v2 — Phase Plan
 
-**Status:** Phase 0 started 2026-09-09 on isolated branch `phase/ad-manager-v2-phase0`. Local work is preserved; nothing has been pushed or deployed.
+**Status:** Phase 0 complete and Phase 1 implemented locally on 2026-09-09 in isolated branch `phase/ad-manager-v2-phase0`. Nothing has been pushed or deployed.
 
 **Docs:**
 - `docs/AD-MANAGER-AUTOMATION-WORKFLOW.md`
@@ -270,7 +270,7 @@ Product Pool → Economics Engine → Creative Matrix → Advantage+ Campaign Bu
 | Phase | Name | Outcome |
 |---|---|---|
 | 0 | Stabilize current code | **Code complete locally:** branch reconciled, build/TypeScript/tests pass, Ad Manager lint has 0 errors. **External blocker:** stored Meta token expired 2026-08-25 and must be reconnected before live campaign verification. |
-| 1 | Meta Insights Foundation | Pull campaign/adset/ad/creative insights, add deeper metrics, store snapshots |
+| 1 | Meta Insights Foundation | **Implemented locally:** campaign/adset/ad/creative drill-down, deeper funnel metrics, daily snapshots, history API, and full insight sync. Live routes verified; connected account currently has 0 campaigns. |
 | 2 | Shopify + Economics Engine | Connect campaigns to products, calculate margin, break-even CPA/ROAS, reconcile Shopify vs Meta |
 | 3 | Pixel + CAPI Tracking Health | Check Pixel/CAPI, purchase events, value/currency, deduplication, discrepancies |
 | 4 | Funnel Diagnosis | Diagnose creative, traffic/site-speed, page/offer, checkout, or tracking problems |
@@ -302,4 +302,19 @@ Product Pool → Economics Engine → Creative Matrix → Advantage+ Campaign Bu
 - Meta API transport hardened so tokens use the `Authorization` header rather than URL/body parameters.
 - Live Meta credential check: configured, but token rejected with OAuth code 190/subcode 463 because it expired on 2026-08-25.
 - Full-repository ESLint still contains legacy errors outside the Ad Manager scope; it does not block the verified production build and remains separate cleanup debt.
+- Meta was reconnected by Salik; live account and campaign read access verified on 2026-09-09. Phase 0 is complete.
+
+## Phase 1 Verification — 2026-09-09
+
+- Added campaign → ad set → ad drill-down, including creative metadata and thumbnail/destination context.
+- Added normalized metrics: spend, impressions, reach, clicks, link clicks, outbound clicks/CTR, CTR, CPC, CPM, frequency, LPV, ATC, checkout, purchases, purchase value, CPA, ROAS, and AOV.
+- Added `meta_insight_snapshots` with one updatable snapshot per account/object/level/preset/day.
+- Added authenticated history endpoint: `/api/meta/insights/history`.
+- Added authenticated deep-sync endpoint: `/api/meta/insights/sync` with bounded concurrency and partial-failure reporting.
+- Dashboard now exposes **Sync All Insights** and saves snapshots during normal drill-down reads.
+- Live connected-account verification: campaign route 200, deep-sync route 200, history route 200. The account currently returns 0 campaigns, so ad/ad-set live payloads cannot yet be exercised against real objects.
+- Production build: PASS (101 routes/pages).
+- TypeScript: PASS.
+- Tests: 18/18 PASS (13 niche + 5 Meta).
+- Targeted Ad Manager/Meta lint: 0 errors; only three existing image optimization warnings.
 

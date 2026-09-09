@@ -6,20 +6,33 @@ import TopBar from '@/components/TopBar';
 
 type DatePreset = 'today' | 'last_7d' | 'last_30d';
 
-interface Campaign {
+interface PerformanceMetrics {
+  spend: string;
+  impressions: number;
+  reach: number;
+  clicks: number;
+  link_clicks: number;
+  outbound_clicks: number;
+  ctr: string;
+  outbound_ctr: string;
+  cpc: string;
+  cpm: string;
+  frequency: string;
+  landing_page_views: number;
+  add_to_cart: number;
+  initiate_checkout: number;
+  purchases: number;
+  purchase_value: string;
+  cpa: string;
+  roas: string;
+  aov: string;
+}
+
+interface Campaign extends PerformanceMetrics {
   id: string;
   name: string;
   status: string;
   daily_budget: string | null;
-  spend: string;
-  impressions: number;
-  clicks: number;
-  ctr: string;
-  cpc: string;
-  frequency: string;
-  reach: number;
-  roas: string;
-  purchases: number;
 }
 
 interface AdSetTargeting {
@@ -29,21 +42,29 @@ interface AdSetTargeting {
   interests: string[];
 }
 
-interface AdSet {
+interface AdSet extends PerformanceMetrics {
   id: string;
+  campaign_id: string | null;
   name: string;
   status: string;
   daily_budget: string | null;
-  spend: string;
-  impressions: number;
-  clicks: number;
-  ctr: string;
-  cpc: string;
-  frequency: string;
-  reach: number;
-  roas: string;
-  purchases: number;
   targeting: AdSetTargeting | null;
+}
+
+interface Ad extends PerformanceMetrics {
+  id: string;
+  campaign_id: string | null;
+  adset_id: string | null;
+  name: string;
+  status: string;
+  effective_status: string;
+  creative: {
+    id: string;
+    name: string;
+    thumbnail_url: string;
+    destination_url: string;
+    message: string;
+  } | null;
 }
 
 interface Alert {
@@ -84,11 +105,14 @@ export default function AdManagerPage() {
   const [datePreset, setDatePreset] = useState<DatePreset>('last_7d');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [syncing, setSyncing] = useState(false);
+  const [syncResult, setSyncResult] = useState('');
   const [toggling, setToggling] = useState<Record<string, boolean>>({});
 
   // Ad sets
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [adsets, setAdsets] = useState<Record<string, AdSet[]>>({});
+  const [ads, setAds] = useState<Record<string, Ad[]>>({});
   const [adsetsLoading, setAdsetsLoading] = useState<Record<string, boolean>>({});
   const [adsetsError, setAdsetsError] = useState<Record<string, string>>({});
 
@@ -142,6 +166,7 @@ export default function AdManagerPage() {
     setError('');
     setExpanded(new Set());
     setAdsets({});
+    setAds({});
     void loadCampaigns(preset);
   }
 
@@ -155,6 +180,24 @@ export default function AdManagerPage() {
     setError('');
     setExpanded(new Set());
     setAdsets({});
+    setAds({});
+  }
+
+  async function syncInsights() {
+    setSyncing(true);
+    setSyncResult('');
+    try {
+      const res = await fetch(`/api/meta/insights/sync?date_preset=${datePreset}`, { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Insight sync failed');
+      const failed = data.partial_failures?.length ?? 0;
+      setSyncResult(`${data.campaigns} campaigns · ${data.adsets} ad sets · ${data.ads} ads${failed ? ` · ${failed} failed` : ''}`);
+      refreshCampaigns();
+    } catch (syncError: unknown) {
+      setSyncResult(syncError instanceof Error ? syncError.message : 'Insight sync failed');
+    } finally {
+      setSyncing(false);
+    }
   }
 
   async function toggleCampaign(campaign: Campaign) {
@@ -198,21 +241,50 @@ export default function AdManagerPage() {
     }
   }
 
+  async function toggleAd(ad: Ad, campaignId: string) {
+    const newStatus = ad.status === 'ACTIVE' ? 'PAUSED' : 'ACTIVE';
+    setToggling(prev => ({ ...prev, [ad.id]: true }));
+    try {
+      const res = await fetch(`/api/meta/campaigns/${ad.id}/toggle`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: newStatus }),
+      });
+      if (res.ok) {
+        setAds(prev => ({
+          ...prev,
+          [campaignId]: (prev[campaignId] ?? []).map(item =>
+            item.id === ad.id ? { ...item, status: newStatus, effective_status: newStatus } : item,
+          ),
+        }));
+      }
+    } finally {
+      setToggling(prev => ({ ...prev, [ad.id]: false }));
+    }
+  }
+
   async function toggleExpanded(campaignId: string) {
     const next = new Set(expanded);
     if (next.has(campaignId)) { next.delete(campaignId); setExpanded(next); return; }
     next.add(campaignId);
     setExpanded(next);
-    if (adsets[campaignId]) return;
+    if (adsets[campaignId] && ads[campaignId]) return;
     setAdsetsLoading(prev => ({ ...prev, [campaignId]: true }));
     setAdsetsError(prev => ({ ...prev, [campaignId]: '' }));
     try {
-      const res = await fetch(`/api/meta/campaigns/${campaignId}/adsets?date_preset=${datePreset}`);
-      const data = await res.json();
-      if (!res.ok) {
-        setAdsetsError(prev => ({ ...prev, [campaignId]: data.error || 'Failed to load ad sets' }));
+      const [adSetsRes, adsRes] = await Promise.all([
+        fetch(`/api/meta/campaigns/${campaignId}/adsets?date_preset=${datePreset}`),
+        fetch(`/api/meta/campaigns/${campaignId}/ads?date_preset=${datePreset}`),
+      ]);
+      const [adSetsData, adsData] = await Promise.all([adSetsRes.json(), adsRes.json()]);
+      if (!adSetsRes.ok || !adsRes.ok) {
+        setAdsetsError(prev => ({
+          ...prev,
+          [campaignId]: adSetsData.error || adsData.error || 'Failed to load campaign details',
+        }));
       } else {
-        setAdsets(prev => ({ ...prev, [campaignId]: data.adsets ?? [] }));
+        setAdsets(prev => ({ ...prev, [campaignId]: adSetsData.adsets ?? [] }));
+        setAds(prev => ({ ...prev, [campaignId]: adsData.ads ?? [] }));
       }
     } catch {
       setAdsetsError(prev => ({ ...prev, [campaignId]: 'Network error' }));
@@ -291,6 +363,10 @@ export default function AdManagerPage() {
               {tx(DATE_LABELS[p])}
             </button>
           ))}
+          {syncResult && <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>{syncResult}</span>}
+          <button onClick={syncInsights} disabled={syncing || loading} className="s-btn s-btn-accent-outline s-btn-sm">
+            {syncing ? tx("Syncing...") : tx("Sync All Insights")}
+          </button>
           <button onClick={() => refreshCampaigns()} disabled={loading} className="s-btn s-btn-secondary s-btn-sm">
             {loading ? '...' : tx("Refresh")}
           </button>
@@ -484,10 +560,12 @@ export default function AdManagerPage() {
               expanded={expanded.has(campaign.id)}
               onToggleExpand={() => toggleExpanded(campaign.id)}
               adsets={adsets[campaign.id] ?? null}
+              ads={ads[campaign.id] ?? null}
               adsetsLoading={!!adsetsLoading[campaign.id]}
               adsetsError={adsetsError[campaign.id] ?? ''}
               onToggleAdSet={(adset) => toggleAdSet(adset, campaign.id)}
-              togglingAdSet={(id) => !!toggling[id]}
+              onToggleAd={(ad) => toggleAd(ad, campaign.id)}
+              togglingObject={(id) => !!toggling[id]}
               campaignAlerts={alerts.filter(a => a.campaign_id === campaign.id)}
             />
           ))}
@@ -586,8 +664,8 @@ function AlertRow({ alert, resolving, onResolve }: {
 function CampaignCard({
   campaign, toggling, onToggle,
   expanded, onToggleExpand,
-  adsets, adsetsLoading, adsetsError,
-  onToggleAdSet, togglingAdSet,
+  adsets, ads, adsetsLoading, adsetsError,
+  onToggleAdSet, onToggleAd, togglingObject,
   campaignAlerts,
 }: {
   campaign: Campaign;
@@ -596,10 +674,12 @@ function CampaignCard({
   expanded: boolean;
   onToggleExpand: () => void;
   adsets: AdSet[] | null;
+  ads: Ad[] | null;
   adsetsLoading: boolean;
   adsetsError: string;
   onToggleAdSet: (adset: AdSet) => void;
-  togglingAdSet: (id: string) => boolean;
+  onToggleAd: (ad: Ad) => void;
+  togglingObject: (id: string) => boolean;
   campaignAlerts: Alert[];
 }) {
   const { tx } = useTranslation();
@@ -648,7 +728,7 @@ function CampaignCard({
           </div>
           <div className="flex gap-2 flex-shrink-0">
             <button onClick={onToggleExpand} className="s-pill" data-active={expanded}>
-              {expanded ? tx("▲ Ad Sets") : tx("▼ Ad Sets")}
+              {expanded ? tx("▲ Ad Sets & Ads") : tx("▼ Ad Sets & Ads")}
             </button>
             <button onClick={onToggle} disabled={toggling} className={`s-btn s-btn-sm ${isActive ? 's-btn-danger' : ''}`}
               style={!isActive ? { background: 'var(--success-light)', color: 'var(--success)', border: '1px solid var(--success)' } : {}}>
@@ -658,14 +738,18 @@ function CampaignCard({
         </div>
 
         {/* Metrics */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 10 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(90px, 1fr))', gap: 10 }}>
           <Metric label={tx("Spend")} value={`$${campaign.spend}`} />
-          <Metric label={tx("Impressions")} value={campaign.impressions.toLocaleString()} />
-          <Metric label={tx("Clicks")} value={campaign.clicks.toLocaleString()} />
+          <Metric label="CPM" value={campaign.cpm === '0.00' ? '—' : `$${campaign.cpm}`} />
+          <Metric label={tx("Link Clicks")} value={campaign.link_clicks.toLocaleString()} />
           <Metric label="CTR" value={`${campaign.ctr}%`} />
-          <Metric label="CPC" value={campaign.cpc === '0.00' ? '—' : `$${campaign.cpc}`} />
+          <Metric label="LPV" value={campaign.landing_page_views.toLocaleString()} />
+          <Metric label="ATC" value={campaign.add_to_cart.toLocaleString()} />
+          <Metric label={tx("Purchases")} value={campaign.purchases.toLocaleString()} />
           <Metric label="ROAS" value={roas === 0 ? '—' : `${campaign.roas}x`} color={roasColor} />
         </div>
+
+        <FunnelStrip metrics={campaign} />
 
         {/* Frequency warning */}
         {freq > 0 && (
@@ -690,8 +774,10 @@ function CampaignCard({
             display: 'flex', justifyContent: 'space-between', alignItems: 'center',
             background: 'rgba(52,211,153,0.06)', border: '1px solid rgba(52,211,153,0.15)',
           }}>
-            <span style={{ color: 'var(--text-muted)' }}><StaticText text={"Purchases"} /></span>
-            <span style={{ fontWeight: 700, color: 'var(--success)' }}>{campaign.purchases}</span>
+            <span style={{ color: 'var(--text-muted)' }}><StaticText text={"Purchase efficiency"} /></span>
+            <span style={{ fontWeight: 700, color: 'var(--success)' }}>
+              {campaign.purchases} {tx("purchases")} · ${campaign.purchase_value} {tx("value")} · ${campaign.cpa} CPA · ${campaign.aov} AOV
+            </span>
           </div>
         )}
       </div>
@@ -721,8 +807,19 @@ function CampaignCard({
                 <AdSetRow
                   key={adset.id}
                   adset={adset}
-                  toggling={togglingAdSet(adset.id)}
+                  ads={(ads ?? []).filter(ad => ad.adset_id === adset.id)}
+                  toggling={togglingObject(adset.id)}
                   onToggle={() => onToggleAdSet(adset)}
+                  onToggleAd={onToggleAd}
+                  togglingObject={togglingObject}
+                />
+              ))}
+              {(ads ?? []).filter(ad => !ad.adset_id || !adsets.some(adset => adset.id === ad.adset_id)).map(ad => (
+                <AdRow
+                  key={ad.id}
+                  ad={ad}
+                  toggling={togglingObject(ad.id)}
+                  onToggle={() => onToggleAd(ad)}
                 />
               ))}
             </div>
@@ -733,8 +830,13 @@ function CampaignCard({
   );
 }
 
-function AdSetRow({ adset, toggling, onToggle }: {
-  adset: AdSet; toggling: boolean; onToggle: () => void;
+function AdSetRow({ adset, ads, toggling, onToggle, onToggleAd, togglingObject }: {
+  adset: AdSet;
+  ads: Ad[];
+  toggling: boolean;
+  onToggle: () => void;
+  onToggleAd: (ad: Ad) => void;
+  togglingObject: (id: string) => boolean;
 }) {
   const { tx } = useTranslation();
   const isActive = adset.status === 'ACTIVE';
@@ -781,14 +883,17 @@ function AdSetRow({ adset, toggling, onToggle }: {
           {toggling ? '...' : isActive ? tx("Pause") : tx("Resume")}
         </button>
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 8 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(82px, 1fr))', gap: 8 }}>
         <Metric label={tx("Spend")} value={`$${adset.spend}`} />
-        <Metric label={tx("Impressions")} value={adset.impressions.toLocaleString()} />
-        <Metric label={tx("Clicks")} value={adset.clicks.toLocaleString()} />
+        <Metric label="CPM" value={adset.cpm === '0.00' ? '—' : `$${adset.cpm}`} />
+        <Metric label={tx("Link Clicks")} value={adset.link_clicks.toLocaleString()} />
         <Metric label="CTR" value={`${adset.ctr}%`} />
-        <Metric label="CPC" value={adset.cpc === '0.00' ? '—' : `$${adset.cpc}`} />
+        <Metric label="LPV" value={adset.landing_page_views.toLocaleString()} />
+        <Metric label="ATC" value={adset.add_to_cart.toLocaleString()} />
+        <Metric label={tx("Purchases")} value={adset.purchases.toLocaleString()} />
         <Metric label="ROAS" value={roas === 0 ? '—' : `${adset.roas}x`} color={roasColor} />
       </div>
+      <FunnelStrip metrics={adset} />
       {adset.targeting?.interests && adset.targeting.interests.length > 0 && (
         <div style={{ marginTop: 10, display: 'flex', flexWrap: 'wrap', gap: 6 }}>
           {adset.targeting.interests.slice(0, 6).map(interest => (
@@ -800,6 +905,97 @@ function AdSetRow({ adset, toggling, onToggle }: {
           )}
         </div>
       )}
+      {ads.length > 0 && (
+        <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+            {ads.length} {ads.length === 1 ? tx("Ad") : tx("Ads")}
+          </div>
+          {ads.map(ad => (
+            <AdRow
+              key={ad.id}
+              ad={ad}
+              toggling={togglingObject(ad.id)}
+              onToggle={() => onToggleAd(ad)}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AdRow({ ad, toggling, onToggle }: { ad: Ad; toggling: boolean; onToggle: () => void }) {
+  const { tx } = useTranslation();
+  const isActive = ad.status === 'ACTIVE';
+  const roas = Number.parseFloat(ad.roas);
+  const roasColor = roas >= 2 ? 'var(--success)' : roas >= 1 ? 'var(--warning)' : roas === 0 ? 'var(--text-muted)' : 'var(--danger)';
+
+  return (
+    <div style={{ background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, padding: 12 }}>
+      <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+        <div
+          aria-label={ad.creative?.name || tx("Ad creative")}
+          style={{
+            width: 46, height: 46, borderRadius: 7, flexShrink: 0,
+            border: '1px solid var(--border)', background: 'var(--surface)',
+            backgroundImage: ad.creative?.thumbnail_url ? `url(${ad.creative.thumbnail_url})` : undefined,
+            backgroundSize: 'cover', backgroundPosition: 'center',
+          }}
+        />
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: 12, fontWeight: 650, overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{ad.name}</div>
+          <div style={{ marginTop: 4, display: 'flex', gap: 8, alignItems: 'center' }}>
+            <StatusBadge active={isActive} />
+            <span style={{ color: 'var(--text-muted)', fontSize: 10 }}>{ad.effective_status}</span>
+            {ad.creative?.destination_url && (
+              <a href={ad.creative.destination_url} target="_blank" rel="noreferrer" style={{ color: 'var(--accent)', fontSize: 10 }}>
+                {tx("Landing page")}
+              </a>
+            )}
+          </div>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(58px, 1fr))', gap: 6 }}>
+          <MiniMetric label={tx("Spend")} value={`$${ad.spend}`} />
+          <MiniMetric label="CTR" value={`${ad.ctr}%`} />
+          <MiniMetric label="LPV" value={String(ad.landing_page_views)} />
+          <MiniMetric label="CPA" value={ad.cpa === '0.00' ? '—' : `$${ad.cpa}`} />
+          <MiniMetric label="ROAS" value={roas === 0 ? '—' : `${ad.roas}x`} color={roasColor} />
+        </div>
+        <button onClick={onToggle} disabled={toggling} className="s-btn s-btn-secondary s-btn-xs">
+          {toggling ? '...' : isActive ? tx("Pause") : tx("Resume")}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function FunnelStrip({ metrics }: { metrics: PerformanceMetrics }) {
+  const { tx } = useTranslation();
+  const stages = [
+    [tx("Link clicks"), metrics.link_clicks],
+    ['LPV', metrics.landing_page_views],
+    ['ATC', metrics.add_to_cart],
+    [tx("Checkout"), metrics.initiate_checkout],
+    [tx("Purchases"), metrics.purchases],
+  ] as const;
+
+  return (
+    <div style={{ marginTop: 10, display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden' }}>
+      {stages.map(([label, value], index) => (
+        <div key={label} style={{ padding: '7px 10px', background: 'var(--surface-2)', borderRight: index < stages.length - 1 ? '1px solid var(--border)' : 'none', display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+          <span style={{ color: 'var(--text-muted)', fontSize: 10 }}>{label}</span>
+          <strong style={{ fontSize: 11 }}>{value.toLocaleString()}</strong>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function MiniMetric({ label, value, color }: { label: string; value: string; color?: string }) {
+  return (
+    <div style={{ textAlign: 'right' }}>
+      <div style={{ fontSize: 9, color: 'var(--text-muted)' }}>{label}</div>
+      <div style={{ fontSize: 11, fontWeight: 700, color: color || 'var(--text)' }}>{value}</div>
     </div>
   );
 }

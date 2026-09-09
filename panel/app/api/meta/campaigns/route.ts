@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { getSetting } from '@/lib/db';
-import { getCampaigns, enrichCampaign, type DatePreset } from '@/lib/meta-ads';
+import { enrichCampaign, getCampaigns, parseDatePreset } from '@/lib/meta-ads';
+import { saveCampaignSnapshots } from '@/lib/meta-snapshots';
 
 export async function GET(req: NextRequest) {
   const session = await getSession();
@@ -17,12 +18,19 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  const datePreset = (req.nextUrl.searchParams.get('date_preset') ?? 'last_7d') as DatePreset;
+  const datePreset = parseDatePreset(req.nextUrl.searchParams.get('date_preset'));
 
   try {
     const raw = await getCampaigns(rawAccountId, token, datePreset);
     const campaigns = raw.map(enrichCampaign);
-    return NextResponse.json({ campaigns, date_preset: datePreset });
+    let snapshotSaved = true;
+    try {
+      await saveCampaignSnapshots(rawAccountId, datePreset, campaigns);
+    } catch (snapshotError) {
+      snapshotSaved = false;
+      console.error('[meta] campaign snapshot failed:', snapshotError);
+    }
+    return NextResponse.json({ campaigns, date_preset: datePreset, snapshot_saved: snapshotSaved });
   } catch (e: unknown) {
     return NextResponse.json(
       { error: e instanceof Error ? e.message : 'Failed to fetch campaigns' },

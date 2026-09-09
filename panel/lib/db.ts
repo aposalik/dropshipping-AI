@@ -74,6 +74,28 @@ const SCHEMA = `
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
 
+  CREATE TABLE IF NOT EXISTS meta_insight_snapshots (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id    TEXT NOT NULL,
+    object_id     TEXT NOT NULL,
+    object_level  TEXT NOT NULL,
+    object_name   TEXT NOT NULL,
+    parent_id     TEXT,
+    date_preset   TEXT NOT NULL,
+    snapshot_date TEXT NOT NULL,
+    date_start    TEXT,
+    date_stop     TEXT,
+    metrics_json  TEXT NOT NULL,
+    collected_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE(account_id, object_id, object_level, date_preset, snapshot_date)
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_meta_snapshots_object
+    ON meta_insight_snapshots(account_id, object_level, object_id, snapshot_date);
+
+  CREATE INDEX IF NOT EXISTS idx_meta_snapshots_collected
+    ON meta_insight_snapshots(collected_at);
+
   CREATE TABLE IF NOT EXISTS ad_alerts (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     type        TEXT NOT NULL,
