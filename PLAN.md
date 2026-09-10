@@ -249,7 +249,7 @@ create-store --handle "..." --bg "#fff" --text "#111" --button "#e05c8a"
 
 # Sellora Ad Manager Automation v2 — Phase Plan
 
-**Status:** Phases 0–4 implemented locally through 2026-09-10 in isolated branch `phase/ad-manager-v2-phase0`. Nothing has been pushed or deployed.
+**Status:** Phases 0–6 implemented locally through 2026-09-10 in isolated branch `phase/ad-manager-v2-phase0`. Nothing has been pushed or deployed.
 
 **Docs:**
 - `docs/AD-MANAGER-AUTOMATION-WORKFLOW.md`
@@ -275,7 +275,7 @@ Product Pool → Economics Engine → Creative Matrix → Advantage+ Campaign Bu
 | 3 | Pixel + CAPI Tracking Health | **Implemented locally:** deterministic fail-closed health checks, same-period Shopify comparison, daily snapshots/history, authenticated read-only sync API, dashboard cards, and scaling gate. |
 | 4 | Funnel Diagnosis | **Implemented locally:** deterministic tracking-first account/campaign diagnosis, conservative stage samples and thresholds, Shopify-trusted economics gating, daily persistence/history, authenticated read-only API, and advice-only dashboard cards |
 | 5 | Creative Testing Matrix | **Implemented locally:** explicit manual taxonomy, persisted label history, defensible test cells, guarded performance rollups, tracking-aware neutral evidence, and Ad Manager matrix/editor |
-| 6 | Confidence + Recommendations | Add NOT_ENOUGH_DATA/WATCH/LIKELY_LOSER/CONFIRMED_LOSER/POTENTIAL_WINNER/CONFIRMED_WINNER states and daily action list |
+| 6 | Confidence + Recommendations | **Implemented locally:** deterministic, tracking-first and Shopify-truth confidence states, persisted daily history, prioritized human-only actions, authenticated read-only evaluation API, and Ad Manager recommendation center |
 | 7 | Advantage+ Campaign Builder | Create modern Meta campaign drafts: Sales objective, Purchase optimization, Advantage+ Audience/Placements, PAUSED by default |
 | 8 | Safe Action Buttons | Pause/resume/resolve/generate creative brief, with full action logging |
 | 9 | Controlled Auto-Optimizer | Recommendation-only first, then approved auto-pause; budget scaling remains approval-based initially |
@@ -384,4 +384,19 @@ Product Pool → Economics Engine → Creative Matrix → Advantage+ Campaign Bu
 - Focused Phase 5 tests: 12/12 PASS. Existing Meta/Phase 1–3 tests: 30/30 PASS. Phase 4 tests: 19/19 PASS. TypeScript `tsc --noEmit`: PASS. Targeted ESLint: PASS. `git diff --check`: PASS. Production build: PASS (108 routes/pages including `/api/meta/creative-matrix`).
 - Independent live read-only recheck on 2026-09-10: the same account had passed shortly before Phase 5, but Meta's current response is `API access blocked` rather than the child's reported expired-token error. The deterministic zero-ad path is covered and returns `NOT_ENOUGH_DATA`, zero coverage, no invented labels, and no action. Live matrix population awaits both restored Meta API access and actual ads.
 - Phase boundary: Phase 5 structures experiments and reports conservative evidence only. Phase 6 may later translate that evidence into confidence-rated recommendations.
+
+## Phase 6 Verification — 2026-09-10
+
+- Added the exact deterministic campaign states `NOT_ENOUGH_DATA`, `WATCH`, `LIKELY_LOSER`, `CONFIRMED_LOSER`, `POTENTIAL_WINNER`, and `CONFIRMED_WINNER`, with centralized precedence and threshold constants.
+- Tracking `CRITICAL`/`WARNING` overrides performance; stale, missing, or `NOT_ENOUGH_DATA` tracking cannot become a winner/loser. Missing mapping, costs, or exact attribution is a blocker rather than poor performance. Meta ROAS is descriptive only; exact Shopify contribution profit and margin are financial truth.
+- Potential winners require `READY` exact Shopify economics, positive contribution profit/margin, healthy scaling-eligible tracking, at least 5 exactly attributed purchases, and no critical funnel contradiction. Confirmed winners additionally require at least 10 purchases and positive persisted evidence from a distinct prior date. `REQUEST_SCALE_APPROVAL` is emitted only when every fail-closed scaling gate passes.
+- Likely losers require either at least 5 exactly attributed purchases with negative Shopify contribution profit or no-purchase spend at least 1.5× an explicit target/break-even CPA. Confirmed losers require trusted negative economics plus a stronger/repeated prior-day sample; no arbitrary dollar threshold exists.
+- Added deterministic action kinds and ordering: tracking/economics/label completion, data collection, creative/site/offer/checkout review, pause-candidate review, winner monitoring, and scale-approval request. Each action includes evidence, rationale, expected human decision, priority, and approval requirement. The immutable policy forbids automatic pause, scale, spend, campaign mutation, or any executed action.
+- Added lazily memoized additive `meta_recommendation_snapshots` account/campaign daily storage and indexes without modifying shared `lib/db.ts`. Same-day evaluations upsert instead of inflating historical confirmation; confirmation reads only distinct prior persisted dates.
+- Added authenticated `GET/POST /api/meta/recommendations`: GET returns current/history; POST performs bounded existing campaign reads, combines persisted Phase 3–5 evidence with Phase 2 economics, and writes only internal daily snapshots. No Meta or Shopify write is performed.
+- Ad Manager now shows the Daily Action List, account state counts, campaign confidence/evidence/sample cards, state/priority/action filters, blockers, human decisions, approval badges, exact period/freshness, a zero-campaign state, and `RECOMMENDATION ONLY · NOTHING EXECUTED`.
+- Focused Phase 6 tests: 18/18 PASS, covering every state, boundaries, no delivery, mapping/cost/attribution blockers, stale/unhealthy tracking, positive/negative Shopify truth, target-CPA-relative no-purchase spend, funnel/creative conflicts, distinct-day stability, same-day dedupe, deterministic priority, safe scale gating, zero campaigns, immutable policy, and temp-SQLite schema/history round-trip.
+- Existing Phase 3/Meta tests: 30/30 PASS. Phase 4: 19/19 PASS. Phase 5: 12/12 PASS. TypeScript `tsc --noEmit`: PASS. Targeted Phase 6/Ad Manager ESLint: PASS. `git diff --check`: PASS. Production build: PASS.
+- Live Meta verification is currently inconclusive across isolated execution environments: the implementation child observed an expired-session response naming 2026-08-25, while the independent follow-up returned `API access blocked`; a same-day earlier clean read had succeeded with 0 campaigns. No live campaign payload was therefore used for Phase 6 claims. The deterministic zero-campaign path returns an empty action list plus `NOT_ENOUGH_DATA`.
+- Limitations: confirmation requires a later distinct daily snapshot; no state is permission to mutate delivery. Confirming Meta read access from the local Sellora UI and accumulating exactly attributed Shopify orders are prerequisites for live winner/loser evidence.
 

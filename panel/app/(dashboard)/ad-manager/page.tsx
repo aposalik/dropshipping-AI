@@ -3,6 +3,7 @@ import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useTranslation, StaticText } from '@/lib/i18n';
 import TopBar from '@/components/TopBar';
+import RecommendationCenter from '@/components/ad-manager/RecommendationCenter';
 
 type DatePreset = 'today' | 'last_7d' | 'last_30d';
 
@@ -580,6 +581,7 @@ export default function AdManagerPage() {
         />
       </div>
 
+      <RecommendationCenter datePreset={datePreset} />
       <TrackingHealthCard snapshot={trackingHealth} syncing={syncing} onSync={() => void syncInsights()} />
       <FunnelDiagnosisCard
         diagnosis={accountDiagnosis}
