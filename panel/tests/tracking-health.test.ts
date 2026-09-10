@@ -23,7 +23,9 @@ test('returns WARNING for a moderate count discrepancy', () => assert.equal(run(
 test('returns CRITICAL for a severe revenue discrepancy', () => assert.equal(run({ shopify: { ...base.shopify, netRevenue: 250 } }).status, 'CRITICAL'));
 test('both-zero periods are not enough data, never healthy', () => {
   const result = run({ meta: { impressions: 0, landingPageViews: 0, addToCart: 0, initiateCheckout: 0, purchases: 0, purchaseValue: 0, currency: 'USD' }, shopify: { ...base.shopify, orders: 0, netRevenue: 0 } });
-  assert.equal(result.status, 'NOT_ENOUGH_DATA'); assert.equal(result.scalingEligible, false);
+  assert.equal(result.status, 'NOT_ENOUGH_DATA');
+  assert.equal(result.diagnosisEligible, false);
+  assert.equal(result.scalingEligible, false);
 });
 test('Shopify purchases missing in Meta are critical above sample threshold', () => assert.equal(run({ meta: { ...base.meta, purchases: 0, purchaseValue: 0 } }).status, 'CRITICAL'));
 test('Meta purchases without Shopify are critical above sample threshold', () => assert.equal(run({ shopify: { ...base.shopify, orders: 0, netRevenue: 0 } }).status, 'CRITICAL'));
@@ -36,12 +38,14 @@ test('missing Pixel visibility is not enough data and blocks scaling', () => {
   assert.equal(pixelCheck?.status, 'NOT_ENOUGH_DATA');
   assert.equal(pixelCheck?.explanation, 'Shopify Dataset requires manual asset verification.');
   assert.equal(result.status, 'NOT_ENOUGH_DATA');
+  assert.equal(result.diagnosisEligible, true);
   assert.equal(result.scalingEligible, false);
 });
-test('unavailable CAPI diagnostics keep the overall verdict fail-closed', () => {
+test('unavailable CAPI diagnostics keep scaling fail-closed while aligned observable data permits diagnosis', () => {
   const result = run({ diagnostics: {} });
   assert.equal(result.checks.find(c => c.key === 'deduplication')?.status, 'NOT_ENOUGH_DATA');
   assert.equal(result.status, 'NOT_ENOUGH_DATA');
+  assert.equal(result.diagnosisEligible, true);
   assert.equal(result.scalingEligible, false);
 });
 test('small samples remain not enough data', () => assert.equal(run({ meta: { ...base.meta, purchases: 2, purchaseValue: 100 }, shopify: { ...base.shopify, orders: 2, netRevenue: 100 } }).status, 'NOT_ENOUGH_DATA'));

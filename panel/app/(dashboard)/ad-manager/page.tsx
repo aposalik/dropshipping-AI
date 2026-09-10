@@ -148,6 +148,29 @@ interface TrackingHealthSnapshot {
   totals: { purchases: number; purchaseValue: number; shopifyOrders: number; shopifyNetRevenue: number };
 }
 
+type FunnelDiagnosisName =
+  | 'NOT_ENOUGH_DATA' | 'TRACKING_PROBLEM' | 'CREATIVE_PROBLEM'
+  | 'TRAFFIC_OR_SITE_HANDOFF_PROBLEM' | 'PRODUCT_PAGE_OR_OFFER_PROBLEM'
+  | 'CHECKOUT_PROBLEM' | 'ECONOMICS_PROBLEM' | 'NO_CLEAR_BOTTLENECK' | 'HEALTHY_FUNNEL';
+interface FunnelDiagnosisResult {
+  scope: { level: 'account' | 'campaign'; id: string; name: string };
+  primaryDiagnosis: FunnelDiagnosisName;
+  severity: 'INFO' | 'WARNING' | 'CRITICAL';
+  confidence: 'LOW' | 'MEDIUM' | 'HIGH';
+  evidence: Array<{
+    key: string; label: string; value: number | string | null; unit: string;
+    numerator?: number; denominator?: number; minimumSample?: number;
+    badBelow?: number; healthyAtOrAbove?: number; sampleSufficient: boolean;
+    interpretation: 'HEALTHY' | 'PROBLEM' | 'INCONCLUSIVE' | 'PREREQUISITE';
+  }>;
+  reasons: string[];
+  recommendations: string[];
+  evaluatedAt: string;
+  period: { preset: DatePreset; start: string; end: string; sourceCollectedAt: string };
+  freshness: { hours: number; stale: boolean };
+  automationPolicy: { mode: 'ADVICE_ONLY'; actionTaken: false };
+}
+
 interface Analysis {
   account_health: 'good' | 'warning' | 'critical';
   health_reason: string;
@@ -180,6 +203,10 @@ export default function AdManagerPage() {
   const [syncing, setSyncing] = useState(false);
   const [syncResult, setSyncResult] = useState('');
   const [trackingHealth, setTrackingHealth] = useState<TrackingHealthSnapshot | null>(null);
+  const [accountDiagnosis, setAccountDiagnosis] = useState<FunnelDiagnosisResult | null>(null);
+  const [campaignDiagnoses, setCampaignDiagnoses] = useState<Record<string, FunnelDiagnosisResult>>({});
+  const [diagnosisEvaluating, setDiagnosisEvaluating] = useState(false);
+  const [diagnosisError, setDiagnosisError] = useState('');
   const [toggling, setToggling] = useState<Record<string, boolean>>({});
 
   // Ad sets
@@ -204,14 +231,22 @@ export default function AdManagerPage() {
 
   const loadCampaigns = useCallback(async (preset: DatePreset) => {
     try {
-      const res = await fetch(`/api/meta/campaigns?date_preset=${preset}`);
-      const data = await res.json();
+      const [res, diagnosisRes] = await Promise.all([
+        fetch(`/api/meta/campaigns?date_preset=${preset}`),
+        fetch(`/api/meta/funnel-diagnosis?date_preset=${preset}&limit=30`),
+      ]);
+      const [data, diagnosisData] = await Promise.all([res.json(), diagnosisRes.json()]);
       if (!res.ok) {
         setError(data.error || 'Failed to load campaigns');
         setCampaigns([]);
       } else {
         setCampaigns(data.campaigns || []);
         setTrackingHealth(data.tracking_health ?? null);
+      }
+      if (diagnosisRes.ok) {
+        const currentCampaigns = (diagnosisData.current?.campaigns ?? []) as FunnelDiagnosisResult[];
+        setAccountDiagnosis(diagnosisData.current?.account ?? null);
+        setCampaignDiagnoses(Object.fromEntries(currentCampaigns.map(item => [item.scope.id, item])));
       }
     } catch {
       setError(tx("Network error — could not reach the server"));
@@ -283,6 +318,23 @@ export default function AdManagerPage() {
       setSyncResult(syncError instanceof Error ? syncError.message : 'Insight sync failed');
     } finally {
       setSyncing(false);
+    }
+  }
+
+  async function evaluateFunnel() {
+    setDiagnosisEvaluating(true);
+    setDiagnosisError('');
+    try {
+      const res = await fetch(`/api/meta/funnel-diagnosis?date_preset=${datePreset}`, { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Funnel evaluation failed');
+      const evaluatedCampaigns = (data.campaigns ?? []) as FunnelDiagnosisResult[];
+      setAccountDiagnosis(data.account ?? null);
+      setCampaignDiagnoses(Object.fromEntries(evaluatedCampaigns.map(item => [item.scope.id, item])));
+    } catch (evaluationError: unknown) {
+      setDiagnosisError(evaluationError instanceof Error ? evaluationError.message : 'Funnel evaluation failed');
+    } finally {
+      setDiagnosisEvaluating(false);
     }
   }
 
@@ -478,6 +530,12 @@ export default function AdManagerPage() {
       </div>
 
       <TrackingHealthCard snapshot={trackingHealth} syncing={syncing} onSync={() => void syncInsights()} />
+      <FunnelDiagnosisCard
+        diagnosis={accountDiagnosis}
+        evaluating={diagnosisEvaluating}
+        error={diagnosisError}
+        onEvaluate={() => void evaluateFunnel()}
+      />
 
       {/* AI Insights card */}
       <div style={{
@@ -655,6 +713,7 @@ export default function AdManagerPage() {
               onToggleAd={(ad) => toggleAd(ad, campaign.id)}
               togglingObject={(id) => !!toggling[id]}
               campaignAlerts={alerts.filter(a => a.campaign_id === campaign.id)}
+              diagnosis={campaignDiagnoses[campaign.id] ?? null}
               onEconomicsSaved={() => refreshCampaigns()}
             />
           ))}
@@ -703,6 +762,108 @@ function TrackingHealthCard({ snapshot, syncing, onSync }: { snapshot: TrackingH
             </div>
           ))}
         </div>
+      </div>
+    </div>
+  );
+}
+
+function diagnosisStyle(diagnosis: FunnelDiagnosisResult | null) {
+  if (diagnosis?.severity === 'CRITICAL') return { color: 'var(--danger)', bg: 'rgba(248,113,113,.08)' };
+  if (diagnosis?.severity === 'WARNING') return { color: 'var(--warning)', bg: 'rgba(251,191,36,.08)' };
+  if (diagnosis?.primaryDiagnosis === 'HEALTHY_FUNNEL') return { color: 'var(--success)', bg: 'rgba(52,211,153,.08)' };
+  return { color: 'var(--text-muted)', bg: 'var(--surface-2)' };
+}
+
+function evidenceValue(item: FunnelDiagnosisResult['evidence'][number]) {
+  if (item.value === null) return '—';
+  if (item.unit === 'ratio' && typeof item.value === 'number') return `${(item.value * 100).toFixed(1)}%`;
+  if (item.unit === 'currency' && typeof item.value === 'number') return `$${item.value.toFixed(2)}`;
+  return String(item.value).replaceAll('_', ' ');
+}
+
+function FunnelDiagnosisCard({ diagnosis, evaluating, error, onEvaluate }: {
+  diagnosis: FunnelDiagnosisResult | null; evaluating: boolean; error: string; onEvaluate: () => void;
+}) {
+  const style = diagnosisStyle(diagnosis);
+  const flaggedEvidence = diagnosis?.evidence.filter(item =>
+    item.interpretation === 'PROBLEM' || item.interpretation === 'INCONCLUSIVE',
+  ) ?? [];
+  const visibleEvidence = (flaggedEvidence.length > 0 ? flaggedEvidence : diagnosis?.evidence.filter(item =>
+    ['tracking_health', 'outbound_ctr', 'click_to_lpv', 'lpv_to_atc', 'atc_to_checkout', 'checkout_to_purchase'].includes(item.key),
+  ) ?? []).slice(0, 6);
+  return (
+    <div style={{ marginBottom: 20, border: `1px solid ${style.color}`, borderRadius: 12, overflow: 'hidden', background: 'var(--surface)' }}>
+      <div style={{ padding: '14px 18px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, background: style.bg }}>
+        <div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 9, flexWrap: 'wrap' }}>
+            <strong style={{ fontSize: 14 }}>Deterministic Funnel Diagnosis</strong>
+            <span style={{ color: style.color, fontWeight: 800, fontSize: 10 }}>
+              {(diagnosis?.primaryDiagnosis ?? 'NOT_ENOUGH_DATA').replaceAll('_', ' ')}
+            </span>
+            <span style={{ color: 'var(--text-muted)', fontWeight: 700, fontSize: 10 }}>
+              CONFIDENCE {diagnosis?.confidence ?? 'LOW'}
+            </span>
+          </div>
+          <div style={{ marginTop: 5, color: 'var(--text-muted)', fontSize: 11 }}>
+            {diagnosis
+              ? `${diagnosis.period.start} → ${diagnosis.period.end} · evaluated ${new Date(diagnosis.evaluatedAt).toLocaleString()} · source age ${diagnosis.freshness.hours.toFixed(1)}h`
+              : 'No saved diagnosis. Evaluation requires tracking evidence before judging downstream stages.'}
+          </div>
+        </div>
+        <button className="s-btn s-btn-accent-outline s-btn-sm" disabled={evaluating} onClick={onEvaluate}>
+          {evaluating ? 'Evaluating...' : diagnosis ? 'Refresh Diagnosis' : 'Evaluate Funnel'}
+        </button>
+      </div>
+      <div style={{ padding: '14px 18px', display: 'grid', gridTemplateColumns: 'minmax(240px, 1fr) minmax(280px, 1fr)', gap: 18 }}>
+        <div style={{ fontSize: 12 }}>
+          <div style={{ marginBottom: 6 }}><strong>Reason:</strong> {diagnosis?.reasons[0] ?? 'Awaiting evidence.'}</div>
+          <div style={{ color: 'var(--text-muted)' }}><strong>Recommendation:</strong> {diagnosis?.recommendations[0] ?? 'Keep monitoring; no action is assumed.'}</div>
+          {error && <div style={{ color: 'var(--danger)', marginTop: 7 }}>{error}</div>}
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          {visibleEvidence.length > 0 ? visibleEvidence.map(item => (
+            <div key={item.key} style={{ fontSize: 11, color: item.interpretation === 'PROBLEM' ? 'var(--danger)' : 'var(--text-muted)' }}>
+              <strong>{item.label}:</strong> {evidenceValue(item)}
+              {item.minimumSample !== undefined && ` · sample ${item.denominator ?? item.value ?? 0}/${item.minimumSample}`}
+              {item.badBelow !== undefined && ` · problem below ${(item.badBelow * 100).toFixed(0)}%`}
+            </div>
+          )) : <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Run evaluation to expose stage evidence and sample gates.</div>}
+          <div style={{ marginTop: 4, color: 'var(--warning)', fontSize: 10, fontWeight: 700 }}>ADVICE ONLY · NO ACTION TAKEN · NO SPEND OR CAMPAIGN MUTATION</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function CampaignDiagnosisPanel({ diagnosis }: { diagnosis: FunnelDiagnosisResult | null }) {
+  const style = diagnosisStyle(diagnosis);
+  const keyEvidence = diagnosis?.evidence.find(item => item.interpretation === 'PROBLEM')
+    ?? diagnosis?.evidence.find(item => item.interpretation === 'INCONCLUSIVE')
+    ?? diagnosis?.evidence.find(item => item.key === 'checkout_to_purchase')
+    ?? diagnosis?.evidence.find(item => item.key === 'tracking_health');
+  return (
+    <div style={{ marginTop: 12, padding: '10px 12px', borderRadius: 8, border: `1px solid ${style.color}`, background: style.bg }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 5 }}>
+        <strong style={{ fontSize: 11 }}>FUNNEL DIAGNOSIS</strong>
+        <span style={{ color: style.color, fontSize: 10, fontWeight: 800 }}>
+          {(diagnosis?.primaryDiagnosis ?? 'NOT_ENOUGH_DATA').replaceAll('_', ' ')}
+        </span>
+        <span style={{ color: 'var(--text-muted)', fontSize: 10 }}>CONFIDENCE {diagnosis?.confidence ?? 'LOW'}</span>
+      </div>
+      <div style={{ fontSize: 11 }}>{diagnosis?.reasons[0] ?? 'No campaign diagnosis saved for this period.'}</div>
+      {keyEvidence && (
+        <div style={{ marginTop: 4, color: 'var(--text-muted)', fontSize: 11 }}>
+          <strong>Evidence:</strong> {keyEvidence.label} {evidenceValue(keyEvidence)}
+          {keyEvidence.minimumSample !== undefined && ` · minimum sample ${keyEvidence.minimumSample}`}
+          {keyEvidence.badBelow !== undefined && ` · problem below ${(keyEvidence.badBelow * 100).toFixed(0)}%`}
+        </div>
+      )}
+      <div style={{ marginTop: 4, color: 'var(--text-muted)', fontSize: 11 }}>
+        <strong>Recommendation:</strong> {diagnosis?.recommendations[0] ?? 'Use account Evaluate Funnel to refresh read-only evidence.'}
+      </div>
+      <div style={{ marginTop: 5, color: 'var(--text-muted)', fontSize: 10 }}>
+        {diagnosis ? `${diagnosis.period.start} → ${diagnosis.period.end} · source age ${diagnosis.freshness.hours.toFixed(1)}h · ` : ''}
+        <strong style={{ color: 'var(--warning)' }}>ADVICE ONLY · NO ACTION TAKEN</strong>
       </div>
     </div>
   );
@@ -796,7 +957,7 @@ function CampaignCard({
   expanded, onToggleExpand,
   adsets, ads, adsetsLoading, adsetsError,
   onToggleAdSet, onToggleAd, togglingObject,
-  campaignAlerts, onEconomicsSaved,
+  campaignAlerts, diagnosis, onEconomicsSaved,
 }: {
   campaign: Campaign;
   toggling: boolean;
@@ -811,6 +972,7 @@ function CampaignCard({
   onToggleAd: (ad: Ad) => void;
   togglingObject: (id: string) => boolean;
   campaignAlerts: Alert[];
+  diagnosis: FunnelDiagnosisResult | null;
   onEconomicsSaved: () => void;
 }) {
   const { tx } = useTranslation();
@@ -912,6 +1074,7 @@ function CampaignCard({
           </div>
         )}
 
+        <CampaignDiagnosisPanel diagnosis={diagnosis} />
         <EconomicsPanel campaign={campaign} onSaved={onEconomicsSaved} />
       </div>
 

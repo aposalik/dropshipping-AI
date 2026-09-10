@@ -249,7 +249,7 @@ create-store --handle "..." --bg "#fff" --text "#111" --button "#e05c8a"
 
 # Sellora Ad Manager Automation v2 — Phase Plan
 
-**Status:** Phases 0–3 implemented locally through 2026-09-10 in isolated branch `phase/ad-manager-v2-phase0`. Nothing has been pushed or deployed.
+**Status:** Phases 0–4 implemented locally through 2026-09-10 in isolated branch `phase/ad-manager-v2-phase0`. Nothing has been pushed or deployed.
 
 **Docs:**
 - `docs/AD-MANAGER-AUTOMATION-WORKFLOW.md`
@@ -273,7 +273,7 @@ Product Pool → Economics Engine → Creative Matrix → Advantage+ Campaign Bu
 | 1 | Meta Insights Foundation | **Implemented locally:** campaign/adset/ad/creative drill-down, deeper funnel metrics, daily snapshots, history API, and full insight sync. Live routes verified; connected account currently has 0 campaigns. |
 | 2 | Shopify + Economics Engine | **Implemented locally:** campaign/product mapping, explicit cost profiles, break-even/target CPA and ROAS, Shopify order/refund snapshots, exact-UTM reconciliation, actual contribution profit, and fail-closed scaling gates. |
 | 3 | Pixel + CAPI Tracking Health | **Implemented locally:** deterministic fail-closed health checks, same-period Shopify comparison, daily snapshots/history, authenticated read-only sync API, dashboard cards, and scaling gate. |
-| 4 | Funnel Diagnosis | Diagnose creative, traffic/site-speed, page/offer, checkout, or tracking problems |
+| 4 | Funnel Diagnosis | **Implemented locally:** deterministic tracking-first account/campaign diagnosis, conservative stage samples and thresholds, Shopify-trusted economics gating, daily persistence/history, authenticated read-only API, and advice-only dashboard cards |
 | 5 | Creative Testing Matrix | Track angle, hook, concept, format, creator type, CTA, offer, and performance |
 | 6 | Confidence + Recommendations | Add NOT_ENOUGH_DATA/WATCH/LIKELY_LOSER/CONFIRMED_LOSER/POTENTIAL_WINNER/CONFIRMED_WINNER states and daily action list |
 | 7 | Advantage+ Campaign Builder | Create modern Meta campaign drafts: Sales objective, Purchase optimization, Advantage+ Audience/Placements, PAUSED by default |
@@ -355,4 +355,19 @@ Product Pool → Economics Engine → Creative Matrix → Advantage+ Campaign Bu
 - Production build: PASS (current combined local tree: 106 routes/pages, including `/api/meta/tracking-health`).
 - Safe live correction: stale duplicate store 1 (`Petsey`) was set inactive in Turso; store 2 (`Pawsy`) remains active. Meta is reachable with 0 campaigns, so there is still no basis for a healthy/scalable verdict until Dataset assignment and real event evidence are verified.
 - Honest limitation: Meta's standard Insights/account reads do not expose browser/server split, deduplication, Event Match Quality, event delay, or duplicate-event diagnostics with the current integration, so those checks are never inferred as healthy.
+
+## Phase 4 Verification — 2026-09-10
+
+- Added deterministic diagnoses: `NOT_ENOUGH_DATA`, `TRACKING_PROBLEM`, `CREATIVE_PROBLEM`, `TRAFFIC_OR_SITE_HANDOFF_PROBLEM`, `PRODUCT_PAGE_OR_OFFER_PROBLEM`, `CHECKOUT_PROBLEM`, `ECONOMICS_PROBLEM`, `NO_CLEAR_BOTTLENECK`, and `HEALTHY_FUNNEL`.
+- Documented and implemented conservative precedence: zero delivery → tracking prerequisite → creative → click/site handoff → product page/offer → checkout start/completion → trusted economics → healthy/no-clear fallback.
+- Central thresholds: creative requires 1,000 impressions (problem below 0.8% outbound/link CTR; healthy at 1.2%+); handoff requires 30 measured clicks (problem below 65% click→LPV; healthy at 75%+); product page requires 50 LPVs (problem below 5% LPV→ATC; healthy at 8%+); checkout-start requires 10 ATCs (problem below 30% ATC→checkout; healthy at 40%+); checkout completion requires 5 checkouts (problem below 25%; healthy at 35%+); economics requires 5 exactly attributed Shopify orders.
+- Tracking `CRITICAL`/`WARNING` is diagnosed before downstream stages. Missing core event/reconciliation evidence returns `NOT_ENOUGH_DATA`. Phase 3 now separates `diagnosisEligible` from `scalingEligible`: aligned, sufficient observable Meta/Shopify evidence may enable advice-only diagnosis with confidence capped while advanced CAPI diagnostics remain unavailable, but scaling still requires fully `HEALTHY` tracking. Economics is diagnosed only from Phase 2 `READY`, reliable exact attribution and negative Shopify contribution profit; Meta ROAS never infers profit.
+- Every result contains guarded stage rates, CPA/ROAS, evidence values and samples, thresholds, severity, confidence, reasons, recommendations, evaluated/period/source freshness, and an immutable advice-only/no-action policy.
+- Added lazily memoized, idempotent additive `meta_funnel_diagnosis_snapshots` table/index bootstrap in the Phase 4 store module without editing shared `lib/db.ts`; daily account/campaign snapshots support current/history reads.
+- Added authenticated `GET/POST /api/meta/funnel-diagnosis`. `GET` returns current/history; `POST` performs Meta reads plus Phase 3/Phase 2 derived evaluation and internal snapshot persistence only. It does not mutate Meta, Shopify, campaigns, or spend.
+- Ad Manager now shows account and campaign diagnosis, confidence, evidence, reason, recommendation, exact dates/source age, Evaluate/Refresh, and explicit `ADVICE ONLY · NO ACTION TAKEN` messaging while preserving monitoring when blocked.
+- Focused Phase 4 tests: 19/19 PASS, covering every diagnosis, zero/no data, low samples, threshold boundaries, tracking/economics precedence, diagnosis-versus-scaling separation, confidence capping, guarded division, determinism/no side effects, and additive persistence/index round-trip.
+- Existing Meta suite: 30/30 PASS. TypeScript `tsc --noEmit`: PASS. Targeted Phase 4 ESLint: PASS. `git diff --check`: PASS. Production build: PASS (107 routes/pages including `/api/meta/funnel-diagnosis`).
+- Auth route smoke check: unauthenticated GET and POST are redirected to `/login` by middleware; route handlers also retain explicit session checks.
+- Independent live read-only Meta recheck PASS: token/account reachable, currency USD, 0 campaigns. The legacy `/adspixels` endpoint still exposes 0 assets even after Salik connected Shopify's newer Meta Dataset, so Phase 3 correctly reports that specific asset evidence as unavailable rather than absent. With zero delivery, Phase 4 returns `NOT_ENOUGH_DATA`, an informational reason, monitoring-only recommendation, and no action.
 

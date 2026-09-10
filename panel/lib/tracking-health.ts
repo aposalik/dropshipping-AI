@@ -41,6 +41,7 @@ export interface TrackingHealthInput {
 
 export interface TrackingHealthSnapshot {
   status: TrackingHealthStatus;
+  diagnosisEligible: boolean;
   scalingEligible: boolean;
   reasons: string[];
   checks: TrackingCheck[];
@@ -153,17 +154,22 @@ export function evaluateTrackingHealth(input: TrackingHealthInput): TrackingHeal
   const worst = checks.reduce<TrackingHealthStatus>((status, item) => rank[item.status] > rank[status] ? item.status : status, 'NOT_ENOUGH_DATA');
   const hasEvidence = observableDecisionChecks.some(item => item.status === 'HEALTHY' || item.status === 'WARNING' || item.status === 'CRITICAL');
   const requiredEvidenceMissing = checks.some(item => requiredTrackingChecks.includes(item.key) && item.status === 'NOT_ENOUGH_DATA');
+  const diagnosisEligible = worst !== 'CRITICAL'
+    && worst !== 'WARNING'
+    && hasEvidence
+    && totalSample >= minimum
+    && s.sourceComplete;
   const status = worst === 'CRITICAL'
     ? 'CRITICAL'
     : worst === 'WARNING'
       ? 'WARNING'
-      : !requiredEvidenceMissing && hasEvidence && totalSample >= minimum && s.sourceComplete
+      : !requiredEvidenceMissing && diagnosisEligible
         ? 'HEALTHY'
         : 'NOT_ENOUGH_DATA';
   const reasons = checks.filter(item => item.status === 'CRITICAL' || item.status === 'WARNING' || (status === 'NOT_ENOUGH_DATA' && item.status === 'NOT_ENOUGH_DATA')).map(item => item.explanation);
 
   return {
-    status, scalingEligible: status === 'HEALTHY', reasons, checks,
+    status, diagnosisEligible, scalingEligible: status === 'HEALTHY', reasons, checks,
     periodStart: input.periodStart, periodEnd: input.periodEnd, checkedAt: now,
     sourceCollectedAt: collected, freshnessHours: money(freshnessHours), source: 'meta_shopify_read_only',
     totals: { ...m, shopifyOrders: s.orders, shopifyNetRevenue: money(s.netRevenue), shopifyRefunds: money(s.refunds), shopifyCancellations: s.cancellations },

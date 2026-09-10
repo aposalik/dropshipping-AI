@@ -101,6 +101,7 @@ export async function loadCurrentTrackingSnapshot(accountId: string, datePreset:
   return {
     ...snapshot,
     status: 'CRITICAL',
+    diagnosisEligible: false,
     scalingEligible: false,
     freshnessHours: Number(currentAge.toFixed(2)),
     reasons: snapshot.reasons.includes(staleReason) ? snapshot.reasons : [...snapshot.reasons, staleReason],
