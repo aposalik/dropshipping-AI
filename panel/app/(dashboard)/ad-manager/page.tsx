@@ -6,6 +6,7 @@ import TopBar from '@/components/TopBar';
 import RecommendationCenter from '@/components/ad-manager/RecommendationCenter';
 import SafeActionModal, { type ConfirmedSafeActionRequest, type SafeActionTarget } from '@/components/ad-manager/SafeActionModal';
 import SafeActionCenter from '@/components/ad-manager/SafeActionCenter';
+import AutoOptimizerCenter from '@/components/ad-manager/AutoOptimizerCenter';
 
 type DatePreset = 'today' | 'last_7d' | 'last_30d';
 
@@ -249,8 +250,6 @@ export default function AdManagerPage() {
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [alertsLoading, setAlertsLoading] = useState(true);
   const [resolving, setResolving] = useState<Record<number, boolean>>({});
-  const [rulesRunning, setRulesRunning] = useState(false);
-  const [rulesResult, setRulesResult] = useState<string>('');
 
   // AI Analysis
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
@@ -463,25 +462,6 @@ export default function AdManagerPage() {
     }
   }
 
-  async function runRules() {
-    setRulesRunning(true);
-    setRulesResult('');
-    try {
-      const res = await fetch('/api/meta/rules/run', { method: 'POST' });
-      const data = await res.json();
-      if (res.ok) {
-        setRulesResult(`Checked ${data.campaigns_checked} campaigns — ${data.created} new alert${data.created !== 1 ? 's' : ''} created.`);
-        setAlertsLoading(true);
-        await loadAlerts();
-      } else {
-        setRulesResult(data.error || 'Rule check failed');
-      }
-    } catch {
-      setRulesResult('Network error');
-    }
-    setRulesRunning(false);
-  }
-
   async function runAnalysis() {
     setAnalyzing(true);
     setAnalysisError('');
@@ -552,6 +532,7 @@ export default function AdManagerPage() {
         />
       </div>
 
+      <AutoOptimizerCenter datePreset={datePreset} />
       <RecommendationCenter datePreset={datePreset} onActionRecorded={() => setSafeActionLogRefresh(value => value + 1)} onMetaActionConfirmed={applyConfirmedSafeAction} />
       <SafeActionCenter refreshKey={safeActionLogRefresh} />
       <TrackingHealthCard snapshot={trackingHealth} syncing={syncing} onSync={() => void syncInsights()} />
@@ -640,7 +621,7 @@ export default function AdManagerPage() {
         }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <span style={{ fontSize: 16 }}>◐</span>
-            <span style={{ fontWeight: 600, fontSize: 14 }}><StaticText text={"Alerts"} /></span>
+            <span style={{ fontWeight: 600, fontSize: 14 }}><StaticText text={"Legacy Alerts"} /></span>
             {alerts.length > 0 && (
               <span style={{
                 background: 'var(--danger)', color: '#fff',
@@ -654,19 +635,14 @@ export default function AdManagerPage() {
               <span style={{ fontSize: 11, color: 'var(--text-muted)' }}><StaticText text={"Loading..."} /></span>
             )}
           </div>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-            {rulesResult && (
-              <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{rulesResult}</span>
-            )}
-            <button onClick={runRules} disabled={rulesRunning} className="s-btn s-btn-secondary s-btn-sm">
-              {rulesRunning ? tx("Checking...") : tx("Run Rule Check")}
-            </button>
+          <div style={{ maxWidth: 520, textAlign: 'right', fontSize: 10, color: 'var(--text-muted)' }}>
+            Meta-only threshold generation is disabled. Use Controlled Auto-Optimizer for gated local alerts; existing alerts remain reviewable and resolvable.
           </div>
         </div>
 
         {!alertsLoading && alerts.length === 0 && (
           <div style={{ padding: '16px 20px', fontSize: 13, color: 'var(--text-muted)' }}>
-            <StaticText text={"No open alerts. Click \"Run Rule Check\" to evaluate your campaigns."} /></div>
+            <StaticText text={"No open legacy alerts. Meta-only rule generation is disabled; use Controlled Auto-Optimizer evaluation."} /></div>
         )}
 
         {alerts.length > 0 && (

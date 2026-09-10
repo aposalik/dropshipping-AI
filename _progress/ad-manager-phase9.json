@@ -1,0 +1,70 @@
+{
+  "task": "Sellora Ad Manager v2 Phase 9 — Controlled Auto-Optimizer",
+  "status": "complete_verified",
+  "branch": "phase/ad-manager-v2-phase0",
+  "completedSteps": [
+    "Defined strict versioned recommendation-only/shadow optimizer policy with engaged kill switch and immutable no-scheduler/no-budget-mutation/no-Meta-mutation defaults",
+    "Implemented deterministic fail-closed evaluation over current Meta reads and persisted Phase 2 economics, Phase 3 tracking, Phase 4 funnel, Phase 5 explicit labels, Phase 6 recommendations, and distinct-day history",
+    "Added lazy additive immutable policy/evaluation/decision/local-artifact/shadow-queue/audit persistence without modifying shared panel/lib/db.ts or panel/package.json",
+    "Added authenticated overview/history/queue/evaluate/configure/kill-switch API with strict allowlists, admin RBAC for policy changes, exact confirmations, and no credential response surface",
+    "Added local-only idempotent alerts and replacement briefs with explicit-label-only evidence, TODO preservation, and NO AD CREATED/PUBLISHED boundary",
+    "Modeled approved auto-pause as a disabled-by-default queue-only shadow policy with strict freshness/economics/tracking/sample/distinct-day/cap/current-status gates and no executor",
+    "Added conservative/normal/aggressive approval-only scale proposals with no budget endpoint or mutation transport",
+    "Integrated policy status, kill switch, caps, proposal profile, blockers, evaluation, queue, local artifacts, and audit activity into Ad Manager UI",
+    "Added deterministic Phase 9 safety, persistence, auth-boundary, token non-exposure, idempotency, cap, stale evidence, queue, local artifact, scale-only, and legacy-preservation tests",
+    "Disabled the legacy Meta-only fixed-threshold rule generator with an authenticated non-mutating 409 migration response and removed its misleading dashboard trigger",
+    "Updated PLAN.md with Phase 9 implementation and verification",
+    "Completed independent parent review: future timestamps fail closed; scaling freshness/economics/tracking gates tightened; account spend completeness and aggregated product caps enforced; immutable snapshot digest verified; equivalent artifact/queue dedupe added; policy optimistic concurrency and persisted-digest validation added; non-admin writes return 403; canonical localhost worktree restored"
+  ],
+  "nextStep": "Parent independent audit and Phase 9-only commit; do not enable automation or add an executor without a separately reviewed fresh-authority design",
+  "outputFiles": [
+    "PLAN.md",
+    "_progress/ad-manager-phase9.json",
+    "panel/lib/auto-optimizer.ts",
+    "panel/lib/auto-optimizer-store.ts",
+    "panel/app/api/meta/auto-optimizer/route.ts",
+    "panel/app/api/meta/rules/run/route.ts",
+    "panel/components/ad-manager/AutoOptimizerCenter.tsx",
+    "panel/app/(dashboard)/ad-manager/page.tsx",
+    "panel/tests/auto-optimizer.test.ts"
+  ],
+  "verification": {
+    "phase9Focused": "PASS — 9/9",
+    "phase2Through9Regression": "PASS — 104/104",
+    "typescript": "PASS — npx tsc --noEmit",
+    "targetedEslint": "PASS — Phase 8/9, Ad Manager integration, APIs, and tests; 0 errors/warnings",
+    "diffCheck": "PASS — git diff --check",
+    "productionBuild": "PASS — Next.js 16.3.0, 112 static pages generated, /api/meta/auto-optimizer included",
+    "routeSmoke": "PASS — localhost:3000 now serves the canonical worktree; Ad Manager and optimizer unauthenticated GET 307 /login; isolated authenticated admin GET 200 with fail-closed defaults; wrong kill-switch confirmation 400; legacy rules unauthenticated POST 307 and authenticated POST 409 with alertCreated=false/externalWrite=false",
+    "externalWrites": "NONE — no live Meta/Shopify mutation transport called"
+  },
+  "assumptions": [
+    "Phase 9 evaluates on demand only; no cron, timer, worker, or background scheduler is registered.",
+    "Current Meta campaign identity/status/spend are read-only inputs. Shopify exact reconciled economics remains authoritative; Meta ROAS is never used as financial truth.",
+    "Exact economics freshness inherits the persisted Phase 3 Shopify/tracking source timestamp; missing or stale source evidence blocks eligibility.",
+    "A queue record is a local shadow decision only, has execution_allowed=0, and requires a new narrowly scoped Phase 8-style human review before any future action.",
+    "Configured spend caps are selected-period hard automation bounds: account totals require a spend insight for every campaign; product totals aggregate every campaign mapped to the same Shopify product and fail closed when any account mapping/spend is uncertain.",
+    "Scaling profile percentages are proposals only and cannot change any campaign budget."
+  ],
+  "safetyFindings": [
+    "Persisted defaults are RECOMMENDATION_ONLY, kill switch engaged, all local automation features off, approved auto-pause off, caps unset, and conservative proposals.",
+    "Policy parser rejects unknown fields and any attempt to enable scheduler, automatic budget mutation, or automatic Meta mutation.",
+    "Approved pause is queue-only and requires SHADOW mode, explicit opt-in, kill switch off, active current campaign status, fresh non-future healthy tracking, READY exact Shopify economics, confirmed mapping/currency, negative contribution profit, at least 10 exact orders, at least 2 confirmed-loser evidence days, non-conflicting funnel evidence, no recommendation blockers, and complete/unexceeded aggregated caps.",
+    "No Phase 8 confirmation, request ID, digest, approval, or lifecycle state is reused as standing permission.",
+    "Queue rows enforce execution_allowed=0 and requires_fresh_phase8_review=1 at the database level; no queue execution route exists.",
+    "Local alerts/briefs require fresh evidence, SHADOW mode, and kill switch off; briefs only reproduce explicit labels and preserve TODOs.",
+    "Scale decisions always require human approval and state PROPOSAL ONLY · NO BUDGET MUTATION.",
+    "Tokens are read server-side only for current Meta GETs, never persisted or returned, and no mutation transport is imported by the Phase 9 API/engine.",
+    "The legacy /api/meta/rules/run route cannot read campaigns or create ad_alerts from fixed Meta ROAS/frequency/budget thresholds; it returns authenticated 409 with no write and points to the gated optimizer.",
+    "Legacy Phase 6 recommendation-only, Phase 7 PAUSED-only creation, and Phase 8 two-step human action boundaries remain unchanged.",
+    "No push, merge, deploy, activation, publish, scale, budget/spend change, live pause/resume, external write, staging, or commit was performed.",
+    "Unrelated TrendTrack/Niche Scraper/Admin/API settings dirty paths, panel/lib/db.ts, panel/package.json, locales, and their tests/checkpoints were not edited, staged, reverted, formatted, or committed."
+  ],
+  "limits": [
+    "There is deliberately no auto-pause executor. Future execution requires a separate design with fresh authoritative revalidation, once-only reservation, and terminal uncertainty handling at least as conservative as Phase 8.",
+    "There is no automatic budget endpoint and no direct path from scale proposal to Meta mutation.",
+    "Zero-order campaigns cannot qualify for the approved pause queue in Phase 9 even if Phase 6 can classify repeated relative-spend evidence; this stricter limit is intentional.",
+    "No live Meta campaign existed or was mutated for verification; all mutation-related safety assertions are structural or inherited from mocked Phase 8 tests."
+  ],
+  "updatedAt": "2026-09-10T23:40:00+03:00"
+}
