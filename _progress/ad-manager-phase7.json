@@ -1,0 +1,65 @@
+{
+  "task": "Sellora Ad Manager v2 Phase 7 — Advantage+ first PAUSED campaign draft builder",
+  "status": "complete_verified",
+  "branch": "phase/ad-manager-v2-phase0",
+  "completedSteps": [
+    "Read Phase 7 plan/workflow and existing campaign, economics, tracking, Shopify, Product Pool, Cloudinary, matrix, and recommendation contracts",
+    "Implemented strict deterministic campaign normalization, readiness evaluation, review digests, and Meta payload planning",
+    "Implemented lazy additive local draft, append-only attempt, and append-only audit persistence",
+    "Added authenticated local campaign-draft API with idempotent save/update and explicit final review",
+    "Hardened Meta creation to persisted reviewed draft ID/version/digest plus exact confirmation and server-side current readiness checks",
+    "Added one-way reservation, per-object checkpoints, PAUSED-only four-object creation, terminal partial-failure handling, and conditional Shopify mapping",
+    "Refactored the campaign builder UI around product/economics/tracking/strategy/creative/full-review steps and separate local versus Meta actions",
+    "Added focused builder, store, transport, reservation, idempotency, and partial-failure tests",
+    "Updated PLAN.md Phase 7 status and verification",
+    "Completed independent parent safety review and fixed strict ISO 4217 validation, Product Pool economics display isolation, and blank Dataset-to-Pixel configuration fallback"
+  ],
+  "outputFiles": [
+    "PLAN.md",
+    "panel/app/(dashboard)/ad-manager/create/page.tsx",
+    "panel/app/api/meta/campaign-drafts/route.ts",
+    "panel/app/api/meta/campaigns/create/route.ts",
+    "panel/lib/campaign-builder.ts",
+    "panel/lib/campaign-builder-server.ts",
+    "panel/lib/campaign-draft-store.ts",
+    "panel/lib/campaign-materializer.ts",
+    "panel/tests/campaign-builder.test.ts",
+    "panel/tests/campaign-draft-store.test.ts",
+    "_progress/ad-manager-phase7.json"
+  ],
+  "verification": {
+    "focusedPhase7": "PASS — 9/9",
+    "combinedPhase2Through7": "PASS — 88/88",
+    "typescript": "PASS — npx tsc --noEmit",
+    "targetedEslint": "PASS — 0 errors, 0 warnings",
+    "gitDiffCheck": "PASS",
+    "productionBuild": "PASS — Next.js 16.3.0, 110 routes/pages generated including /api/meta/campaign-drafts",
+    "metaTransport": "Mocked only; Authorization header verified and no token in URL/body",
+    "liveMetaWrites": "NONE",
+    "authenticatedBoundary": "PASS — unauthenticated /ad-manager/create, /api/meta/campaign-drafts, and /api/meta/campaigns/create all redirect to /login"
+  },
+  "safety": {
+    "createdStatuses": "Campaign, ad set, and ad are forced PAUSED server-side",
+    "confirmation": "Exact CREATE_PAUSED_META_DRAFT after persisted final review checkbox/typed confirmation",
+    "idempotency": "Conditional REVIEWED→MATERIALIZING reservation; duplicate/materializing/terminal requests do not retry",
+    "partialFailure": "Created IDs checkpointed; terminal PARTIAL_FAILURE/MATERIALIZATION_FAILED persisted; no cleanup, activation, or blind retry",
+    "externalActionsNotPerformed": ["Meta live write", "activation", "budget mutation", "push", "merge", "deployment"]
+  },
+  "metaFieldAssumptions": [
+    "Graph API v21 OUTCOME_SALES campaign objective",
+    "Ad set optimization_goal OFFSITE_CONVERSIONS with destination_type WEBSITE",
+    "promoted_object uses pixel_id for an explicit Pixel/Dataset ID and custom_event_type PURCHASE",
+    "Modern default uses broad geo-only targeting and omits all manual placement arrays; it is described as an Advantage+ audience/placements strategy, not as an unsupported Advantage+ Sales Campaign flag",
+    "Manual mode maps only feed, reels, and stories to explicit Facebook/Instagram position arrays"
+  ],
+  "limits": [
+    "Image creatives only; Cloudinary videos are visibly disabled because no verified Meta video upload/video_id path exists",
+    "Product Pool drafts remain NOT_READY until linked to a real Shopify product with an exact Phase 2 economics profile; no product mapping is inferred",
+    "Meta materialization requires the latest Phase 3 snapshot to be HEALTHY; missing, stale, WARNING, CRITICAL, and NOT_ENOUGH_DATA all fail closed",
+    "Planned total test budget is daily budget × test days for review only; no lifetime-budget or automatic spend instruction is sent",
+    "No live Meta API payload was exercised"
+  ],
+  "protectedDirtyPaths": "Pre-existing TrendTrack/Niche Scraper/Admin/settings/package/db/locales paths were not edited, staged, reverted, formatted, or committed by Phase 7 work.",
+  "nextStep": "Phase 8 — Safe Action Buttons. Separately configure/verify the account, token, Pixel/Dataset assignment, exact Shopify economics, and a HEALTHY tracking snapshot before any deliberate live PAUSED-only test.",
+  "updatedAt": "2026-09-10T21:55:00+03:00"
+}

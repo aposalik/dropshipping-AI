@@ -249,7 +249,7 @@ create-store --handle "..." --bg "#fff" --text "#111" --button "#e05c8a"
 
 # Sellora Ad Manager Automation v2 — Phase Plan
 
-**Status:** Phases 0–6 implemented locally through 2026-09-10 in isolated branch `phase/ad-manager-v2-phase0`. Nothing has been pushed or deployed.
+**Status:** Phases 0–7 implemented locally through 2026-09-10 in isolated branch `phase/ad-manager-v2-phase0`. Nothing has been pushed or deployed.
 
 **Docs:**
 - `docs/AD-MANAGER-AUTOMATION-WORKFLOW.md`
@@ -276,7 +276,7 @@ Product Pool → Economics Engine → Creative Matrix → Advantage+ Campaign Bu
 | 4 | Funnel Diagnosis | **Implemented locally:** deterministic tracking-first account/campaign diagnosis, conservative stage samples and thresholds, Shopify-trusted economics gating, daily persistence/history, authenticated read-only API, and advice-only dashboard cards |
 | 5 | Creative Testing Matrix | **Implemented locally:** explicit manual taxonomy, persisted label history, defensible test cells, guarded performance rollups, tracking-aware neutral evidence, and Ad Manager matrix/editor |
 | 6 | Confidence + Recommendations | **Implemented locally:** deterministic, tracking-first and Shopify-truth confidence states, persisted daily history, prioritized human-only actions, authenticated read-only evaluation API, and Ad Manager recommendation center |
-| 7 | Advantage+ Campaign Builder | Create modern Meta campaign drafts: Sales objective, Purchase optimization, Advantage+ Audience/Placements, PAUSED by default |
+| 7 | Advantage+ Campaign Builder | **Implemented locally:** strict reviewed local drafts, exact Shopify economics + tracking gates, modern broad audience/automatic placements strategy, and idempotent PAUSED-only Meta materialization |
 | 8 | Safe Action Buttons | Pause/resume/resolve/generate creative brief, with full action logging |
 | 9 | Controlled Auto-Optimizer | Recommendation-only first, then approved auto-pause; budget scaling remains approval-based initially |
 
@@ -399,4 +399,20 @@ Product Pool → Economics Engine → Creative Matrix → Advantage+ Campaign Bu
 - Existing Phase 3/Meta tests: 30/30 PASS. Phase 4: 19/19 PASS. Phase 5: 12/12 PASS. TypeScript `tsc --noEmit`: PASS. Targeted Phase 6/Ad Manager ESLint: PASS. `git diff --check`: PASS. Production build: PASS.
 - Live Meta verification is currently inconclusive across isolated execution environments: the implementation child observed an expired-session response naming 2026-08-25, while the independent follow-up returned `API access blocked`; a same-day earlier clean read had succeeded with 0 campaigns. No live campaign payload was therefore used for Phase 6 claims. The deterministic zero-campaign path returns an empty action list plus `NOT_ENOUGH_DATA`.
 - Limitations: confirmation requires a later distinct daily snapshot; no state is permission to mutate delivery. Confirming Meta read access from the local Sellora UI and accumulating exactly attributed Shopify orders are prerequisites for live winner/loser evidence.
+
+## Phase 7 Verification — 2026-09-10
+
+- Replaced the direct client-payload campaign creator with a persisted local draft workflow: authenticated save/update, exact final review digest, version checks, current server-side readiness revalidation, and one conditional materialization reservation.
+- Added strict pure normalization and deterministic payload planning. Unknown fields, modes, CTAs, placements, invalid URLs/countries/currencies/budgets/ages, video creatives, and missing Page/Pixel/Dataset IDs are rejected.
+- Modern default is `OUTCOME_SALES` + `OFFSITE_CONVERSIONS`/`PURCHASE`, one ad set, broad geo-only targeting, and no placement arrays. This is labeled as an Advantage+ audience/placements strategy; no unsupported Advantage+ Sales Campaign API flag is claimed.
+- Advanced mode adds only explicit age bounds and manual Facebook/Instagram feed, reels, and stories arrays. Campaign, ad set, and ad payloads are forced `PAUSED` server-side.
+- Shopify selections preserve store/product/title/image/destination identity and use the exact Phase 2 profile for selling price, variable cost, contribution before ads, break-even CPA/ROAS, and target CPA/ROAS. Product Pool rows preserve pool/source evidence but remain `NOT_READY` until linked to a real Shopify product; no mapping is fabricated.
+- The latest Phase 3 account snapshot must be fresh and `HEALTHY`. Missing, stale, `WARNING`, `CRITICAL`, or `NOT_ENOUGH_DATA` evidence blocks Meta materialization while local save remains available.
+- Cloudinary image-library and direct-image selections preserve explicit source/ID/name. Video is visibly excluded because the existing creation path has no verified Meta video upload/ID flow.
+- Added lazy additive `meta_campaign_drafts`, append-only attempt, and append-only audit tables without changing shared `lib/db.ts`. Same-content saves are idempotent; reviewed content changes clear the digest and increment the version.
+- Partial Meta failures persist every checkpointed object ID and become terminal `PARTIAL_FAILURE`; duplicate clicks never create another hierarchy, no cleanup/retry/activation occurs, and Shopify mapping failure is surfaced as partial failure.
+- Focused Phase 7 tests: 9/9 PASS. Combined Phase 2–7 Meta/economics/tracking/funnel/matrix/recommendation tests: 88/88 PASS. TypeScript: PASS. Targeted ESLint: PASS. `git diff --check`: PASS. Production build: PASS (110 generated routes/pages in the combined dirty worktree, including `/api/meta/campaign-drafts`). Unauthenticated local route probes correctly redirect the builder and both draft/materialization APIs to login.
+- Independent parent review tightened currency validation to an actual supported ISO 4217 allowlist, fixed stale Shopify economics from appearing after switching to Product Pool, and corrected configured Dataset→Pixel fallback when one setting is blank.
+- Meta field assumption: Graph API v21 uses `optimization_goal: OFFSITE_CONVERSIONS`, `destination_type: WEBSITE`, and `promoted_object: { pixel_id: <Pixel/Dataset ID>, custom_event_type: PURCHASE }`. The Pixel/Dataset ID is explicit in the reviewed draft and must match a configured `meta_dataset_id`/`meta_pixel_id` when one exists.
+- No live Meta write, activation, budget mutation, push, merge, deployment, staging, or commit was performed. The planned total test budget is review information (`daily budget × test days`), not an automatic spend or lifetime-budget instruction.
 
