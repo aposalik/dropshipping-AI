@@ -349,9 +349,10 @@ Product Pool → Economics Engine → Creative Matrix → Advantage+ Campaign Bu
 - Added Pixel + CAPI Tracking Health dashboard card with reasons, exact period, checked/source freshness, sync control, comparison totals, and explicit scaling-blocked state.
 - Existing economics `safe_to_scale` now also fails closed unless tracking health is `HEALTHY`; monitoring and profit visibility remain available.
 - Independent safety review tightened the overall gate: missing Pixel visibility or unavailable browser/server, deduplication, Event Match Quality, delay, or duplicate-event evidence keeps the verdict `NOT_ENOUGH_DATA` and blocks scaling even when observable purchase totals align.
-- Unit/schema tests: 29/29 PASS, including all health states, zero/one-sided data, count/revenue discrepancies, currencies, freshness, missing diagnostics, scaling gate, and additive schema/index bootstrap.
+- Follow-up correction: an empty legacy `/adspixels` response is not treated as proof that no Shopify Meta Dataset exists. It now produces `NOT_ENOUGH_DATA` with an explicit Dataset/asset-verification explanation; a regression test covers this distinction.
+- Unit/schema tests: 30/30 PASS, including all health states, zero/one-sided data, count/revenue discrepancies, currencies, freshness, missing diagnostics, legacy-Pixel/Dataset ambiguity, scaling gate, and additive schema/index bootstrap.
 - TypeScript `tsc --noEmit`: PASS. Targeted Phase 3 ESLint: PASS. `git diff --check`: PASS.
-- Production build: PASS (105 routes/pages, including `/api/meta/tracking-health`).
-- Safe live read-only verification: Meta reachable, USD account, 0 campaigns, and no Pixel assignment visible; Shopify store 2 reachable with 0 recent orders, while store 1 still returns 401. This correctly produces no basis for a healthy/scalable verdict.
+- Production build: PASS (current combined local tree: 106 routes/pages, including `/api/meta/tracking-health`).
+- Safe live correction: stale duplicate store 1 (`Petsey`) was set inactive in Turso; store 2 (`Pawsy`) remains active. Meta is reachable with 0 campaigns, so there is still no basis for a healthy/scalable verdict until Dataset assignment and real event evidence are verified.
 - Honest limitation: Meta's standard Insights/account reads do not expose browser/server split, deduplication, Event Match Quality, event delay, or duplicate-event diagnostics with the current integration, so those checks are never inferred as healthy.
 

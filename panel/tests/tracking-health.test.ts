@@ -31,8 +31,10 @@ test('count discrepancy is scored deterministically', () => assert.equal(run({ s
 test('currency mismatch is critical', () => assert.equal(run({ shopify: { ...base.shopify, currency: 'EUR' } }).status, 'CRITICAL'));
 test('stale evidence is critical', () => assert.equal(run({ sourceCollectedAt: '2026-09-01T00:00:00Z' }).status, 'CRITICAL'));
 test('missing Pixel visibility is not enough data and blocks scaling', () => {
-  const result = run({ pixelConfigured: null });
-  assert.equal(result.checks.find(c => c.key === 'pixel_configuration')?.status, 'NOT_ENOUGH_DATA');
+  const result = run({ pixelConfigured: null, pixelConfigurationExplanation: 'Shopify Dataset requires manual asset verification.' });
+  const pixelCheck = result.checks.find(c => c.key === 'pixel_configuration');
+  assert.equal(pixelCheck?.status, 'NOT_ENOUGH_DATA');
+  assert.equal(pixelCheck?.explanation, 'Shopify Dataset requires manual asset verification.');
   assert.equal(result.status, 'NOT_ENOUGH_DATA');
   assert.equal(result.scalingEligible, false);
 });

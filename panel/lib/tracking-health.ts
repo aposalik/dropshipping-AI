@@ -21,6 +21,7 @@ export interface TrackingHealthInput {
   metaReachable: boolean | null;
   pixelConfigured: boolean | null;
   pixelCount?: number | null;
+  pixelConfigurationExplanation?: string;
   meta: {
     impressions: number; landingPageViews: number; addToCart: number; initiateCheckout: number;
     purchases: number; purchaseValue: number; currency: string | null;
@@ -75,8 +76,21 @@ export function evaluateTrackingHealth(input: TrackingHealthInput): TrackingHeal
     ? check('meta_reachability', 'NOT_ENOUGH_DATA', 'Meta API reachability was not observed.', {}, false)
     : check('meta_reachability', input.metaReachable ? 'HEALTHY' : 'CRITICAL', input.metaReachable ? 'Meta reporting API was reachable.' : 'Meta reporting API could not be reached.', { reachable: input.metaReachable }));
   checks.push(input.pixelConfigured === null
-    ? check('pixel_configuration', 'NOT_ENOUGH_DATA', 'Pixel/dataset configuration is not visible with the current permissions.', {}, false)
-    : check('pixel_configuration', input.pixelConfigured ? 'HEALTHY' : 'CRITICAL', input.pixelConfigured ? 'At least one Meta Pixel/dataset is configured.' : 'No Meta Pixel/dataset is configured for this ad account.', { pixel_count: input.pixelCount ?? 0 }));
+    ? check(
+      'pixel_configuration',
+      'NOT_ENOUGH_DATA',
+      input.pixelConfigurationExplanation ?? 'Pixel/dataset configuration is not visible with the current permissions.',
+      { pixel_count: input.pixelCount ?? null },
+      false,
+    )
+    : check(
+      'pixel_configuration',
+      input.pixelConfigured ? 'HEALTHY' : 'CRITICAL',
+      input.pixelConfigurationExplanation ?? (input.pixelConfigured
+        ? 'At least one Meta Pixel/dataset is configured.'
+        : 'Meta explicitly reports that no Pixel/dataset is configured for this ad account.'),
+      { pixel_count: input.pixelCount ?? 0 },
+    ));
 
   const m = input.meta;
   const s = input.shopify;

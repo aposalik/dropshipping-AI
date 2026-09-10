@@ -56,6 +56,7 @@ export async function POST(req: NextRequest) {
   let metaCurrency: string | null = null;
   let pixelConfigured: boolean | null = null;
   let pixelCount: number | null = null;
+  let pixelConfigurationExplanation = 'Pixel/dataset configuration was not evaluated.';
   let metaError: string | null = null;
   try {
     campaigns = (await getCampaigns(accountId, token, datePreset)).map(enrichCampaign);
@@ -64,12 +65,14 @@ export async function POST(req: NextRequest) {
     metaCurrency = configuration.currency;
     pixelConfigured = configuration.pixelConfigured;
     pixelCount = configuration.pixelCount;
+    pixelConfigurationExplanation = configuration.configurationExplanation;
   } catch (error: unknown) {
     metaError = error instanceof Error ? error.message : 'Meta read failed';
   }
 
   const snapshot = await evaluateAccountTracking({
     accountId, datePreset, campaigns, metaReachable, metaCurrency, pixelConfigured, pixelCount,
+    pixelConfigurationExplanation,
     shopifySourceComplete: stores.length > 0 && storeResults.every(result => result.ok),
   });
   await saveTrackingSnapshot(accountId, datePreset, snapshot);

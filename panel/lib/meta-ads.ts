@@ -206,9 +206,11 @@ export async function getTrackingConfiguration(accountId: string, token: string)
     return {
       reachable: true,
       currency: account.currency ?? null,
-      pixelConfigured: count > 0,
+      pixelConfigured: count > 0 ? true : null,
       pixelCount: count,
-      configurationExplanation: count > 0 ? `${count} Pixel/dataset source(s) visible.` : 'No Pixel/dataset source is assigned to the ad account.',
+      configurationExplanation: count > 0
+        ? `${count} Pixel/dataset source(s) visible through the ad account.`
+        : 'No legacy Pixel is visible through the ad account endpoint. Shopify may still be connected through Meta Dataset; verify the Dataset ID and asset assignment before launch.',
     };
   } catch {
     return {

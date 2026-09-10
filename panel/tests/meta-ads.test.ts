@@ -7,6 +7,7 @@ import {
   getAds,
   getCampaigns,
   getPurchaseCount,
+  getTrackingConfiguration,
   setObjectStatus,
   type MetaInsights,
 } from '../lib/meta-ads.ts';
@@ -76,6 +77,23 @@ test('sends Meta read token in Authorization header, never in URL', async () => 
     await getCampaigns('12345', 'private-token', 'last_7d');
     assert.equal(new URL(requestedUrl).searchParams.has('access_token'), false);
     assert.equal(new Headers(requestedInit?.headers).get('authorization'), 'Bearer private-token');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('does not treat an empty legacy Pixel list as proof that no Dataset exists', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = new URL(String(input));
+    return Response.json(url.pathname.endsWith('/adspixels') ? { data: [] } : { currency: 'USD' });
+  }) as typeof fetch;
+
+  try {
+    const configuration = await getTrackingConfiguration('12345', 'private-token');
+    assert.equal(configuration.pixelConfigured, null);
+    assert.equal(configuration.pixelCount, 0);
+    assert.match(configuration.configurationExplanation, /Meta Dataset/);
   } finally {
     globalThis.fetch = originalFetch;
   }

@@ -8,7 +8,8 @@
     "integrated tracking health card and explicit scaling block into Ad Manager",
     "incorporated tracking health into economics scaling eligibility",
     "added unit and schema tests",
-    "completed TypeScript, targeted ESLint, diff, production build, and safe live read-only verification"
+    "completed TypeScript, targeted ESLint, diff, production build, and safe live read-only verification",
+    "corrected legacy Pixel versus Meta Dataset ambiguity and deactivated stale Petsey store record"
   ],
   "outputFiles": [
     "PLAN.md",
@@ -27,17 +28,17 @@
     "panel/package.json"
   ],
   "tests": {
-    "npm run test:meta": "PASS — 29/29",
+    "npm run test:meta": "PASS — 30/30",
     "npx tsc --noEmit": "PASS",
     "targeted eslint": "PASS",
     "git diff --check": "PASS",
-    "npm run build": "PASS — 105 routes/pages"
+    "npm run build": "PASS — current combined local tree 106 routes/pages"
   },
   "liveChecks": {
     "mode": "safe read-only, clean proxy environment",
-    "meta": "reachable; USD; 0 campaigns; no Pixel assignment visible",
-    "shopifyStore2": "reachable; 0 orders in the last 30 days",
-    "shopifyStore1": "401 stale connection",
+    "meta": "reachable; USD; 0 campaigns; legacy adspixels endpoint returned no visible assets, now classified as NOT_ENOUGH_DATA rather than proof of no Dataset",
+    "shopifyStore2": "Pawsy remains active and reachable; 0 orders in the last 30 days",
+    "shopifyStore1": "Petsey stale duplicate deactivated in Turso",
     "verdict": "No zero-data or partially unavailable state is treated as healthy or scale-eligible"
   },
   "limitations": [
@@ -45,5 +46,5 @@
     "Real purchase discrepancy behavior awaits non-zero Meta and Shopify production data."
   ],
   "nextStep": "Phase 4 — Funnel Diagnosis",
-  "updatedAt": "2026-09-09T22:03:00Z"
+  "updatedAt": "2026-09-10T15:36:00Z"
 }

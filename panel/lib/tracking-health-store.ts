@@ -21,6 +21,7 @@ export async function evaluateAccountTracking(input: {
   metaCurrency: string | null;
   pixelConfigured: boolean | null;
   pixelCount: number | null;
+  pixelConfigurationExplanation?: string;
   shopifySourceComplete: boolean;
   checkedAt?: string;
 }): Promise<TrackingHealthSnapshot> {
@@ -55,6 +56,7 @@ export async function evaluateAccountTracking(input: {
     metaReachable: input.metaReachable,
     pixelConfigured: input.pixelConfigured,
     pixelCount: input.pixelCount,
+    pixelConfigurationExplanation: input.pixelConfigurationExplanation,
     meta: { ...meta, currency: input.metaCurrency },
     shopify: {
       orders: valid.length,
