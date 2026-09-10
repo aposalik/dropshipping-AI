@@ -1,9 +1,36 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
+import { getSettings } from '@/lib/db';
 import { spawn } from 'child_process';
+import { createHash } from 'crypto';
 import { promises as fs } from 'fs';
 import path from 'path';
 import os from 'os';
+
+async function uploadMergedToCloudinary(
+  buffer: Buffer,
+  cloudName: string,
+  apiKey: string,
+  apiSecret: string,
+): Promise<string> {
+  const timestamp = Math.round(Date.now() / 1000);
+  const folder = 'ugc-merged';
+  const paramsToSign = `folder=${folder}&timestamp=${timestamp}`;
+  const signature = createHash('sha1').update(paramsToSign + apiSecret).digest('hex');
+  const form = new FormData();
+  form.append('file', new Blob([new Uint8Array(buffer)], { type: 'video/mp4' }), 'merged.mp4');
+  form.append('api_key', apiKey);
+  form.append('timestamp', String(timestamp));
+  form.append('signature', signature);
+  form.append('folder', folder);
+  const res = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/video/upload`, {
+    method: 'POST',
+    body: form,
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(`Cloudinary upload failed: ${JSON.stringify(data).slice(0, 300)}`);
+  return data.secure_url as string;
+}
 
 async function fetchToBuffer(url: string): Promise<Buffer> {
   const res = await fetch(url);
@@ -167,9 +194,29 @@ export async function POST(req: NextRequest) {
     const outputBuffer = await fs.readFile(mergedPath);
     const b64 = outputBuffer.toString('base64');
 
+    // Try to upload the merged MP4 to Cloudinary so we can return a durable URL
+    // (the previous data-URI response wasn't usable by the Templates flow).
+    let videoUrl: string | null = null;
+    let uploadWarning: string | null = null;
+    try {
+      const settings = await getSettings();
+      const cloudName = settings['cloudinary_cloud_name'];
+      const apiKey    = settings['cloudinary_api_key'];
+      const apiSecret = settings['cloudinary_api_secret'];
+      if (cloudName && apiKey && apiSecret) {
+        videoUrl = await uploadMergedToCloudinary(outputBuffer, cloudName, apiKey, apiSecret);
+      } else {
+        uploadWarning = 'Cloudinary not configured — merged video is base64 only.';
+      }
+    } catch (e) {
+      uploadWarning = `Cloudinary upload failed: ${e instanceof Error ? e.message : String(e)}`;
+    }
+
     return NextResponse.json({
+      videoUrl,
       videoBase64: `data:video/mp4;base64,${b64}`,
       ...(overlaysSkipped ? { warning: 'Text overlays were skipped — ffmpeg drawtext filter not available. Install ffmpeg-full: brew install ffmpeg-full' } : {}),
+      ...(uploadWarning ? { uploadWarning } : {}),
     });
   } catch (e: unknown) {
     return NextResponse.json(

@@ -1,8 +1,8 @@
 'use client';
 import { useState, useEffect } from 'react';
 import AutoMode from './AutoMode';
-import VideoReference from './VideoReference';
 import Viral2ViralMode from './Viral2ViralMode';
+import TemplatesMode from './TemplatesMode';
 import { useTranslation, StaticText } from '@/lib/i18n';
 import TopBar from '@/components/TopBar';
 
@@ -413,15 +413,16 @@ export default function CreateAdVideosPage() {
   ];
   const currentStepIdx = STEPS.findIndex(s => s.key === step);
 
-  const [pageMode, setPageMode] = useState<'manual' | 'auto' | 'reference' | 'viral2viral'>('manual');
+  const [pageMode, setPageMode] = useState<'templates' | 'auto' | 'viral2viral' | 'manual'>('templates');
 
-  // Shared data for VideoReference tab (avoids re-fetching)
+  // Shared data for Viral2Viral / Templates tabs (avoids re-fetching)
   const [sharedProducts, setSharedProducts] = useState<MyProduct[]>([]);
   const [sharedProductsLoading, setSharedProductsLoading] = useState(false);
   const [sharedAvatars, setSharedAvatars] = useState<{ id: number; label: string; country: string; description: string; image_url: string; created_at: string }[]>([]);
+  const [currentUserRole, setCurrentUserRole] = useState<'admin' | 'customer' | null>(null);
 
   useEffect(() => {
-    if ((pageMode === 'reference' || pageMode === 'viral2viral') && sharedProducts.length === 0 && !sharedProductsLoading) {
+    if ((pageMode === 'viral2viral' || pageMode === 'templates') && sharedProducts.length === 0 && !sharedProductsLoading) {
       setSharedProductsLoading(true);
       Promise.all([
         fetch('/api/shopify/products').then(r => r.json()).catch(() => ({ products: [] })),
@@ -433,11 +434,19 @@ export default function CreateAdVideosPage() {
     }
   }, [pageMode]);
 
-  const MODE_TABS: { mode: 'manual' | 'auto' | 'reference' | 'viral2viral'; label: string; desc: string }[] = [
-    { mode: 'manual', label: '🎬 Manual (Grok)', desc: 'Claude builds storyboard. You generate images and Grok videos.' },
-    { mode: 'auto', label: '⚡ Auto Full AI Pipeline', desc: 'Multi-scene UGC: Claude plans → Seedance generates all clips with audio → ffmpeg stitches.' },
-    { mode: 'reference', label: '📹 Video Reference', desc: 'Upload a viral UGC ad → Claude analyzes its structure → generate your version.' },
-    { mode: 'viral2viral', label: '🦠 Viral2Viral', desc: 'Upload viral video → Gemini 2.5 Flash full-video analysis → Claude adapts for your product → fal.ai generates.' },
+  useEffect(() => {
+    if (pageMode === 'templates' && currentUserRole === null) {
+      fetch('/api/auth/me').then(r => r.json()).then(d => {
+        setCurrentUserRole((d?.user?.role as 'admin' | 'customer') ?? 'customer');
+      }).catch(() => setCurrentUserRole('customer'));
+    }
+  }, [pageMode, currentUserRole]);
+
+  const MODE_TABS: { mode: 'templates' | 'auto' | 'viral2viral' | 'manual'; label: string; desc: string }[] = [
+    { mode: 'templates',   label: '🪄 Like Higgsfield',       desc: 'Pick a validated template, drop in product + avatar + edit notes → template pipeline generates your version.' },
+    { mode: 'auto',        label: '⚡ Auto Full AI Pipeline', desc: 'Multi-scene UGC: Claude plans → Seedance generates all clips with audio → ffmpeg stitches.' },
+    { mode: 'viral2viral', label: '🦠 Viral2Viral',           desc: 'Upload viral video → Gemini 2.5 Flash full-video analysis → Claude adapts for your product → fal.ai generates.' },
+    { mode: 'manual',      label: '🎬 Manual (Grok)',         desc: 'Claude builds storyboard. You generate images and Grok videos.' },
   ];
 
   return (
@@ -456,13 +465,15 @@ export default function CreateAdVideosPage() {
       </div>
 
       {pageMode === 'auto' && <AutoMode />}
-      {pageMode === 'reference' && (
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        <VideoReference products={sharedProducts as any} productsLoading={sharedProductsLoading} savedAvatars={sharedAvatars as any} />
-      )}
       {pageMode === 'viral2viral' && (
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         <Viral2ViralMode products={sharedProducts as any} productsLoading={sharedProductsLoading} savedAvatars={sharedAvatars as any} />
+      )}
+      {pageMode === 'templates' && (
+        <TemplatesMode
+          savedAvatars={sharedAvatars}
+          isAdmin={currentUserRole === 'admin'}
+        />
       )}
       {pageMode === 'manual' && (<>
 
@@ -831,7 +842,7 @@ export default function CreateAdVideosPage() {
                       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
                         <div style={{ fontSize: 11, fontWeight: 600, color: '#10b981', textTransform: 'uppercase', letterSpacing: '0.07em', alignSelf: 'flex-start' }}><StaticText text={"Generated"} /></div>
                         <div style={{ borderRadius: 10, overflow: 'hidden', border: '1px solid var(--border)', aspectRatio: '9/16', width: '100%', maxWidth: 200, margin: '0 auto' }}>
-                          <img src={imageUrls[i]} alt={`Scene ${i + 1}`} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                          <img src={imageUrls[i]} alt={`${tx("Scene")} ${i + 1}`} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                         </div>
                         <a href={imageUrls[i]} target="_blank" rel="noreferrer"
                           style={{ fontSize: 11, color: 'var(--accent)', textDecoration: 'none' }}>

@@ -33,7 +33,7 @@ export function falVideoCost(videoModel: string, durationSec: number, resolution
 }
 
 export async function logUsage(
-  provider: 'claude' | 'openai',
+  provider: 'claude' | 'openai' | 'google',
   feature: string,
   opts: { tokensIn?: number; tokensOut?: number; images?: number }
 ) {
@@ -44,6 +44,7 @@ export async function logUsage(
   const cost = provider === 'claude'
     ? claudeCost(tokensIn, tokensOut)
     : imageCost(images);
+  // Google is currently priced roughly like OpenAI for image gen — imageCost() covers both.
 
   await execute(
     'INSERT INTO api_usage (provider, feature, tokens_in, tokens_out, images, cost_usd) VALUES (?, ?, ?, ?, ?, ?)',

@@ -46,6 +46,63 @@ const SCHEMA = `
     created_at   TEXT NOT NULL DEFAULT (datetime('now'))
   );
 
+  CREATE TABLE IF NOT EXISTS shopify_order_sync_state (
+    store_id INTEGER PRIMARY KEY,
+    historical_access INTEGER NOT NULL DEFAULT 0,
+    backfill_started_at TEXT,
+    backfill_completed_at TEXT,
+    last_successful_sync_at TEXT,
+    last_order_updated_at TEXT,
+    last_cursor TEXT,
+    last_error TEXT,
+    FOREIGN KEY (store_id) REFERENCES shopify_stores(id) ON DELETE CASCADE
+  );
+
+  CREATE TABLE IF NOT EXISTS shopify_synced_orders (
+    store_id INTEGER NOT NULL,
+    shopify_order_id TEXT NOT NULL,
+    order_json TEXT NOT NULL,
+    order_updated_at TEXT NOT NULL,
+    synced_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (store_id, shopify_order_id),
+    FOREIGN KEY (store_id) REFERENCES shopify_stores(id) ON DELETE CASCADE
+  );
+
+  CREATE TABLE IF NOT EXISTS shopify_product_sales_daily (
+    store_id INTEGER NOT NULL,
+    shopify_product_id TEXT NOT NULL,
+    sales_date TEXT NOT NULL,
+    currency TEXT NOT NULL,
+    gross_revenue INTEGER NOT NULL DEFAULT 0,
+    discounts INTEGER NOT NULL DEFAULT 0,
+    refunds INTEGER NOT NULL DEFAULT 0,
+    net_revenue INTEGER NOT NULL DEFAULT 0,
+    units_sold INTEGER NOT NULL DEFAULT 0,
+    order_count INTEGER NOT NULL DEFAULT 0,
+    synced_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (store_id, shopify_product_id, sales_date, currency),
+    FOREIGN KEY (store_id) REFERENCES shopify_stores(id) ON DELETE CASCADE
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_shopify_sales_product_date
+    ON shopify_product_sales_daily(store_id, shopify_product_id, sales_date);
+
+  CREATE TABLE IF NOT EXISTS niche_product_shopify_links (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    niche_product_key TEXT NOT NULL,
+    niche_product_name TEXT NOT NULL,
+    store_id INTEGER NOT NULL,
+    shopify_product_id TEXT NOT NULL,
+    shopify_product_title TEXT NOT NULL,
+    match_confidence REAL NOT NULL DEFAULT 0,
+    match_method TEXT NOT NULL DEFAULT 'title',
+    status TEXT NOT NULL CHECK(status IN ('suggested', 'confirmed', 'rejected')),
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE(niche_product_key, store_id),
+    FOREIGN KEY (store_id) REFERENCES shopify_stores(id) ON DELETE CASCADE
+  );
+
   CREATE TABLE IF NOT EXISTS api_usage (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     provider   TEXT NOT NULL,
@@ -445,6 +502,33 @@ const SCHEMA = `
   CREATE INDEX IF NOT EXISTS idx_seen_fp    ON niche_seen_products(fingerprint);
   CREATE INDEX IF NOT EXISTS idx_seen_dhash ON niche_seen_products(image_dhash);
 
+  -- Compact cross-scraper product visibility. A row contains identity
+  -- signals only; full ads/products stay in their owning result tables.
+  -- Seen entries expire after 30 days. Product title alone is never a match.
+  CREATE TABLE IF NOT EXISTS niche_product_visibility (
+    id                    INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id               INTEGER NOT NULL,
+    mode                  TEXT NOT NULL DEFAULT 'seen',
+    source                TEXT NOT NULL,
+    url_hash              TEXT,
+    supplier_key          TEXT,
+    image_dhash           TEXT,
+    title_fingerprint     TEXT NOT NULL,
+    semantic_fingerprint  TEXT,
+    created_at            TEXT NOT NULL DEFAULT (datetime('now')),
+    expires_at            TEXT NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_product_visibility_user_expiry
+    ON niche_product_visibility(user_id, expires_at);
+  CREATE INDEX IF NOT EXISTS idx_product_visibility_url
+    ON niche_product_visibility(url_hash);
+  CREATE INDEX IF NOT EXISTS idx_product_visibility_supplier
+    ON niche_product_visibility(supplier_key);
+  CREATE INDEX IF NOT EXISTS idx_product_visibility_image
+    ON niche_product_visibility(image_dhash);
+
   -- The morning review queue.
   CREATE TABLE IF NOT EXISTS niche_auto_results (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -458,6 +542,105 @@ const SCHEMA = `
   );
 
   CREATE INDEX IF NOT EXISTS idx_auto_results_date ON niche_auto_results(run_date, reviewed);
+
+  -- TrendTrack Winning Products runs are intentionally separate from the
+  -- existing Ad Library sessions. Each HTTP call advances one persisted step,
+  -- keeping paid research resumable inside Vercel Hobby's 60 second ceiling.
+  CREATE TABLE IF NOT EXISTS trendtrack_winning_runs (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id          INTEGER NOT NULL,
+    niche            TEXT NOT NULL,
+    market           TEXT NOT NULL DEFAULT 'US',
+    research_month   TEXT NOT NULL,
+    credit_cap       INTEGER NOT NULL DEFAULT 50,
+    stage            TEXT NOT NULL DEFAULT 'expand',
+    stage_cursor     INTEGER NOT NULL DEFAULT 0,
+    status           TEXT NOT NULL DEFAULT 'pending',
+    version          INTEGER NOT NULL DEFAULT 0,
+    lease_until      TEXT,
+    initial_balance  INTEGER,
+    current_balance  INTEGER,
+    actual_credits   INTEGER NOT NULL DEFAULT 0,
+    keywords_json    TEXT NOT NULL DEFAULT '[]',
+    exclusions_json  TEXT NOT NULL DEFAULT '[]',
+    winner_key       TEXT,
+    cache_hits       INTEGER NOT NULL DEFAULT 0,
+    error            TEXT,
+    created_at       TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at       TEXT NOT NULL DEFAULT (datetime('now')),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_tt_winning_runs_user_created
+    ON trendtrack_winning_runs(user_id, created_at);
+
+  CREATE TABLE IF NOT EXISTS trendtrack_winning_candidates (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id           INTEGER NOT NULL,
+    candidate_key    TEXT NOT NULL,
+    rank_position    INTEGER NOT NULL DEFAULT 0,
+    candidate_json   TEXT NOT NULL,
+    evidence_json    TEXT NOT NULL DEFAULT '[]',
+    updated_at       TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE(run_id, candidate_key),
+    FOREIGN KEY (run_id) REFERENCES trendtrack_winning_runs(id) ON DELETE CASCADE
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_tt_winning_candidates_run_rank
+    ON trendtrack_winning_candidates(run_id, rank_position);
+
+  CREATE TABLE IF NOT EXISTS trendtrack_request_cache (
+    fingerprint      TEXT PRIMARY KEY,
+    endpoint         TEXT NOT NULL,
+    response_json    TEXT NOT NULL,
+    created_at       TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_tt_request_cache_created
+    ON trendtrack_request_cache(created_at);
+
+  CREATE TABLE IF NOT EXISTS trendtrack_credit_ledger (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id           INTEGER NOT NULL,
+    stage            TEXT NOT NULL,
+    stage_cursor     INTEGER NOT NULL DEFAULT 0,
+    endpoint         TEXT NOT NULL,
+    before_balance   INTEGER,
+    after_balance    INTEGER,
+    actual_delta     INTEGER NOT NULL DEFAULT 0,
+    cache_hit        INTEGER NOT NULL DEFAULT 0,
+    success          INTEGER NOT NULL DEFAULT 0,
+    request_id       TEXT,
+    error            TEXT,
+    created_at       TEXT NOT NULL DEFAULT (datetime('now')),
+    FOREIGN KEY (run_id) REFERENCES trendtrack_winning_runs(id) ON DELETE CASCADE
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_tt_credit_ledger_run
+    ON trendtrack_credit_ledger(run_id, id);
+
+  -- Higgsfield-style template gallery. Each template is a validated
+  -- pipeline (workflow_json) plus a silent preview MP4. The recreate
+  -- flow executes workflow_json with user-supplied product + avatar +
+  -- edit notes; template structure never changes, only placeholders do.
+  CREATE TABLE IF NOT EXISTS ugc_templates (
+    id                    INTEGER PRIMARY KEY AUTOINCREMENT,
+    label                 TEXT NOT NULL,
+    category              TEXT NOT NULL,          -- ugc | product_shot | motion | ads | posters
+    preview_video_url     TEXT NOT NULL,          -- silent template MP4 (Cloudinary)
+    thumbnail_url         TEXT,                   -- Cloudinary auto-derived poster JPG
+    description           TEXT NOT NULL DEFAULT '',
+    workflow_json         TEXT NOT NULL,          -- pipeline recipe (see docs)
+    default_image_model   TEXT,
+    default_video_model   TEXT,
+    estimated_cost_usd    REAL,
+    duration_seconds      REAL,
+    active                INTEGER NOT NULL DEFAULT 1,
+    created_at            TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_ugc_templates_category
+    ON ugc_templates(category, active);
 `;
 
 /* ─── Additive migrations ────────────────────────────────────────
@@ -471,6 +654,8 @@ const SCHEMA = `
    when the table is there.
    ─────────────────────────────────────────────────────────────── */
 const COLUMN_MIGRATIONS: { table: string; column: string; ddl: string }[] = [
+  { table: 'shopify_stores', column: 'granted_scopes', ddl: "TEXT NOT NULL DEFAULT ''" },
+  { table: 'shopify_stores', column: 'currency', ddl: 'TEXT' },
   /* Phase 3: carry the market-gap scan into the pool, so the team sees
      WHY a country was recommended rather than just its code. */
   { table: 'niche_progress_pool', column: 'market_scan_json', ddl: 'TEXT' },
