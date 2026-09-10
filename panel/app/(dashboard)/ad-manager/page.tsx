@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { useTranslation, StaticText } from '@/lib/i18n';
 import TopBar from '@/components/TopBar';
 import RecommendationCenter from '@/components/ad-manager/RecommendationCenter';
+import SafeActionModal, { type ConfirmedSafeActionRequest, type SafeActionTarget } from '@/components/ad-manager/SafeActionModal';
+import SafeActionCenter from '@/components/ad-manager/SafeActionCenter';
 
 type DatePreset = 'today' | 'last_7d' | 'last_30d';
 
@@ -233,7 +235,8 @@ export default function AdManagerPage() {
   const [creativeLabels, setCreativeLabels] = useState<Record<string, CreativeLabel>>({});
   const [matrixEvaluating, setMatrixEvaluating] = useState(false);
   const [matrixError, setMatrixError] = useState('');
-  const [toggling, setToggling] = useState<Record<string, boolean>>({});
+  const [safeActionTarget, setSafeActionTarget] = useState<SafeActionTarget | null>(null);
+  const [safeActionLogRefresh, setSafeActionLogRefresh] = useState(0);
 
   // Ad sets
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -390,67 +393,28 @@ export default function AdManagerPage() {
     void evaluateCreativeMatrix();
   }
 
-  async function toggleCampaign(campaign: Campaign) {
-    const newStatus = campaign.status === 'ACTIVE' ? 'PAUSED' : 'ACTIVE';
-    setToggling(prev => ({ ...prev, [campaign.id]: true }));
-    try {
-      const res = await fetch(`/api/meta/campaigns/${campaign.id}/toggle`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: newStatus }),
-      });
-      if (res.ok) {
-        setCampaigns(prev =>
-          prev.map(c => c.id === campaign.id ? { ...c, status: newStatus } : c),
-        );
-      }
-    } finally {
-      setToggling(prev => ({ ...prev, [campaign.id]: false }));
-    }
+  function reviewMetaStatus(objectType: 'campaign' | 'adset' | 'ad', objectId: string, currentStatus: string) {
+    setSafeActionTarget({
+      action: currentStatus === 'ACTIVE' ? 'PAUSE_META_OBJECT' : 'RESUME_META_OBJECT',
+      objectType, objectId, datePreset, evidenceHref: '/ad-manager',
+    });
   }
 
-  async function toggleAdSet(adset: AdSet, campaignId: string) {
-    const newStatus = adset.status === 'ACTIVE' ? 'PAUSED' : 'ACTIVE';
-    setToggling(prev => ({ ...prev, [adset.id]: true }));
-    try {
-      const res = await fetch(`/api/meta/campaigns/${adset.id}/toggle`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: newStatus }),
-      });
-      if (res.ok) {
-        setAdsets(prev => ({
-          ...prev,
-          [campaignId]: (prev[campaignId] ?? []).map(a =>
-            a.id === adset.id ? { ...a, status: newStatus } : a,
-          ),
-        }));
-      }
-    } finally {
-      setToggling(prev => ({ ...prev, [adset.id]: false }));
+  function applyConfirmedSafeAction(request: ConfirmedSafeActionRequest) {
+    const status = request.afterStatus;
+    const object = request.review.object;
+    if (!status) return;
+    if (object.type === 'campaign') {
+      setCampaigns(current => current.map(item => item.id === object.id ? { ...item, status } : item));
+      void refreshCampaigns();
+    } else if (object.type === 'adset' && object.campaignId) {
+      setAdsets(current => ({ ...current, [object.campaignId!]: (current[object.campaignId!] ?? [])
+        .map(item => item.id === object.id ? { ...item, status } : item) }));
+    } else if (object.type === 'ad' && object.campaignId) {
+      setAds(current => ({ ...current, [object.campaignId!]: (current[object.campaignId!] ?? [])
+        .map(item => item.id === object.id ? { ...item, status, effective_status: status } : item) }));
     }
-  }
-
-  async function toggleAd(ad: Ad, campaignId: string) {
-    const newStatus = ad.status === 'ACTIVE' ? 'PAUSED' : 'ACTIVE';
-    setToggling(prev => ({ ...prev, [ad.id]: true }));
-    try {
-      const res = await fetch(`/api/meta/campaigns/${ad.id}/toggle`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: newStatus }),
-      });
-      if (res.ok) {
-        setAds(prev => ({
-          ...prev,
-          [campaignId]: (prev[campaignId] ?? []).map(item =>
-            item.id === ad.id ? { ...item, status: newStatus, effective_status: newStatus } : item,
-          ),
-        }));
-      }
-    } finally {
-      setToggling(prev => ({ ...prev, [ad.id]: false }));
-    }
+    setSafeActionLogRefresh(value => value + 1);
   }
 
   async function toggleExpanded(campaignId: string) {
@@ -485,8 +449,15 @@ export default function AdManagerPage() {
   async function resolveAlert(id: number) {
     setResolving(prev => ({ ...prev, [id]: true }));
     try {
-      await fetch(`/api/meta/alerts/${id}/resolve`, { method: 'POST' });
-      setAlerts(prev => prev.filter(a => a.id !== id));
+      const response = await fetch('/api/meta/safe-actions', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'RESOLVE_ALERT', requestKey: `ui-alert-${id}-${crypto.randomUUID()}`,
+          alertId: id, note: 'Resolved by a human from the Ad Manager alert surface.' }),
+      });
+      if (response.ok) {
+        setAlerts(prev => prev.filter(alert => alert.id !== id));
+        setSafeActionLogRefresh(value => value + 1);
+      }
     } finally {
       setResolving(prev => ({ ...prev, [id]: false }));
     }
@@ -581,7 +552,8 @@ export default function AdManagerPage() {
         />
       </div>
 
-      <RecommendationCenter datePreset={datePreset} />
+      <RecommendationCenter datePreset={datePreset} onActionRecorded={() => setSafeActionLogRefresh(value => value + 1)} onMetaActionConfirmed={applyConfirmedSafeAction} />
+      <SafeActionCenter refreshKey={safeActionLogRefresh} />
       <TrackingHealthCard snapshot={trackingHealth} syncing={syncing} onSync={() => void syncInsights()} />
       <FunnelDiagnosisCard
         diagnosis={accountDiagnosis}
@@ -755,17 +727,17 @@ export default function AdManagerPage() {
             <CampaignCard
               key={campaign.id}
               campaign={campaign}
-              toggling={!!toggling[campaign.id]}
-              onToggle={() => toggleCampaign(campaign)}
+              toggling={false}
+              onToggle={() => reviewMetaStatus('campaign', campaign.id, campaign.status)}
               expanded={expanded.has(campaign.id)}
               onToggleExpand={() => toggleExpanded(campaign.id)}
               adsets={adsets[campaign.id] ?? null}
               ads={ads[campaign.id] ?? null}
               adsetsLoading={!!adsetsLoading[campaign.id]}
               adsetsError={adsetsError[campaign.id] ?? ''}
-              onToggleAdSet={(adset) => toggleAdSet(adset, campaign.id)}
-              onToggleAd={(ad) => toggleAd(ad, campaign.id)}
-              togglingObject={(id) => !!toggling[id]}
+              onToggleAdSet={(adset) => reviewMetaStatus('adset', adset.id, adset.status)}
+              onToggleAd={(ad) => reviewMetaStatus('ad', ad.id, ad.status)}
+              togglingObject={() => false}
               campaignAlerts={alerts.filter(a => a.campaign_id === campaign.id)}
               diagnosis={campaignDiagnoses[campaign.id] ?? null}
               creativeLabels={creativeLabels}
@@ -776,6 +748,11 @@ export default function AdManagerPage() {
         </div>
       )}
       </div>
+      {safeActionTarget && <SafeActionModal
+        target={safeActionTarget}
+        onClose={() => { setSafeActionTarget(null); setSafeActionLogRefresh(value => value + 1); }}
+        onConfirmedSuccess={applyConfirmedSafeAction}
+      />}
     </div>
   );
 }

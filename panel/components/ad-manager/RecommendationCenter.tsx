@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import SafeActionModal, { type ConfirmedSafeActionRequest, type SafeActionTarget } from './SafeActionModal';
 
 type DatePreset = 'today' | 'last_7d' | 'last_30d';
 type State = 'NOT_ENOUGH_DATA' | 'WATCH' | 'LIKELY_LOSER' | 'CONFIRMED_LOSER' | 'POTENTIAL_WINNER' | 'CONFIRMED_WINNER';
@@ -30,21 +31,74 @@ function stateStyle(state: State) {
 }
 function pretty(value: string) { return value.replaceAll('_', ' '); }
 
-export default function RecommendationCenter({ datePreset }: { datePreset: DatePreset }) {
+export default function RecommendationCenter({ datePreset, onActionRecorded, onMetaActionConfirmed }: {
+  datePreset: DatePreset;
+  onActionRecorded?: () => void;
+  onMetaActionConfirmed?: (request: ConfirmedSafeActionRequest) => void;
+}) {
   const [evaluation, setEvaluation] = useState<Evaluation | null>(null);
   const [evaluating, setEvaluating] = useState(false);
   const [error, setError] = useState('');
   const [stateFilter, setStateFilter] = useState<'ALL' | State>('ALL');
   const [priorityFilter, setPriorityFilter] = useState<'ALL' | Priority>('ALL');
   const [actionFilter, setActionFilter] = useState<'ALL' | ActionKind>('ALL');
+  const [safeActionTarget, setSafeActionTarget] = useState<SafeActionTarget | null>(null);
+  const [actionBusy, setActionBusy] = useState<Record<string, boolean>>({});
+  const [actionResult, setActionResult] = useState<Record<string, string>>({});
+  const [resolvedRecommendations, setResolvedRecommendations] = useState<Set<string>>(new Set());
   const load = useCallback(async () => {
     try {
-      const response = await fetch(`/api/meta/recommendations?date_preset=${datePreset}&limit=30`);
-      const data = await response.json();
+      const [response, resolutionResponse] = await Promise.all([
+        fetch(`/api/meta/recommendations?date_preset=${datePreset}&limit=30`),
+        fetch('/api/meta/safe-actions?view=resolutions'),
+      ]);
+      const [data, resolutionData] = await Promise.all([response.json(), resolutionResponse.json()]);
       if (response.ok) { setEvaluation(data.current ?? null); setError(''); }
+      if (resolutionResponse.ok) {
+        const rows = (resolutionData.resolutions?.recommendations ?? []) as Array<Record<string, unknown>>;
+        setResolvedRecommendations(new Set(rows.map(row => `${String(row.recommendation_id)}|${String(row.recommendation_evaluated_at)}`)));
+      }
     } catch { /* The campaign load surface reports general network failures. */ }
   }, [datePreset]);
   useEffect(() => { void Promise.resolve().then(load); }, [load]);
+  function resolutionKey(item: Action): string | null {
+    const evaluatedAt = evaluation?.campaigns.find(campaign => campaign.campaignId === item.campaignId)?.evaluatedAt;
+    return evaluatedAt ? `${item.id}|${evaluatedAt}` : null;
+  }
+  function isResolved(item: Action): boolean {
+    const key = resolutionKey(item);
+    return key ? resolvedRecommendations.has(key) : false;
+  }
+  async function resolveRecommendation(item: Action) {
+    const note = window.prompt('Resolution note (required):', 'Reviewed and resolved by a human in Sellora.');
+    if (!note?.trim()) return;
+    setActionBusy(current => ({ ...current, [item.id]: true }));
+    try {
+      const response = await fetch('/api/meta/safe-actions', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'RESOLVE_RECOMMENDATION', requestKey: `ui-rec-resolve-${crypto.randomUUID()}`,
+          recommendationId: item.id, datePreset, resolutionStatus: 'RESOLVED', note: note.trim() }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Recommendation resolution failed');
+      setActionResult(current => ({ ...current, [item.id]: data.noChange ? 'Already resolved · NO CHANGE logged' : 'Resolution logged' }));
+      const key = resolutionKey(item);
+      if (key) setResolvedRecommendations(current => new Set(current).add(key));
+      onActionRecorded?.();
+    } catch (caught: unknown) { setActionResult(current => ({ ...current, [item.id]: caught instanceof Error ? caught.message : 'Resolution failed' })); }
+    finally { setActionBusy(current => ({ ...current, [item.id]: false })); }
+  }
+  async function generateBrief(item: Action) {
+    setActionBusy(current => ({ ...current, [item.id]: true }));
+    try {
+      const response = await fetch('/api/meta/safe-actions', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'GENERATE_REPLACEMENT_CREATIVE_BRIEF', requestKey: `ui-brief-${crypto.randomUUID()}`,
+          recommendationId: item.id, datePreset }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Creative brief generation failed');
+      setActionResult(current => ({ ...current, [item.id]: `${data.created ? 'Draft brief generated' : 'Existing draft returned'} · NO AD CREATED/PUBLISHED` }));
+      onActionRecorded?.();
+    } catch (caught: unknown) { setActionResult(current => ({ ...current, [item.id]: caught instanceof Error ? caught.message : 'Brief generation failed' })); }
+    finally { setActionBusy(current => ({ ...current, [item.id]: false })); }
+  }
   async function evaluate() {
     setEvaluating(true); setError('');
     try {
@@ -93,6 +147,13 @@ export default function RecommendationCenter({ datePreset }: { datePreset: DateP
               <div style={{ fontSize: 11, marginTop: 4 }}><strong>Why:</strong> {item.why}</div>
               <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 3 }}><strong>Human decision:</strong> {item.expectedHumanDecision}</div>
               <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 3 }}><strong>Evidence:</strong> {item.evidence.slice(0, 4).map(entry => `${entry.source} ${entry.label}: ${String(entry.value)}`).join(' · ')}</div>
+              <div style={{ display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
+                {item.kind === 'REVIEW_PAUSE_CANDIDATE' && <button className="s-btn s-btn-danger s-btn-xs" disabled={actionBusy[item.id]} onClick={() => setSafeActionTarget({ action: 'PAUSE_META_OBJECT', objectType: 'campaign', objectId: item.campaignId, datePreset, recommendationId: item.id, evidenceHref: '/ad-manager#recommendations' })}>Review pause</button>}
+                <button className="s-btn s-btn-secondary s-btn-xs" disabled={actionBusy[item.id] || isResolved(item)} onClick={() => void resolveRecommendation(item)}>{isResolved(item) ? 'Resolved' : 'Resolve recommendation'}</button>
+                {['REVIEW_CREATIVE', 'REVIEW_PAUSE_CANDIDATE', 'COMPLETE_CREATIVE_LABELS'].includes(item.kind) && <button className="s-btn s-btn-accent-outline s-btn-xs" disabled={actionBusy[item.id]} onClick={() => void generateBrief(item)}>Generate replacement brief</button>}
+                {actionBusy[item.id] && <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>Working…</span>}
+              </div>
+              {actionResult[item.id] && <div style={{ marginTop: 5, fontSize: 10, color: actionResult[item.id].includes('failed') ? 'var(--danger)' : 'var(--success)' }}>{actionResult[item.id]}</div>}
             </article>)}
             {actions.length === 0 && <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>No actions match these filters.</div>}
           </div>
@@ -107,7 +168,8 @@ export default function RecommendationCenter({ datePreset }: { datePreset: DateP
           </article>; })}
         </div></div>
       </>}
-      {!evaluation && !error && <div style={{ color: 'var(--text-muted)', fontSize: 11 }}>Evaluate after Phase 2–5 evidence is available. This engine never calls a campaign mutation or spend endpoint.</div>}
+      {!evaluation && !error && <div style={{ color: 'var(--text-muted)', fontSize: 11 }}>Evaluate after Phase 2–5 evidence is available. Recommendations never execute themselves; only a separate human Safe Action request can mutate status.</div>}
     </div>
+    {safeActionTarget && <SafeActionModal target={safeActionTarget} onClose={() => { setSafeActionTarget(null); onActionRecorded?.(); }} onConfirmedSuccess={request => { onActionRecorded?.(); onMetaActionConfirmed?.(request); void load(); }} />}
   </section>;
 }

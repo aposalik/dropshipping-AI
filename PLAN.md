@@ -249,7 +249,7 @@ create-store --handle "..." --bg "#fff" --text "#111" --button "#e05c8a"
 
 # Sellora Ad Manager Automation v2 — Phase Plan
 
-**Status:** Phases 0–7 implemented locally through 2026-09-10 in isolated branch `phase/ad-manager-v2-phase0`. Nothing has been pushed or deployed.
+**Status:** Phases 0–8 implemented locally through 2026-09-10 in isolated branch `phase/ad-manager-v2-phase0`. Nothing has been pushed or deployed.
 
 **Docs:**
 - `docs/AD-MANAGER-AUTOMATION-WORKFLOW.md`
@@ -277,7 +277,7 @@ Product Pool → Economics Engine → Creative Matrix → Advantage+ Campaign Bu
 | 5 | Creative Testing Matrix | **Implemented locally:** explicit manual taxonomy, persisted label history, defensible test cells, guarded performance rollups, tracking-aware neutral evidence, and Ad Manager matrix/editor |
 | 6 | Confidence + Recommendations | **Implemented locally:** deterministic, tracking-first and Shopify-truth confidence states, persisted daily history, prioritized human-only actions, authenticated read-only evaluation API, and Ad Manager recommendation center |
 | 7 | Advantage+ Campaign Builder | **Implemented locally:** strict reviewed local drafts, exact Shopify economics + tracking gates, modern broad audience/automatic placements strategy, and idempotent PAUSED-only Meta materialization |
-| 8 | Safe Action Buttons | Pause/resume/resolve/generate creative brief, with full action logging |
+| 8 | Safe Action Buttons | **Implemented locally:** two-step reviewed pause/resume with exact confirmation and conservative transport handling, audited recommendation/alert resolution, deterministic local replacement briefs, and action-log UI |
 | 9 | Controlled Auto-Optimizer | Recommendation-only first, then approved auto-pause; budget scaling remains approval-based initially |
 
 ## Recommended First Build Scope
@@ -415,4 +415,21 @@ Product Pool → Economics Engine → Creative Matrix → Advantage+ Campaign Bu
 - Independent parent review tightened currency validation to an actual supported ISO 4217 allowlist, fixed stale Shopify economics from appearing after switching to Product Pool, and corrected configured Dataset→Pixel fallback when one setting is blank.
 - Meta field assumption: Graph API v21 uses `optimization_goal: OFFSITE_CONVERSIONS`, `destination_type: WEBSITE`, and `promoted_object: { pixel_id: <Pixel/Dataset ID>, custom_event_type: PURCHASE }`. The Pixel/Dataset ID is explicit in the reviewed draft and must match a configured `meta_dataset_id`/`meta_pixel_id` when one exists.
 - No live Meta write, activation, budget mutation, push, merge, deployment, staging, or commit was performed. The planned total test budget is review information (`daily budget × test days`), not an automatic spend or lifetime-budget instruction.
+
+## Phase 8 Verification — 2026-09-10
+
+- Added a strict Safe Action contract with only `PAUSE_META_OBJECT`, `RESUME_META_OBJECT`, `RESOLVE_RECOMMENDATION`, `RESOLVE_ALERT`, and `GENERATE_REPLACEMENT_CREATIVE_BRIEF`; object status actions are limited to campaign/ad set/ad. The immutable policy is `HUMAN_INITIATED_ONLY` with automatic actions, budget mutation, bulk actions, and automatic rollback disabled.
+- Meta pause/resume now requires an authenticated PREPARE followed by EXECUTE using the persisted request ID, version, SHA-256 review digest, and exact typed action name. The server reads the exact Meta object before both steps, validates account ownership/type/status/hierarchy, and rejects stale object name/status/account/digest data. Client object names, statuses, and account IDs are not accepted.
+- Resume is explicitly spending-capable and shows the current Phase 3 tracking readiness plus resolvable Phase 6 recommendation/economics blockers. Human confirmation is required but is explicitly not represented as proof of safety, profitability, or scaling readiness. Pause also requires exact confirmation and a separate reviewed resume is the only supported reversal.
+- Added lazy additive action request, append-only audit, recommendation resolution, alert resolution linkage, and replacement creative brief tables without modifying shared `lib/db.ts` or `package.json`. Reviewed snapshots/digests are immutable; request keys make PREPARE and local actions idempotent; a conditional reservation prevents duplicate Meta execution.
+- Terminal handling is conservative: target-already-held becomes logged `NO_CHANGE` with no Meta POST; confirmed success is re-read when practical; definite HTTP rejection becomes `FAILED`; timeout/network/unreadable or contradictory success becomes `UNKNOWN_EXTERNAL_STATE` with an inspect-Meta/no-retry instruction. Terminal requests never issue a second mutation and no rollback is attempted.
+- Added authenticated `/api/meta/safe-actions` GET/POST/PUT/PATCH surfaces for logs, briefs, resolutions, PREPARE, local actions, EXECUTE, and CANCEL. Request fields and IDs are strict, credentials are never returned, and Meta tokens are sent only in the `Authorization` header.
+- Closed the legacy campaign toggle bypass with a non-mutating 409 response. The legacy alert resolve route is retained only as an audited compatibility path through the Safe Action store. All campaign/ad set/ad buttons now open the review drawer; no dashboard code calls the old toggle endpoint or optimistically updates status.
+- Recommendation resolution validates the current persisted `campaignId:kind` action and stores status/note/actor/time without rewriting Phase 6 snapshots. Alert resolution verifies an existing alert and uses one transaction-like batch for action log, resolution linkage, and open→resolved update; repeated resolutions log `NO_CHANGE`.
+- Replacement creative briefs are local persisted `DRAFT`s generated deterministically from current persisted recommendation evidence, Phase 4 bottleneck, and Phase 5 explicit labels/relative signals. Missing labels/evidence are TODOs; angle/hook/format are never inferred from text or imagery; every brief states `NO AD CREATED/PUBLISHED`.
+- Added the Safe Action review drawer, strong resume warning/readiness context, Recommendation Center pause/resolve/brief controls, and combined Action Log/Creative Brief surface. Phase 6 remains recommendation-only and Phase 9 automation is not enabled.
+- Focused Phase 8 tests: 7/7 PASS. Combined requested Phase 2–8 suites: 95/95 PASS. TypeScript: PASS. Targeted ESLint: PASS. `git diff --check`: PASS. Production build: PASS (111 routes/pages, including `/api/meta/safe-actions`). Unauthenticated Ad Manager, Safe Action, legacy toggle, and legacy alert-resolution probes all redirect to login.
+- Independent parent review bound linked recommendations to the exact campaign hierarchy even for ad set/ad requests, changed HTTP 5xx mutation responses from definite failure to conservative `UNKNOWN_EXTERNAL_STATE`, made successful recommendation-resolution and creative-brief writes atomic, rejected same-key local-action replays with changed content, made mutation-attempt reporting explicit, marked only the matching current recommendation evaluation as resolved, and propagated confirmed re-read statuses back to campaign/ad set/ad UI state.
+- Meta assumptions/limits: Graph API v21 object reads expose `id`, `name`, `status`, `account_id`, and parent IDs at the requested object level; status writes accept only `ACTIVE`/`PAUSED`. No live Meta object existed or was used for Phase 8 mutation verification; every status-write test used mocked transport.
+- No live external write, budget change, activation, auto-execution, retry, rollback, push, or deployment was performed. Phase 9 remains next and must not reuse human confirmation as permission for unattended execution.
 

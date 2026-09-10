@@ -3,6 +3,27 @@ const META_API = 'https://graph.facebook.com/v21.0';
 export type DatePreset = 'today' | 'last_7d' | 'last_30d';
 export type MetaObjectLevel = 'campaign' | 'adset' | 'ad';
 
+export interface MetaObjectIdentity {
+  id: string;
+  type: MetaObjectLevel;
+  name: string;
+  status: string;
+  accountId: string;
+  campaignId: string | null;
+  adSetId: string | null;
+}
+
+export class MetaStatusMutationError extends Error {
+  readonly certainty: 'DEFINITE_REJECTION' | 'AMBIGUOUS_EXTERNAL_STATE';
+  readonly httpStatus: number | null;
+  constructor(message: string, certainty: MetaStatusMutationError['certainty'], httpStatus: number | null = null) {
+    super(message);
+    this.name = 'MetaStatusMutationError';
+    this.certainty = certainty;
+    this.httpStatus = httpStatus;
+  }
+}
+
 const DATE_PRESETS = new Set<DatePreset>(['today', 'last_7d', 'last_30d']);
 
 export function parseDatePreset(value: string | null): DatePreset {
@@ -273,23 +294,88 @@ export async function getAds(
   return data.data ?? [];
 }
 
+/** @deprecated Status writes are orchestrated only by the Safe Action Engine. */
 export async function setObjectStatus(
   objectId: string,
   status: 'ACTIVE' | 'PAUSED',
   token: string,
 ): Promise<{ success: boolean }> {
+  return postMetaObjectStatus(objectId, status, token);
+}
+
+export async function getMetaObjectIdentity(
+  objectId: string,
+  objectType: MetaObjectLevel,
+  token: string,
+): Promise<MetaObjectIdentity> {
+  // Each level includes a type-specific field so a polymorphic Graph ID cannot be
+  // mislabeled by the client (campaign objective, ad-set optimization goal, ad parent ID).
+  const fields = objectType === 'campaign'
+    ? 'id,name,status,account_id,objective'
+    : objectType === 'adset'
+      ? 'id,name,status,account_id,campaign_id,optimization_goal'
+      : 'id,name,status,effective_status,account_id,campaign_id,adset_id';
+  const object = await metaFetch<{
+    id?: string; name?: string; status?: string; account_id?: string;
+    campaign_id?: string; adset_id?: string; objective?: string; optimization_goal?: string;
+  }>(`/${objectId}`, { fields }, token);
+  if (!object.id || !object.name || !object.status || !object.account_id) {
+    throw new Error('Meta object identity response is incomplete');
+  }
+  if (object.id !== objectId) throw new Error('Meta returned a different object ID');
+  if (objectType === 'campaign' && !object.objective) throw new Error('Meta object type does not identify a campaign');
+  if (objectType === 'adset' && (!object.campaign_id || !object.optimization_goal)) throw new Error('Meta object type does not identify an ad set');
+  if (objectType === 'ad' && (!object.campaign_id || !object.adset_id)) throw new Error('Meta object type does not identify an ad');
+  return {
+    id: object.id,
+    type: objectType,
+    name: object.name,
+    status: object.status,
+    accountId: object.account_id,
+    campaignId: object.campaign_id ?? null,
+    adSetId: object.adset_id ?? null,
+  };
+}
+
+export async function postMetaObjectStatus(
+  objectId: string,
+  status: 'ACTIVE' | 'PAUSED',
+  token: string,
+  request: typeof fetch = fetch,
+): Promise<{ success: boolean }> {
   const url = new URL(`${META_API}/${objectId}`);
-  const res = await fetch(url.toString(), {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ status }),
-  });
-  const json = await res.json();
-  if (!res.ok) throw new Error(json?.error?.message || `Meta API error ${res.status}`);
-  return json as { success: boolean };
+  let response: Response;
+  try {
+    response = await request(url.toString(), {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status }),
+    });
+  } catch (error: unknown) {
+    throw new MetaStatusMutationError(
+      error instanceof Error ? error.message : 'Meta status request transport failed',
+      'AMBIGUOUS_EXTERNAL_STATE',
+    );
+  }
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new MetaStatusMutationError('Meta returned an unreadable mutation response', 'AMBIGUOUS_EXTERNAL_STATE', response.status);
+  }
+  if (!response.ok) {
+    const message = typeof payload === 'object' && payload && 'error' in payload
+      ? String((payload as { error?: { message?: string } }).error?.message ?? `Meta API rejected status mutation (${response.status})`)
+      : `Meta API rejected status mutation (${response.status})`;
+    const certainty = response.status >= 400 && response.status < 500
+      ? 'DEFINITE_REJECTION'
+      : 'AMBIGUOUS_EXTERNAL_STATE';
+    throw new MetaStatusMutationError(message, certainty, response.status);
+  }
+  if ((payload as { success?: unknown })?.success !== true) {
+    throw new MetaStatusMutationError('Meta response did not confirm status mutation success', 'AMBIGUOUS_EXTERNAL_STATE', response.status);
+  }
+  return { success: true };
 }
 
 export function getInsights(object: MetaCampaign | MetaAdSet | MetaAd): MetaInsights | undefined {
