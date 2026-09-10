@@ -171,6 +171,27 @@ interface FunnelDiagnosisResult {
   automationPolicy: { mode: 'ADVICE_ONLY'; actionTaken: false };
 }
 
+type CreativeEvidenceState = 'NOT_ENOUGH_DATA' | 'UNLABELED' | 'COLLECTING_DATA' | 'NOT_COMPARABLE' | 'COMPARABLE' | 'LEADING_SIGNAL' | 'LAGGING_SIGNAL' | 'INCONCLUSIVE';
+interface CreativeLabel {
+  accountId: string; adId: string; creativeId: string | null; originalAdName: string; currentAdName: string;
+  angle: string; hook: string; concept: string; format: string; creatorType: string; cta: string; offer: string;
+  notes?: string; productIdentity?: string; testGroup?: string; createdAt: string; updatedAt: string;
+}
+interface CreativeMatrixItem {
+  adId: string; creativeId: string | null; adName: string; campaignId: string; campaignName: string;
+  label: CreativeLabel | null; metrics: { spend: number; impressions: number; clicks: number; landingPageViews: number; addToCart: number; initiateCheckout: number; purchases: number; purchaseValue: number; outboundCtr: number | null; cpa: number | null; roas: number | null; frequency: number | null };
+  state: CreativeEvidenceState; confidence: 'NONE' | 'LOW' | 'MEDIUM'; reasons: string[];
+  evidence: { metric: string; value: number; comparatorValue: number; comparatorAdName: string; relativeDifference: number; explanation: string } | null;
+  diagnosisAnnotation: string | null;
+}
+interface CreativeMatrix {
+  state: CreativeEvidenceState; trackingStatus: TrackingHealthStatus; trackingNote: string;
+  coverage: { total: number; labeled: number; unlabeled: number };
+  cells: Array<{ id: string; basis: 'DECLARED_TEST_GROUP' | 'CAMPAIGN_PRODUCT'; name: string; state: CreativeEvidenceState; confidence: 'NONE' | 'LOW' | 'MEDIUM'; comparable: boolean; comparisonMode: 'CONVERSION' | 'UPPER_FUNNEL' | 'NONE'; confounders: string[]; items: CreativeMatrixItem[] }>;
+  ungrouped: CreativeMatrixItem[]; evaluatedAt: string; phaseBoundary: string;
+  automationPolicy: { mode: 'ADVICE_ONLY'; actionTaken: false };
+}
+
 interface Analysis {
   account_health: 'good' | 'warning' | 'critical';
   health_reason: string;
@@ -207,6 +228,10 @@ export default function AdManagerPage() {
   const [campaignDiagnoses, setCampaignDiagnoses] = useState<Record<string, FunnelDiagnosisResult>>({});
   const [diagnosisEvaluating, setDiagnosisEvaluating] = useState(false);
   const [diagnosisError, setDiagnosisError] = useState('');
+  const [creativeMatrix, setCreativeMatrix] = useState<CreativeMatrix | null>(null);
+  const [creativeLabels, setCreativeLabels] = useState<Record<string, CreativeLabel>>({});
+  const [matrixEvaluating, setMatrixEvaluating] = useState(false);
+  const [matrixError, setMatrixError] = useState('');
   const [toggling, setToggling] = useState<Record<string, boolean>>({});
 
   // Ad sets
@@ -231,11 +256,12 @@ export default function AdManagerPage() {
 
   const loadCampaigns = useCallback(async (preset: DatePreset) => {
     try {
-      const [res, diagnosisRes] = await Promise.all([
+      const [res, diagnosisRes, matrixRes] = await Promise.all([
         fetch(`/api/meta/campaigns?date_preset=${preset}`),
         fetch(`/api/meta/funnel-diagnosis?date_preset=${preset}&limit=30`),
+        fetch(`/api/meta/creative-matrix?date_preset=${preset}`),
       ]);
-      const [data, diagnosisData] = await Promise.all([res.json(), diagnosisRes.json()]);
+      const [data, diagnosisData, matrixData] = await Promise.all([res.json(), diagnosisRes.json(), matrixRes.json()]);
       if (!res.ok) {
         setError(data.error || 'Failed to load campaigns');
         setCampaigns([]);
@@ -247,6 +273,10 @@ export default function AdManagerPage() {
         const currentCampaigns = (diagnosisData.current?.campaigns ?? []) as FunnelDiagnosisResult[];
         setAccountDiagnosis(diagnosisData.current?.account ?? null);
         setCampaignDiagnoses(Object.fromEntries(currentCampaigns.map(item => [item.scope.id, item])));
+      }
+      if (matrixRes.ok) {
+        setCreativeMatrix(matrixData.matrix ?? null);
+        setCreativeLabels(Object.fromEntries(((matrixData.labels ?? []) as CreativeLabel[]).map(item => [item.adId, item])));
       }
     } catch {
       setError(tx("Network error — could not reach the server"));
@@ -336,6 +366,27 @@ export default function AdManagerPage() {
     } finally {
       setDiagnosisEvaluating(false);
     }
+  }
+
+  async function evaluateCreativeMatrix() {
+    setMatrixEvaluating(true);
+    setMatrixError('');
+    try {
+      const res = await fetch(`/api/meta/creative-matrix?date_preset=${datePreset}`, { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Creative matrix evaluation failed');
+      setCreativeMatrix(data.matrix ?? null);
+      setCreativeLabels(Object.fromEntries(((data.labels ?? []) as CreativeLabel[]).map(item => [item.adId, item])));
+    } catch (matrixEvaluationError: unknown) {
+      setMatrixError(matrixEvaluationError instanceof Error ? matrixEvaluationError.message : 'Creative matrix evaluation failed');
+    } finally {
+      setMatrixEvaluating(false);
+    }
+  }
+
+  function creativeLabelSaved(label: CreativeLabel) {
+    setCreativeLabels(current => ({ ...current, [label.adId]: label }));
+    void evaluateCreativeMatrix();
   }
 
   async function toggleCampaign(campaign: Campaign) {
@@ -536,6 +587,7 @@ export default function AdManagerPage() {
         error={diagnosisError}
         onEvaluate={() => void evaluateFunnel()}
       />
+      <CreativeMatrixCard matrix={creativeMatrix} evaluating={matrixEvaluating} error={matrixError} onEvaluate={() => void evaluateCreativeMatrix()} />
 
       {/* AI Insights card */}
       <div style={{
@@ -714,6 +766,8 @@ export default function AdManagerPage() {
               togglingObject={(id) => !!toggling[id]}
               campaignAlerts={alerts.filter(a => a.campaign_id === campaign.id)}
               diagnosis={campaignDiagnoses[campaign.id] ?? null}
+              creativeLabels={creativeLabels}
+              onCreativeLabelSaved={creativeLabelSaved}
               onEconomicsSaved={() => refreshCampaigns()}
             />
           ))}
@@ -725,6 +779,77 @@ export default function AdManagerPage() {
 }
 
 // ─── Sub-components ──────────────────────────────────────────────────────────
+
+function creativeStateStyle(state: CreativeEvidenceState) {
+  if (state === 'LEADING_SIGNAL') return { color: 'var(--success)', bg: 'rgba(52,211,153,.08)' };
+  if (state === 'LAGGING_SIGNAL' || state === 'NOT_COMPARABLE') return { color: 'var(--warning)', bg: 'rgba(251,191,36,.08)' };
+  return { color: 'var(--text-muted)', bg: 'var(--surface-2)' };
+}
+
+function CreativeMatrixCard({ matrix, evaluating, error, onEvaluate }: {
+  matrix: CreativeMatrix | null; evaluating: boolean; error: string; onEvaluate: () => void;
+}) {
+  const [stateFilter, setStateFilter] = useState<'ALL' | CreativeEvidenceState>('ALL');
+  const [groupFilter, setGroupFilter] = useState<'ALL' | 'DECLARED_TEST_GROUP' | 'CAMPAIGN_PRODUCT'>('ALL');
+  const cells = (matrix?.cells ?? []).filter(cell =>
+    (stateFilter === 'ALL' || cell.state === stateFilter || cell.items.some(item => item.state === stateFilter))
+    && (groupFilter === 'ALL' || cell.basis === groupFilter));
+  const style = creativeStateStyle(matrix?.state ?? 'NOT_ENOUGH_DATA');
+  return (
+    <div style={{ marginBottom: 20, border: `1px solid ${style.color}`, borderRadius: 12, overflow: 'hidden', background: 'var(--surface)' }}>
+      <div style={{ padding: '14px 18px', display: 'flex', justifyContent: 'space-between', gap: 12, background: style.bg }}>
+        <div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <strong style={{ fontSize: 14 }}>Creative Testing Matrix</strong>
+            <span style={{ color: style.color, fontWeight: 800, fontSize: 10 }}>{(matrix?.state ?? 'NOT_ENOUGH_DATA').replaceAll('_', ' ')}</span>
+            <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>ADVICE ONLY · NO ACTION TAKEN</span>
+          </div>
+          <div style={{ marginTop: 4, fontSize: 11, color: 'var(--text-muted)' }}>
+            {matrix ? `${matrix.coverage.labeled}/${matrix.coverage.total} labeled · ${matrix.coverage.unlabeled} unlabeled · tracking ${matrix.trackingStatus}` : 'Evaluate after ads exist, then add explicit manual labels in the campaign → ad drill-down.'}
+          </div>
+        </div>
+        <button className="s-btn s-btn-accent-outline s-btn-sm" disabled={evaluating} onClick={onEvaluate}>
+          {evaluating ? 'Evaluating...' : matrix ? 'Refresh Matrix' : 'Evaluate Matrix'}
+        </button>
+      </div>
+      <div style={{ padding: '12px 18px', borderTop: '1px solid var(--border)' }}>
+        <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{matrix?.trackingNote ?? 'No persisted matrix yet.'}</div>
+        {error && <div style={{ color: 'var(--danger)', fontSize: 11, marginTop: 6 }}>{error}</div>}
+        {matrix && matrix.coverage.total === 0 && <div className="s-empty" style={{ marginTop: 10 }}><div className="s-empty-desc">Meta is reachable, but this account has no ads in the selected period. No labels or performance were invented.</div></div>}
+        {matrix && matrix.coverage.total > 0 && (
+          <>
+            <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+              <select className="s-input" value={stateFilter} onChange={event => setStateFilter(event.target.value as typeof stateFilter)}>
+                <option value="ALL">All evidence states</option>
+                {(['NOT_ENOUGH_DATA', 'UNLABELED', 'COLLECTING_DATA', 'NOT_COMPARABLE', 'COMPARABLE', 'LEADING_SIGNAL', 'LAGGING_SIGNAL', 'INCONCLUSIVE'] as CreativeEvidenceState[]).map(state => <option key={state}>{state}</option>)}
+              </select>
+              <select className="s-input" value={groupFilter} onChange={event => setGroupFilter(event.target.value as typeof groupFilter)}>
+                <option value="ALL">All grouping bases</option><option value="DECLARED_TEST_GROUP">Declared test group</option><option value="CAMPAIGN_PRODUCT">Campaign + product</option>
+              </select>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
+              {cells.map(cell => (
+                <div key={cell.id} style={{ border: '1px solid var(--border)', borderRadius: 8, padding: 10 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                    <strong style={{ fontSize: 12 }}>{cell.name}</strong>
+                    <span style={{ fontSize: 10, color: creativeStateStyle(cell.state).color }}>{cell.state.replaceAll('_', ' ')} · {cell.comparisonMode.replaceAll('_', ' ')} · {cell.confidence}</span>
+                  </div>
+                  {cell.confounders.length > 0 && <div style={{ marginTop: 4, fontSize: 10, color: 'var(--warning)' }}>{cell.confounders.join(' ')}</div>}
+                  <div style={{ overflowX: 'auto', marginTop: 7 }}><table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 10 }}><thead><tr style={{ color: 'var(--text-muted)', textAlign: 'left' }}><th>Ad / labels</th><th>State</th><th>Spend</th><th>Imp.</th><th>Clicks / CTR</th><th>LPV · ATC · CO</th><th>Purchases</th><th>CPA / ROAS</th></tr></thead><tbody>
+                    {cell.items.map(item => <tr key={item.adId} style={{ borderTop: '1px solid var(--border)' }}><td style={{ padding: '6px 4px' }}><strong>{item.adName}</strong><div style={{ color: 'var(--text-muted)' }}>{item.label ? `${item.label.angle} · ${item.label.hook} · ${item.label.format}` : 'UNLABELED'}</div></td><td style={{ color: creativeStateStyle(item.state).color }}>{item.state.replaceAll('_', ' ')}<div>{item.confidence}</div></td><td>${item.metrics.spend.toFixed(2)}</td><td>{item.metrics.impressions.toLocaleString()}</td><td>{item.metrics.clicks} / {item.metrics.outboundCtr == null ? '—' : `${(item.metrics.outboundCtr * 100).toFixed(2)}%`}</td><td>{item.metrics.landingPageViews} · {item.metrics.addToCart} · {item.metrics.initiateCheckout}</td><td>{item.metrics.purchases}</td><td>{item.metrics.cpa == null ? '—' : `$${item.metrics.cpa.toFixed(2)}`} / {item.metrics.roas == null ? '—' : `${item.metrics.roas.toFixed(2)}x`}<div style={{ maxWidth: 260, color: 'var(--text-muted)' }}>{item.evidence?.explanation ?? item.reasons[0]}</div></td></tr>)}
+                  </tbody></table></div>
+                </div>
+              ))}
+              {matrix.ungrouped.length > 0 && <div style={{ border: '1px solid var(--border)', borderRadius: 8, padding: 10, fontSize: 11 }}><strong>Unlabeled ads ({matrix.ungrouped.length})</strong><div style={{ color: 'var(--text-muted)', marginTop: 4 }}>{matrix.ungrouped.map(item => item.adName).join(' · ')}</div></div>}
+              {cells.length === 0 && matrix.ungrouped.length === 0 && <div style={{ color: 'var(--text-muted)', fontSize: 11 }}>No test cells match these filters.</div>}
+            </div>
+          </>
+        )}
+        {matrix && <div style={{ marginTop: 9, fontSize: 10, color: 'var(--text-muted)' }}>{matrix.phaseBoundary}</div>}
+      </div>
+    </div>
+  );
+}
 
 function TrackingHealthCard({ snapshot, syncing, onSync }: { snapshot: TrackingHealthSnapshot | null; syncing: boolean; onSync: () => void }) {
   const style = {
@@ -957,7 +1082,7 @@ function CampaignCard({
   expanded, onToggleExpand,
   adsets, ads, adsetsLoading, adsetsError,
   onToggleAdSet, onToggleAd, togglingObject,
-  campaignAlerts, diagnosis, onEconomicsSaved,
+  campaignAlerts, diagnosis, creativeLabels, onCreativeLabelSaved, onEconomicsSaved,
 }: {
   campaign: Campaign;
   toggling: boolean;
@@ -973,6 +1098,8 @@ function CampaignCard({
   togglingObject: (id: string) => boolean;
   campaignAlerts: Alert[];
   diagnosis: FunnelDiagnosisResult | null;
+  creativeLabels: Record<string, CreativeLabel>;
+  onCreativeLabelSaved: (label: CreativeLabel) => void;
   onEconomicsSaved: () => void;
 }) {
   const { tx } = useTranslation();
@@ -1108,6 +1235,8 @@ function CampaignCard({
                   onToggle={() => onToggleAdSet(adset)}
                   onToggleAd={onToggleAd}
                   togglingObject={togglingObject}
+                  creativeLabels={creativeLabels}
+                  onCreativeLabelSaved={onCreativeLabelSaved}
                 />
               ))}
               {(ads ?? []).filter(ad => !ad.adset_id || !adsets.some(adset => adset.id === ad.adset_id)).map(ad => (
@@ -1116,6 +1245,8 @@ function CampaignCard({
                   ad={ad}
                   toggling={togglingObject(ad.id)}
                   onToggle={() => onToggleAd(ad)}
+                  label={creativeLabels[ad.id] ?? null}
+                  onLabelSaved={onCreativeLabelSaved}
                 />
               ))}
             </div>
@@ -1331,13 +1462,15 @@ function MiniEconomics({ label, value }: { label: string; value: string }) {
   );
 }
 
-function AdSetRow({ adset, ads, toggling, onToggle, onToggleAd, togglingObject }: {
+function AdSetRow({ adset, ads, toggling, onToggle, onToggleAd, togglingObject, creativeLabels, onCreativeLabelSaved }: {
   adset: AdSet;
   ads: Ad[];
   toggling: boolean;
   onToggle: () => void;
   onToggleAd: (ad: Ad) => void;
   togglingObject: (id: string) => boolean;
+  creativeLabels: Record<string, CreativeLabel>;
+  onCreativeLabelSaved: (label: CreativeLabel) => void;
 }) {
   const { tx } = useTranslation();
   const isActive = adset.status === 'ACTIVE';
@@ -1417,6 +1550,8 @@ function AdSetRow({ adset, ads, toggling, onToggle, onToggleAd, togglingObject }
               ad={ad}
               toggling={togglingObject(ad.id)}
               onToggle={() => onToggleAd(ad)}
+              label={creativeLabels[ad.id] ?? null}
+              onLabelSaved={onCreativeLabelSaved}
             />
           ))}
         </div>
@@ -1425,11 +1560,40 @@ function AdSetRow({ adset, ads, toggling, onToggle, onToggleAd, togglingObject }
   );
 }
 
-function AdRow({ ad, toggling, onToggle }: { ad: Ad; toggling: boolean; onToggle: () => void }) {
+const CREATIVE_LABEL_FIELDS = [
+  ['angle', 'Angle'], ['hook', 'Hook'], ['concept', 'Concept'], ['format', 'Format'],
+  ['creatorType', 'Creator type'], ['cta', 'CTA'], ['offer', 'Offer'],
+] as const;
+
+function AdRow({ ad, toggling, onToggle, label, onLabelSaved }: {
+  ad: Ad; toggling: boolean; onToggle: () => void; label: CreativeLabel | null; onLabelSaved: (label: CreativeLabel) => void;
+}) {
   const { tx } = useTranslation();
   const isActive = ad.status === 'ACTIVE';
   const roas = Number.parseFloat(ad.roas);
   const roasColor = roas >= 2 ? 'var(--success)' : roas >= 1 ? 'var(--warning)' : roas === 0 ? 'var(--text-muted)' : 'var(--danger)';
+  const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [labelError, setLabelError] = useState('');
+  const [form, setForm] = useState<Record<string, string>>({});
+  function openLabels() {
+    setForm(Object.fromEntries([...CREATIVE_LABEL_FIELDS.map(([key]) => [key, label?.[key] ?? '']),
+      ['productIdentity', label?.productIdentity ?? ''], ['testGroup', label?.testGroup ?? ''], ['notes', label?.notes ?? '']]));
+    setLabelError(''); setEditing(true);
+  }
+  async function saveLabels() {
+    if (CREATIVE_LABEL_FIELDS.some(([key]) => !form[key]?.trim())) { setLabelError('Complete all seven taxonomy fields. Labels are manual and are never inferred.'); return; }
+    setSaving(true); setLabelError('');
+    try {
+      const res = await fetch('/api/meta/creative-matrix', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+        adId: ad.id, creativeId: ad.creative?.id ?? null, adName: ad.name, taxonomy: form,
+      }) });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.details?.join(', ') || data.error || 'Could not save labels');
+      onLabelSaved(data.label as CreativeLabel); setEditing(false);
+    } catch (saveError: unknown) { setLabelError(saveError instanceof Error ? saveError.message : 'Could not save labels'); }
+    finally { setSaving(false); }
+  }
 
   return (
     <div style={{ background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, padding: 12 }}>
@@ -1453,7 +1617,9 @@ function AdRow({ ad, toggling, onToggle }: { ad: Ad; toggling: boolean; onToggle
                 {tx("Landing page")}
               </a>
             )}
+            <span style={{ color: label ? 'var(--success)' : 'var(--warning)', fontSize: 10 }}>{label ? 'LABELED' : 'UNLABELED'}</span>
           </div>
+          {label && <div style={{ marginTop: 4, fontSize: 9, color: 'var(--text-muted)' }}>{label.angle} · {label.hook} · {label.concept} · {label.format} · {label.creatorType} · {label.cta} · {label.offer}</div>}
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(58px, 1fr))', gap: 6 }}>
           <MiniMetric label={tx("Spend")} value={`$${ad.spend}`} />
@@ -1462,10 +1628,24 @@ function AdRow({ ad, toggling, onToggle }: { ad: Ad; toggling: boolean; onToggle
           <MiniMetric label="CPA" value={ad.cpa === '0.00' ? '—' : `$${ad.cpa}`} />
           <MiniMetric label="ROAS" value={roas === 0 ? '—' : `${ad.roas}x`} color={roasColor} />
         </div>
-        <button onClick={onToggle} disabled={toggling} className="s-btn s-btn-secondary s-btn-xs">
-          {toggling ? '...' : isActive ? tx("Pause") : tx("Resume")}
-        </button>
+        <div style={{ display: 'flex', gap: 5 }}>
+          <button onClick={() => editing ? setEditing(false) : openLabels()} className="s-btn s-btn-accent-outline s-btn-xs">{editing ? 'Close labels' : label ? 'Edit labels' : 'Add labels'}</button>
+          <button onClick={onToggle} disabled={toggling} className="s-btn s-btn-secondary s-btn-xs">
+            {toggling ? '...' : isActive ? tx("Pause") : tx("Resume")}
+          </button>
+        </div>
       </div>
+      {editing && <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--border)' }}>
+        <div style={{ fontSize: 10, color: 'var(--text-muted)', marginBottom: 8 }}>Explicit manual taxonomy · no copy/thumbnail inference</div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(110px, 1fr))', gap: 7 }}>
+          {CREATIVE_LABEL_FIELDS.map(([key, fieldLabel]) => <label key={key} style={{ fontSize: 9, color: 'var(--text-muted)' }}>{fieldLabel}<input className="s-input w-full" maxLength={80} value={form[key] ?? ''} onChange={event => setForm(current => ({ ...current, [key]: event.target.value }))} /></label>)}
+          <label style={{ fontSize: 9, color: 'var(--text-muted)' }}>Product identity (recommended)<input className="s-input w-full" maxLength={80} value={form.productIdentity ?? ''} onChange={event => setForm(current => ({ ...current, productIdentity: event.target.value }))} /></label>
+          <label style={{ fontSize: 9, color: 'var(--text-muted)' }}>Declared test group<input className="s-input w-full" maxLength={80} value={form.testGroup ?? ''} onChange={event => setForm(current => ({ ...current, testGroup: event.target.value }))} /></label>
+          <label style={{ fontSize: 9, color: 'var(--text-muted)', gridColumn: 'span 2' }}>Notes<input className="s-input w-full" maxLength={500} value={form.notes ?? ''} onChange={event => setForm(current => ({ ...current, notes: event.target.value }))} /></label>
+        </div>
+        {labelError && <div style={{ color: 'var(--danger)', fontSize: 10, marginTop: 6 }}>{labelError}</div>}
+        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8 }}><button className="s-btn s-btn-primary s-btn-xs" disabled={saving} onClick={() => void saveLabels()}>{saving ? 'Saving...' : 'Save manual labels'}</button></div>
+      </div>}
     </div>
   );
 }

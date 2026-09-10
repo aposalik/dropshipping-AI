@@ -37,6 +37,7 @@ export interface MetaCampaign {
   id: string;
   name: string;
   status: string;
+  objective?: string;
   daily_budget?: string;
   insights?: { data: MetaInsights[] };
 }
@@ -116,6 +117,7 @@ export interface EnrichedCampaign extends EnrichedMetaMetrics {
   id: string;
   name: string;
   status: string;
+  objective?: string | null;
   daily_budget: string | null;
 }
 
@@ -231,7 +233,7 @@ export async function getCampaigns(
   const data = await metaFetch<{ data: MetaCampaign[] }>(
     `/act_${accountId}/campaigns`,
     {
-      fields: `id,name,status,daily_budget,${insightField(datePreset)}`,
+      fields: `id,name,status,objective,daily_budget,${insightField(datePreset)}`,
       limit: '100',
     },
     token,
@@ -367,6 +369,7 @@ export function enrichCampaign(campaign: MetaCampaign): EnrichedCampaign {
     id: campaign.id,
     name: campaign.name,
     status: campaign.status,
+    objective: campaign.objective ?? null,
     daily_budget: campaign.daily_budget ? (Number.parseInt(campaign.daily_budget, 10) / 100).toFixed(2) : null,
     ...enrichMetrics(getInsights(campaign)),
   };
