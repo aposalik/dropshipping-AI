@@ -292,11 +292,15 @@ export async function advanceWinningRun(
     }
     await replaceWinningCandidates(run.id, candidates);
     if (ads.length === 0) {
+      const triedTerms = persistedKeywords.slice(0, 8).join(', ');
+      const range = run.monthEnd && run.monthEnd !== run.month
+        ? `${run.month} → ${run.monthEnd}`
+        : run.month;
       return updateWinningRun(run.id, run.userId, {
         status: 'error', balance,
         keywords: persistedKeywords,
         semantic,
-        error: 'TrendTrack returned no ads after both semantic and deterministic niche searches for this market and first-seen range. The empty results were not cached.',
+        error: `TrendTrack returned 0 ads for niche "${run.niche}" in ${run.market} between ${range}. Tried search terms: ${triedTerms}. Suggestions: (1) widen the first-seen range to 2-3 months, (2) try a broader market like US, (3) rename the niche to something ad-copy uses (e.g. "kitchen", "cleaning", "travel", "fitness", "beauty", "pet care"). Nothing was cached; you can Resume after adjusting.`,
       });
     }
     return updateWinningRun(run.id, run.userId, {
