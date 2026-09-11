@@ -265,15 +265,26 @@ export default function NicheAutoPage() {
 
   async function runNow() {
     setMsg('Starting…');
-    const res = await fetch('/api/niche-scraper/auto', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'run-now' }),
-    });
-    const data = await res.json();
-    setMsg(res.ok
-      ? `Started: ${JSON.stringify(data.enqueue?.enqueued ?? data.enqueue?.skipped ?? '')}`
-      : (data.error ?? 'Could not start the run.'));
+    try {
+      const res = await fetch('/api/niche-scraper/auto', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'run-now' }),
+      });
+      // Parse defensively — a serverless timeout or non-JSON error page would
+      // otherwise throw "Unexpected end of JSON input" and hide the real cause.
+      const text = await res.text();
+      let data: { enqueue?: { enqueued?: unknown; skipped?: unknown }; error?: string } = {};
+      try { data = text ? JSON.parse(text) : {}; } catch { /* non-JSON body */ }
+
+      if (res.ok) {
+        setMsg(`Started: ${JSON.stringify(data.enqueue?.enqueued ?? data.enqueue?.skipped ?? 'queued')}`);
+      } else {
+        setMsg(data.error || `Could not start the run (HTTP ${res.status}).`);
+      }
+    } catch (e) {
+      setMsg(`Could not start the run: ${e instanceof Error ? e.message : 'network error'}`);
+    }
     await load(date);
   }
 

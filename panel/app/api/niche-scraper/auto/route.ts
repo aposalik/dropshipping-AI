@@ -147,7 +147,20 @@ export async function POST(req: NextRequest) {
           method: 'POST',
           headers: { authorization: `Bearer ${secret}` },
         });
-        return NextResponse.json({ ok: res.ok, enqueue: await res.json() });
+        // The enqueue route can, under a cold start or upstream error, return an
+        // empty or HTML body. Parse defensively so this route always answers with
+        // valid JSON instead of throwing and 500-ing with a non-JSON body (which
+        // is what surfaced as "Unexpected end of JSON input" in the UI).
+        const text = await res.text();
+        let enqueue: unknown = null;
+        try { enqueue = text ? JSON.parse(text) : null; } catch { enqueue = { raw: text.slice(0, 300) }; }
+        if (!res.ok) {
+          return NextResponse.json(
+            { error: `Enqueue failed (HTTP ${res.status})`, enqueue },
+            { status: 502 },
+          );
+        }
+        return NextResponse.json({ ok: true, enqueue });
       } catch (e) {
         return NextResponse.json({ error: (e as Error).message }, { status: 500 });
       }

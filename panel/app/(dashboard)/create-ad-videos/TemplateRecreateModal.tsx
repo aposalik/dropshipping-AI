@@ -61,8 +61,10 @@ export default function TemplateRecreateModal({
   const [productInputMode, setProductInputMode] = useState<'upload' | 'link'>('upload');
   const [selectedAvatar, setSelectedAvatar] = useState<Avatar | null>(null);
   const [editNotes, setEditNotes] = useState('');
-  const [imageModel, setImageModel] = useState(template.default_image_model ?? 'gemini-3.1-flash-image');
-  const [videoModel, setVideoModel] = useState(template.default_video_model ?? 'veo-3.1-fast');
+  // Defaults: GPT Image 2 for images, Grok Imagine 1.5 for video (per request).
+  // A template's own saved default still wins when present.
+  const [imageModel, setImageModel] = useState(template.default_image_model ?? 'gpt-image-2');
+  const [videoModel, setVideoModel] = useState(template.default_video_model ?? 'grok-imagine-video');
   const [countryCode, setCountryCode] = useState('US');
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [suggesting, setSuggesting] = useState(false);

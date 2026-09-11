@@ -51,8 +51,8 @@ export default function TemplateAddModal({
   const [category, setCategory] = useState('ugc');
   const [description, setDescription] = useState('');
   const [workflowJson, setWorkflowJson] = useState(STARTER_WORKFLOW);
-  const [defaultImageModel, setDefaultImageModel] = useState('gemini-3.1-flash-image');
-  const [defaultVideoModel, setDefaultVideoModel] = useState('veo-3.1-fast');
+  const [defaultImageModel, setDefaultImageModel] = useState('gpt-image-2');
+  const [defaultVideoModel, setDefaultVideoModel] = useState('grok-imagine-video');
   const [estimatedCostUsd, setEstimatedCostUsd] = useState<string>('2.50');
   const [durationSeconds, setDurationSeconds] = useState<string>('16');
 
