@@ -52,6 +52,8 @@ interface MyProduct {
   price: string;
   status: string;
   bodyHtml: string | null;
+  productType?: string | null;
+  tags?: string[];
 }
 
 // ---------- DEMO DATA ----------
@@ -305,7 +307,7 @@ export default function CreateAdVideosPage() {
         body: JSON.stringify({
           url,
           productData: inputMode === 'myproducts' && selectedMyProduct
-            ? { title: selectedMyProduct.title, image: selectedMyProduct.image, price: selectedMyProduct.price, storeDomain: selectedMyProduct.storeDomain, description: selectedMyProduct.bodyHtml ?? null }
+            ? { title: selectedMyProduct.title, image: selectedMyProduct.image, price: selectedMyProduct.price, storeDomain: selectedMyProduct.storeDomain, description: selectedMyProduct.bodyHtml ?? null, productType: selectedMyProduct.productType ?? null, tags: (selectedMyProduct.tags ?? []).join(', ') || null }
             : null,
         }),
       });

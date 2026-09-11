@@ -516,7 +516,13 @@ export default function ApiConnectionsPage() {
   }
 
   function spendForProvider(provider: string): number {
-    return usage?.byProvider.find(p => p.provider === provider)?.total ?? 0;
+    // Usage rows store 'claude' for the Anthropic connection, and 'google' for
+    // Gemini. Map the connection provider key to the usage provider key so the
+    // spend/remaining figures aren't stuck at $0.
+    const usageKey = provider === 'anthropic' ? 'claude'
+      : provider === 'gemini' ? 'google'
+      : provider;
+    return usage?.byProvider.find(p => p.provider === usageKey)?.total ?? 0;
   }
 
   const totalRemaining = connections.reduce((sum, conn) => {

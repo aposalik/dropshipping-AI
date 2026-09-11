@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { execute } from '@/lib/db';
-import { writeFile, mkdir } from 'fs/promises';
-import { join } from 'path';
 import { analyzeThemeZip } from '@/lib/theme-analyzer';
+import { writeTempZip, saveTemplateZipBase64 } from '@/lib/store-builder/theme-storage';
 
-const THEMES_DIR = join(process.cwd(), 'user-themes');
+export const maxDuration = 60;
+export const runtime = 'nodejs';
 
 interface TemplateRow {
   id: number;
@@ -39,8 +39,6 @@ export async function POST(req: NextRequest) {
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   try {
-    await mkdir(THEMES_DIR, { recursive: true });
-
     const formData = await req.formData();
     const file = formData.get('file') as File | null;
     if (!file || !file.name.endsWith('.zip')) {
@@ -50,17 +48,19 @@ export async function POST(req: NextRequest) {
     const displayName = (formData.get('name') as string | null)?.trim() || file.name.replace('.zip', '');
     const safeName = file.name.replace(/[^a-z0-9._-]/gi, '_');
     const zipFilename = `sb-${Date.now()}-${safeName}`;
-    const zipPath = join(THEMES_DIR, zipFilename);
 
-    const bytes = await file.arrayBuffer();
-    await writeFile(zipPath, Buffer.from(bytes));
+    const buffer = Buffer.from(await file.arrayBuffer());
+    // Write to /tmp for the synchronous analyze step (Vercel-writable).
+    const zipPath = await writeTempZip(zipFilename, buffer);
 
-    // Insert record as "analyzing"
+    // Insert record as "analyzing", then persist the ZIP bytes into the DB so
+    // later build/download invocations can read it on Vercel's stateless FS.
     const result = await execute(
       `INSERT INTO store_builder_templates (name, zip_filename, status) VALUES (?, ?, 'analyzing')`,
       [displayName, zipFilename]
     );
     const templateId = Number(result.lastInsertRowid);
+    await saveTemplateZipBase64(templateId, buffer);
 
     // Run analyzer synchronously (fast — no AI)
     try {

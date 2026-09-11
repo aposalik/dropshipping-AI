@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { getSettings } from '@/lib/db';
+import { createHash } from 'crypto';
 
 interface CloudinaryResource {
   public_id: string;
@@ -90,18 +91,38 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ error: 'Cloudinary credentials not configured in Settings' }, { status: 400 });
   }
 
-  const auth = Buffer.from(`${apiKey}:${apiSecret}`).toString('base64');
-  const url = `https://api.cloudinary.com/v1_1/${cloudName}/resources/${resource_type}?public_ids[]=${encodeURIComponent(public_id)}`;
+  // Use the signed Upload API destroy endpoint per resource_type. The previous
+  // Admin API path omitted the required delivery-type segment (/upload), so
+  // Cloudinary returned 200 with {"deleted":{"<id>":"not_found"}} and the asset
+  // was never removed. destroy returns {result:'ok'} | {result:'not found'},
+  // which we verify explicitly so the UI can't report a false success.
+  const type = resource_type === 'video' ? 'video' : 'image';
+  const timestamp = Math.round(Date.now() / 1000);
+  const paramsToSign = `public_id=${public_id}&timestamp=${timestamp}`;
+  const signature = createHash('sha1').update(paramsToSign + apiSecret).digest('hex');
 
-  const res = await fetch(url, {
-    method: 'DELETE',
-    headers: { Authorization: `Basic ${auth}` },
+  const form = new FormData();
+  form.append('public_id', public_id);
+  form.append('timestamp', String(timestamp));
+  form.append('api_key', apiKey);
+  form.append('signature', signature);
+
+  const res = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/${type}/destroy`, {
+    method: 'POST',
+    body: form,
   });
 
-  const data = await res.json() as { deleted?: Record<string, string>; error?: { message: string } };
+  const data = await res.json() as { result?: string; error?: { message: string } };
   if (!res.ok || data.error) {
     return NextResponse.json({ error: data.error?.message ?? 'Delete failed' }, { status: 500 });
   }
+  // result is 'ok' when destroyed, 'not found' when the asset didn't exist.
+  if (data.result !== 'ok' && data.result !== 'not found') {
+    return NextResponse.json(
+      { error: `Cloudinary did not confirm deletion (result: ${data.result ?? 'unknown'})` },
+      { status: 500 },
+    );
+  }
 
-  return NextResponse.json({ deleted: public_id });
+  return NextResponse.json({ deleted: public_id, result: data.result });
 }

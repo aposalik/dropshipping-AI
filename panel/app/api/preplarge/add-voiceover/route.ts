@@ -152,7 +152,7 @@ export async function POST(req: NextRequest) {
     const upData = await upRes.json();
     if (!upData.secure_url) throw new Error('Cloudinary upload failed');
 
-    await logUsage('openai', 'preplarge-voiceover', { tokensIn: narrationTR.length, tokensOut: 0 });
+    await logUsage('elevenlabs', 'preplarge-voiceover', { chars: narrationTR.length });
 
     return NextResponse.json({ url: upData.secure_url });
   } catch (e: any) {

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { getSetting } from '@/lib/db';
 import { getCampaigns, enrichCampaign } from '@/lib/meta-ads';
+import { logUsage } from '@/lib/usage';
 
 export async function POST() {
   const session = await getSession();
@@ -74,6 +75,11 @@ Return exactly this structure:
     if (!res.ok) {
       throw new Error(aiData?.error?.message || 'Claude API error');
     }
+
+    await logUsage('claude', 'meta-analyze', {
+      tokensIn: aiData?.usage?.input_tokens ?? 0,
+      tokensOut: aiData?.usage?.output_tokens ?? 0,
+    });
 
     const text: string = aiData.content?.[0]?.text ?? '{}';
     const cleaned = text

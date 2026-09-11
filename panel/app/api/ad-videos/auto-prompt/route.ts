@@ -56,6 +56,7 @@ RULES:
 - Decide exactly ${sceneCountHint} scenes. All scene durations must sum to approximately ${durationSec}s.
 - Each scene is a SEPARATE video clip (3–8 seconds each).
 - Scene types follow UGC structure: hook → problem → solution/product → proof/reaction → cta
+- PRODUCT ACCURACY (critical): Describe the product being used ONLY the way the DESCRIPTION states. Never invent an application area or body part. If the product is for the body, do NOT say hair or face; match the exact area. If the correct area/usage is not clear from the DESCRIPTION, keep it generic ("use the product", "apply as directed") rather than guessing a specific body part or surface — inventing the wrong area is worse than staying generic.
 - spokenLine: exactly what the person SAYS in that clip, in NATIVE ${language}. Natural, conversational. Just the words — no stage directions. Keep it short enough to say comfortably in the clip's duration.
 - visualPrompt: English description for Seedance AI video generation. MUST include:
   • Person appearance (use this verbatim: "${avatarDescription || 'a relatable everyday person'}")

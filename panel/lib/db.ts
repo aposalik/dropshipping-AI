@@ -678,6 +678,11 @@ const COLUMN_MIGRATIONS: { table: string; column: string; ddl: string }[] = [
   { table: 'trendtrack_winning_runs', column: 'research_month_end', ddl: 'TEXT' },
   { table: 'trendtrack_winning_runs', column: 'research_mode', ddl: "TEXT NOT NULL DEFAULT 'deep'" },
   { table: 'trendtrack_winning_runs', column: 'semantic_json', ddl: "TEXT NOT NULL DEFAULT '{}'" },
+  /* Store the uploaded theme ZIP bytes (base64) in the DB so Store Builder
+     works on Vercel's read-only/stateless serverless filesystem instead of
+     writing to process.cwd()/user-themes (which EROFS on write and ENOENT on
+     read across invocations). ~1MB ZIP → ~1.4MB base64, well within libsql. */
+  { table: 'store_builder_templates', column: 'zip_base64', ddl: 'TEXT' },
 ];
 
 async function migrate() {

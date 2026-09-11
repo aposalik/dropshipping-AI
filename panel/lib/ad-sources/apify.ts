@@ -1,4 +1,5 @@
 import { getSetting } from '@/lib/db';
+import { logApifyUsage } from '@/lib/usage';
 import {
   buildAdLibraryUrl, presenceUnknown,
   type AdSource, type SearchRequest, type SearchJob, type JobStatus,
@@ -95,7 +96,14 @@ export async function readDataset(datasetId: string, limit: number): Promise<Raw
     `${API}/datasets/${datasetId}/items?token=${encodeURIComponent(t)}&limit=${limit}&clean=true`,
   );
   if (!res.ok) throw new Error(`Dataset fetch failed ${res.status}`);
-  return await res.json() as RawAd[];
+  const ads = await res.json() as RawAd[];
+  // The actor bills per scraped ad ($0.00075/item). Logging here captures every
+  // scrape (discovery, presence checks, market scans) at its real item count so
+  // Apify spend appears on the dashboard instead of being invisible.
+  if (Array.isArray(ads) && ads.length > 0) {
+    await logApifyUsage(`ad-scrape:${ads.length}-ads`, estimateUsd(ads.length));
+  }
+  return ads;
 }
 
 /* ─── Actor health check ─────────────────────────────────────────

@@ -1,7 +1,7 @@
 import { after, NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { execute } from '@/lib/db';
-import { join } from 'path';
+import { materializeTemplateZip } from '@/lib/store-builder/theme-storage';
 import { analyzeThemeZip, extractAllZipFiles } from '@/lib/theme-analyzer';
 import { applyPaletteToSchema, applyWaveCouplings, checkPaletteContrast, findUnmappedColorFields, type Palette } from '@/lib/palette';
 import { themeCreate, themeFilesUpsert, deleteTheme, type ThemeFileInput } from '@/lib/shopify-graphql';
@@ -12,9 +12,12 @@ import {
 } from '@/lib/copy-agent';
 import { fetchSupplierReviews, injectSupplierReviews } from '@/lib/supplier-reviews';
 
-export const maxDuration = 300;
-
-const THEMES_DIR = join(process.cwd(), 'user-themes');
+// Vercel Hobby caps serverless routes at 60s. The build pipeline legitimately
+// needs several minutes (sequential Claude copy generation + Shopify theme
+// import polling), so on Hobby it will be killed at ~60s and the build row
+// stays 'running'. Upgrade the Vercel project to Pro to lift this to 300s.
+export const maxDuration = 60;
+export const runtime = 'nodejs';
 
 interface BuildRow {
   id: number;
@@ -102,7 +105,8 @@ async function runBuild(build: BuildRow, template: TemplateRow, store: StoreRow,
       throw new Error(`Palette WCAG AA contrast gate failed — ${detail}. Fix the palette colors before building.`);
     }
 
-    const zipPath = join(THEMES_DIR, template.zip_filename);
+    // Materialize the template ZIP from the DB to a /tmp path (Vercel-safe).
+    const zipPath = await materializeTemplateZip(build.template_id);
 
     // ── Step 1: Analyze ZIP (spec cross-check + section order for wave coupling)
     await log(buildId, 'analyze', 'info', 'Analyzing master theme ZIP…');
