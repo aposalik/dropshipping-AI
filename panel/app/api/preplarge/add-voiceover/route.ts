@@ -2,12 +2,28 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { execute, getSettings } from '@/lib/db';
 import { logUsage } from '@/lib/usage';
-import { writeFile, unlink, mkdtemp, readFile, rmdir } from 'fs/promises';
+import { writeFile, unlink, mkdtemp, readFile, rmdir, access } from 'fs/promises';
 import { join } from 'path';
 import { tmpdir } from 'os';
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
+import ffmpegStatic from 'ffmpeg-static';
+import ffprobeStatic from 'ffprobe-static';
 
-export const maxDuration = 30;
+export const maxDuration = 60;
+export const runtime = 'nodejs';
+
+async function ffmpegPath(): Promise<string> {
+  if (ffmpegStatic) {
+    try { await access(ffmpegStatic as string); return ffmpegStatic as string; } catch {}
+  }
+  return 'ffmpeg';
+}
+async function ffprobePath(): Promise<string> {
+  if (ffprobeStatic?.path) {
+    try { await access(ffprobeStatic.path); return ffprobeStatic.path; } catch {}
+  }
+  return 'ffprobe';
+}
 
 const DEFAULT_VOICE_ID = 'pNInz6obpgDQGcFmaJgB';
 
@@ -71,10 +87,13 @@ export async function POST(req: NextRequest) {
     await writeFile(videoPath, videoBuffer);
 
     // 3. Get durations of both files, speed up audio if it's longer than the video
-    const getDuration = (path: string) => {
+    const ffmpegBin = await ffmpegPath();
+    const ffprobeBin = await ffprobePath();
+    const getDuration = (p: string) => {
       try {
-        const out = execSync(
-          `ffprobe -v error -show_entries format=duration -of csv=p=0 "${path}"`,
+        const out = execFileSync(
+          ffprobeBin,
+          ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', p],
           { timeout: 5000 },
         ).toString().trim();
         return parseFloat(out) || 0;
@@ -84,27 +103,24 @@ export async function POST(req: NextRequest) {
     const videoDur = getDuration(videoPath);
     const audioDur = getDuration(audioPath);
 
-    let ffmpegCmd: string;
+    const args: string[] = ['-y', '-i', videoPath, '-i', audioPath, '-c:v', 'copy'];
     if (audioDur > 0 && videoDur > 0 && audioDur > videoDur * 1.05) {
-      // Audio is longer — speed it up to fit the video duration
-      // atempo only accepts 0.5–2.0, chain filters for larger ratios
+      // Audio is longer — speed it up to fit the video duration.
+      // atempo only accepts 0.5–2.0, chain filters for larger ratios.
       const ratio = audioDur / videoDur;
       let atempoFilter: string;
       if (ratio <= 2.0) {
         atempoFilter = `atempo=${ratio.toFixed(3)}`;
       } else {
-        // Chain two atempo filters for ratios > 2 (e.g. 3x = atempo=2.0,atempo=1.5)
         const first = 2.0;
         const second = Math.min(ratio / first, 2.0);
         atempoFilter = `atempo=${first},atempo=${second.toFixed(3)}`;
       }
-      ffmpegCmd = `ffmpeg -y -i "${videoPath}" -i "${audioPath}" -c:v copy -filter:a "${atempoFilter}" -c:a aac -b:a 128k -map 0:v:0 -map 1:a:0 -shortest "${outputPath}"`;
-    } else {
-      // Audio fits or is shorter — just overlay
-      ffmpegCmd = `ffmpeg -y -i "${videoPath}" -i "${audioPath}" -c:v copy -c:a aac -b:a 128k -map 0:v:0 -map 1:a:0 -shortest "${outputPath}"`;
+      args.push('-filter:a', atempoFilter);
     }
+    args.push('-c:a', 'aac', '-b:a', '128k', '-map', '0:v:0', '-map', '1:a:0', '-shortest', outputPath);
 
-    execSync(ffmpegCmd, { timeout: 15000 });
+    execFileSync(ffmpegBin, args, { timeout: 55_000 });
 
     // 4. Upload to Cloudinary
     const cloudName = settings['cloudinary_cloud_name'];

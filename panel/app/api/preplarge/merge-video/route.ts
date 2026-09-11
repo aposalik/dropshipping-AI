@@ -1,10 +1,22 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { execute, getSettings } from '@/lib/db';
-import { writeFile, unlink, mkdtemp } from 'fs/promises';
+import { writeFile, unlink, mkdtemp, access } from 'fs/promises';
 import { join } from 'path';
 import { tmpdir } from 'os';
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
+import ffmpegStatic from 'ffmpeg-static';
+
+export const maxDuration = 60;
+export const runtime = 'nodejs';
+
+async function ffmpegPath(): Promise<string> {
+  if (ffmpegStatic) {
+    try { await access(ffmpegStatic as string); return ffmpegStatic as string; }
+    catch { /* fall through */ }
+  }
+  return 'ffmpeg';
+}
 
 export async function POST(req: NextRequest) {
   const session = await getSession();
@@ -34,11 +46,15 @@ export async function POST(req: NextRequest) {
     const concatFile = join(workDir, 'concat.txt');
     await writeFile(concatFile, concatContent);
 
-    // Merge with ffmpeg
+    // Merge with ffmpeg (bundled ffmpeg-static so Vercel serverless has a binary).
     const outputPath = join(workDir, 'output.mp4');
-    execSync(
-      `ffmpeg -y -f concat -safe 0 -i "${concatFile}" -c:v libx264 -preset fast -crf 23 -c:a aac -b:a 128k "${outputPath}"`,
-      { timeout: 120000 }
+    const bin = await ffmpegPath();
+    execFileSync(
+      bin,
+      ['-y', '-f', 'concat', '-safe', '0', '-i', concatFile,
+       '-c:v', 'libx264', '-preset', 'fast', '-crf', '23',
+       '-c:a', 'aac', '-b:a', '128k', outputPath],
+      { timeout: 55_000 }
     );
 
     // Upload to Cloudinary

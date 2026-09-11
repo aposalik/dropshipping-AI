@@ -6,6 +6,12 @@ import { createHash } from 'crypto';
 import { promises as fs } from 'fs';
 import path from 'path';
 import os from 'os';
+import ffmpegStatic from 'ffmpeg-static';
+import ffprobeStatic from 'ffprobe-static';
+
+// Vercel Hobby caps serverless routes at 60s; leave headroom for the response.
+export const maxDuration = 60;
+export const runtime = 'nodejs';
 
 async function uploadMergedToCloudinary(
   buffer: Buffer,
@@ -39,22 +45,47 @@ async function fetchToBuffer(url: string): Promise<Buffer> {
   return Buffer.from(ab);
 }
 
-// ffmpeg-full has libfreetype (needed for drawtext); standard Homebrew bottle does not.
-// Fall back to the standard binary if ffmpeg-full isn't available.
+// Resolution order:
+//   1. ffmpeg-full via Homebrew on developer macOS (libfreetype for drawtext).
+//   2. ffmpeg-static npm package (bundled prebuilt binary, works on Vercel).
+//   3. bare "ffmpeg" on $PATH (last-resort dev fallback).
+// Vercel has no system ffmpeg, so #2 is what makes production work.
 async function resolveFfmpegBin(): Promise<string> {
   const full = '/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg';
   try {
     await fs.access(full);
     return full;
-  } catch {
-    return 'ffmpeg';
+  } catch { /* fall through */ }
+  if (ffmpegStatic) {
+    try {
+      await fs.access(ffmpegStatic as string);
+      return ffmpegStatic as string;
+    } catch { /* fall through */ }
   }
+  return 'ffmpeg';
+}
+
+async function resolveFfprobeBin(): Promise<string> {
+  const bundled = ffprobeStatic?.path;
+  if (bundled) {
+    try {
+      await fs.access(bundled);
+      return bundled;
+    } catch { /* fall through */ }
+  }
+  return 'ffprobe';
 }
 
 let _ffmpegBin: string | null = null;
 async function ffmpegBin() {
   if (!_ffmpegBin) _ffmpegBin = await resolveFfmpegBin();
   return _ffmpegBin;
+}
+
+let _ffprobeBin: string | null = null;
+async function ffprobeBin() {
+  if (!_ffprobeBin) _ffprobeBin = await resolveFfprobeBin();
+  return _ffprobeBin;
 }
 
 function runFfmpeg(bin: string, args: string[], timeoutMs = 5 * 60 * 1000): Promise<void> {
@@ -73,8 +104,9 @@ function runFfmpeg(bin: string, args: string[], timeoutMs = 5 * 60 * 1000): Prom
 }
 
 async function getVideoDuration(videoPath: string): Promise<number> {
+  const bin = await ffprobeBin();
   return new Promise((resolve, reject) => {
-    const proc = spawn('ffprobe', [
+    const proc = spawn(bin, [
       '-v', 'error',
       '-show_entries', 'format=duration',
       '-of', 'default=noprint_wrappers=1:nokey=1',

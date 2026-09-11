@@ -2,7 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { execute, getSettings } from '@/lib/db';
 
-export const maxDuration = 300; // allow up to 5 min for large video downloads + Google File API processing
+// Vercel Hobby caps this at 60s regardless of a higher declaration; keep the
+// declaration honest so timeouts fail with a clear budget message. Long jobs
+// need to move to Pro or an async worker.
+export const maxDuration = 60;
 
 const ANALYSIS_PROMPT = `You are a viral UGC ad analyst. Analyze this video and return a JSON scene breakdown so we can recreate its structure for a different product.
 
