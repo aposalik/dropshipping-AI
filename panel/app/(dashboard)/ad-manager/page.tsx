@@ -7,6 +7,7 @@ import RecommendationCenter from '@/components/ad-manager/RecommendationCenter';
 import SafeActionModal, { type ConfirmedSafeActionRequest, type SafeActionTarget } from '@/components/ad-manager/SafeActionModal';
 import SafeActionCenter from '@/components/ad-manager/SafeActionCenter';
 import AutoOptimizerCenter from '@/components/ad-manager/AutoOptimizerCenter';
+import SetupHelpModal, { useSetupHelpAutoOpen } from '@/components/ad-manager/SetupHelpModal';
 
 type DatePreset = 'today' | 'last_7d' | 'last_30d';
 
@@ -238,6 +239,7 @@ export default function AdManagerPage() {
   const [matrixError, setMatrixError] = useState('');
   const [safeActionTarget, setSafeActionTarget] = useState<SafeActionTarget | null>(null);
   const [safeActionLogRefresh, setSafeActionLogRefresh] = useState(0);
+  const [setupHelpOpen, openSetupHelp, closeSetupHelp] = useSetupHelpAutoOpen();
 
   // Ad sets
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -498,6 +500,14 @@ export default function AdManagerPage() {
       {/* Header */}
       <div className="flex justify-end items-start mb-7">
         <div className="flex gap-1.5 items-center">
+          <button
+            onClick={openSetupHelp}
+            className="s-btn s-btn-secondary s-btn-sm"
+            title={tx("Step-by-step setup guide")}
+            aria-label={tx("Open setup help")}
+          >
+            ? {tx("Setup Help")}
+          </button>
           <Link href="/ad-manager/create" className="s-btn s-btn-primary no-underline"><StaticText text={"+ New Campaign"} /></Link>
           {(['today', 'last_7d', 'last_30d'] as DatePreset[]).map(p => (
             <button key={p} onClick={() => selectDatePreset(p)} className="s-pill" data-active={datePreset === p}>
@@ -729,6 +739,7 @@ export default function AdManagerPage() {
         onClose={() => { setSafeActionTarget(null); setSafeActionLogRefresh(value => value + 1); }}
         onConfirmedSuccess={applyConfirmedSafeAction}
       />}
+      <SetupHelpModal open={setupHelpOpen} onClose={closeSetupHelp} />
     </div>
   );
 }

@@ -202,6 +202,9 @@
     "appearance": "Appearance"
   },
   "staticUi": {
+    "Setup Help": "Setup Help",
+    "Step-by-step setup guide": "Step-by-step setup guide",
+    "Open setup help": "Open setup help",
     "Campaign Created": "Campaign Created",
     "Everything is set to": "Everything is set to",
     ". Review your campaign in Ads Manager, then activate when you're ready.": ". Review your campaign in Ads Manager, then activate when you're ready.",

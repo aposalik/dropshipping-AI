@@ -202,6 +202,9 @@
     "appearance": "Görünüm"
   },
   "staticUi": {
+    "Setup Help": "Kurulum Yardımı",
+    "Step-by-step setup guide": "Adım adım kurulum rehberi",
+    "Open setup help": "Kurulum yardımını aç",
     "Campaign Created": "Kampanya Oluşturuldu",
     "Everything is set to": "Her şey",
     ". Review your campaign in Ads Manager, then activate when you're ready.": "olarak ayarlandı. Kampanyanızı Reklam Yöneticisi'nde inceleyin, hazır olduğunuzda etkinleştirin.",
