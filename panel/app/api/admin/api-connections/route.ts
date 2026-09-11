@@ -34,17 +34,26 @@ export async function GET() {
   `);
   const rows = result.rows as unknown as ApiConnectionRow[];
 
-  try {
-    const connections = rows.map(({ api_key, ...row }) => {
-      const plaintext = row.provider === 'trendtrack'
+  // Never let one un-decryptable row poison the whole list. A row encrypted
+  // in a different environment (local dev fallback, rotated JWT_SECRET, or
+  // manual DB edit) is surfaced with a sentinel mask so the operator can
+  // delete or replace it from the UI.
+  const connections = rows.map(({ api_key, ...row }) => {
+    let plaintext: string | null = null;
+    let unreadable = false;
+    try {
+      plaintext = row.provider === 'trendtrack'
         ? decryptApiConnectionSecret(api_key)
         : api_key;
-      return { ...row, api_key_masked: maskApiConnectionSecret(plaintext) };
-    });
-    return NextResponse.json({ connections });
-  } catch {
-    return NextResponse.json({ error: 'A saved API connection could not be read securely.' }, { status: 500 });
-  }
+    } catch {
+      unreadable = true;
+    }
+    const api_key_masked = unreadable
+      ? '[unreadable — remove and re-add]'
+      : maskApiConnectionSecret(plaintext ?? '');
+    return { ...row, api_key_masked, unreadable };
+  });
+  return NextResponse.json({ connections });
 }
 
 export async function POST(req: NextRequest) {

@@ -1,7 +1,10 @@
 import type { TrendTrackUsageSnapshot } from './types.ts';
 
 const OFFICIAL_BASE_URL = 'https://api.trendtrack.io';
-const DEFAULT_TIMEOUT_MS = 20_000;
+// Vercel serverless caps this route at 55s. TrendTrack's /v1/usage has been
+// observed at 15-25s from Vercel cold starts, so 45s leaves headroom for a
+// single retry without exceeding the route budget.
+const DEFAULT_TIMEOUT_MS = 45_000;
 
 type JsonObject = Record<string, unknown>;
 

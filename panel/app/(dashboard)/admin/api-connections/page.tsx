@@ -19,6 +19,7 @@ interface ApiConnection {
   balance_unit: string | null;
   last_checked: string | null;
   added_at: string;
+  unreadable?: boolean;
 }
 
 interface UsageByProvider {
