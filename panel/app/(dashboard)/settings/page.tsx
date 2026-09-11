@@ -4,7 +4,7 @@ import { useSearchParams } from 'next/navigation';
 import { Suspense } from 'react';
 import { useTranslation, StaticText } from '@/lib/i18n';
 import TopBar from '@/components/TopBar';
-import { CheckCircle, AlertTriangle, Store, Key, Zap, Globe, BarChart3, Image } from 'lucide-react';
+import { CheckCircle, AlertTriangle, Store, Key, Zap, Globe, BarChart3, Image, HelpCircle, Trash2, ExternalLink, Copy } from 'lucide-react';
 
 interface StoreData {
   id: number;
@@ -54,8 +54,10 @@ interface Settings {
 function SettingsInner() {
   const { tx } = useTranslation();
   const searchParams = useSearchParams();
-  const successMsg = searchParams.get('success');
-  const errorMsg = searchParams.get('error');
+  const successMsg = searchParams.get('success') ?? (searchParams.get('shopify_success') ? 'connected' : null);
+  const errorMsg = searchParams.get('error') ?? searchParams.get('shopify_error');
+  const errorMsgDetail = searchParams.get('shopify_error_msg');
+  const shopifySuccessShop = searchParams.get('shopify_success');
 
   const [stores, setStores] = useState<StoreData[]>([]);
   const [settings, setSettings] = useState<Settings>({});
@@ -76,6 +78,23 @@ function SettingsInner() {
   const [manualStore, setManualStore] = useState({ name: '', shop_domain: '', access_token: '' });
   const [manualError, setManualError] = useState('');
   const [manualLoading, setManualLoading] = useState(false);
+  const [showHelp, setShowHelp] = useState(false);
+  const [deletingStoreId, setDeletingStoreId] = useState<number | null>(null);
+
+  async function deleteStore(store: StoreData) {
+    if (!confirm(tx(`Delete "${store.name}" (${store.shop_domain})? This removes it from Sellora only — your Shopify data is untouched.`))) return;
+    setDeletingStoreId(store.id);
+    try {
+      const res = await fetch(`/api/shopify/stores?id=${store.id}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error((await res.json()).error ?? 'Delete failed');
+      setStores(prev => prev.filter(s => s.id !== store.id));
+      setTestResult(prev => { const c = { ...prev }; delete c[store.id]; return c; });
+    } catch (e) {
+      alert(e instanceof Error ? e.message : 'Delete failed');
+    } finally {
+      setDeletingStoreId(null);
+    }
+  }
 
   useEffect(() => {
     fetch('/api/shopify/stores').then(r => r.json()).then(d => setStores(Array.isArray(d) ? d : []));
@@ -223,12 +242,23 @@ function SettingsInner() {
         {successMsg === 'connected' && (
           <div className="mb-5 p-3 rounded-lg text-sm font-medium" style={{ background: 'var(--success-light)', border: '1px solid rgba(52,211,153,0.3)', color: 'var(--success)' }}>
             <CheckCircle size={16} className="inline mr-2 -mt-0.5" />
-            <StaticText text={"Store connected successfully! It will now appear in your dashboard."} /></div>
+            <StaticText text={"Store connected successfully! It will now appear in your dashboard."} />
+            {shopifySuccessShop && <span className="ml-1 opacity-75">({shopifySuccessShop})</span>}
+          </div>
         )}
         {errorMsg && (
           <div className="mb-5 p-3 rounded-lg text-sm" style={{ background: 'var(--danger-light)', border: '1px solid rgba(248,113,113,0.3)', color: 'var(--danger)' }}>
             <AlertTriangle size={16} className="inline mr-2 -mt-0.5" />
-            <StaticText text={"Connection error:"} />{' '}{errorMsg}<StaticText text={". Make sure the redirect URL is added in your Shopify app config."} /></div>
+            <StaticText text={"Connection error:"} />{' '}<code className="font-mono text-xs">{errorMsg}</code>
+            {errorMsgDetail && (
+              <div className="mt-2 text-xs opacity-90">{errorMsgDetail}</div>
+            )}
+            <div className="mt-2 text-xs opacity-75">
+              <StaticText text={"Common fix: in your Shopify Partners app config, add the exact redirect URL "} />
+              <code className="font-mono">{typeof window !== 'undefined' ? `${window.location.origin}/api/shopify/callback` : '/api/shopify/callback'}</code>
+              <StaticText text={" to the App URL / Allowed redirection URLs list, then retry."} />
+            </div>
+          </div>
         )}
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
@@ -237,12 +267,32 @@ function SettingsInner() {
           <div className="space-y-5">
             <Section icon={<Store size={16} />} title={tx("Shopify Stores")}>
               {stores.length > 0 && stores.map(store => (
-                <div key={store.id} className="flex items-center justify-between rounded-lg p-3.5 mb-2" style={{ background: 'var(--surface-2)', border: '1px solid var(--border)' }}>
-                  <div>
-                    <div className="font-semibold text-sm" style={{ color: 'var(--text)' }}>{store.name}</div>
-                    <div className="text-xs" style={{ color: 'var(--text-muted)' }}>{store.shop_domain}</div>
+                <div key={store.id} className="rounded-lg p-3.5 mb-2" style={{ background: 'var(--surface-2)', border: '1px solid var(--border)' }}>
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <div className="font-semibold text-sm truncate" style={{ color: 'var(--text)' }}>{store.name}</div>
+                      <div className="text-xs truncate" style={{ color: 'var(--text-muted)' }}>{store.shop_domain}</div>
+                    </div>
+                    <div className="flex items-center gap-1.5 flex-shrink-0">
+                      <button onClick={() => testStore(store)} className="s-btn s-btn-secondary s-btn-xs" title={tx('Test connection')}>
+                        <StaticText text={"Test"} />
+                      </button>
+                      <button
+                        onClick={() => deleteStore(store)}
+                        disabled={deletingStoreId === store.id}
+                        title={tx('Delete this connected store')}
+                        aria-label={tx('Delete store')}
+                        style={{
+                          padding: '6px', borderRadius: 6, border: '1px solid var(--border)',
+                          background: 'transparent', color: 'var(--danger)', cursor: deletingStoreId === store.id ? 'wait' : 'pointer',
+                          opacity: deletingStoreId === store.id ? 0.5 : 1,
+                          display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                        }}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
                   </div>
-                  <button onClick={() => testStore(store)} className="s-btn s-btn-secondary s-btn-xs"><StaticText text={"Test"} /></button>
                   {testResult[store.id] && (
                     <div className={`text-xs mt-2 py-1.5 px-2.5 rounded-md w-full ${testResult[store.id].startsWith('Connected') ? 's-badge-success' : 's-badge-danger'}`}
                       style={{ display: 'block', background: testResult[store.id].startsWith('Connected') ? 'var(--success-light)' : 'var(--danger-light)', marginTop: 8 }}>
@@ -281,26 +331,39 @@ function SettingsInner() {
 
               {/* Connect via OAuth */}
               <div className="p-4 rounded-lg" style={{ background: 'var(--surface-2)', border: '1px dashed var(--border)' }}>
-                <div className="font-semibold text-sm mb-1" style={{ color: 'var(--text)' }}><StaticText text={"Connect a Store"} /></div>
-                <div className="s-info mb-4">
-                  <strong><StaticText text={"Step 1:"} /></strong> {' '}<StaticText text={"Save your Client ID + Secret below (right panel)"} /><br />
-                  <strong><StaticText text={"Step 2:"} /></strong> {' '}<StaticText text={"In your Shopify app config, add this redirect URL:"} /><br />
-                  <code>http://100.117.235.76:3030/api/shopify/callback</code><br />
-                  <strong><StaticText text={"Step 3:"} /></strong> {' '}<StaticText text={"Fill in below and click Connect"} /></div>
+                <div className="flex items-center justify-between mb-3">
+                  <div className="font-semibold text-sm" style={{ color: 'var(--text)' }}><StaticText text={"Connect a Store"} /></div>
+                  <button
+                    onClick={() => setShowHelp(true)}
+                    title={tx('How to set up Shopify OAuth')}
+                    aria-label={tx('Show setup instructions')}
+                    style={{
+                      width: 28, height: 28, borderRadius: '50%',
+                      border: '1px solid var(--border)',
+                      background: 'var(--surface)',
+                      color: 'var(--accent)',
+                      display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                      cursor: 'pointer', flexShrink: 0,
+                    }}
+                  >
+                    <HelpCircle size={16} />
+                  </button>
+                </div>
                 <div className="mb-3">
                   <label className="s-label"><StaticText text={"Store Name (optional)"} /></label>
-                  <input value={storeName} onChange={e => setStoreName(e.target.value)} className="s-input" placeholder="Pawsy Market" />
+                  <input value={storeName} onChange={e => setStoreName(e.target.value)} className="s-input" placeholder="My Test Store" />
                 </div>
                 <div className="mb-4">
                   <label className="s-label"><StaticText text={"Shop Domain"} />{' '}<span style={{ color: 'var(--danger)' }}>*</span></label>
-                  <input value={shopDomain} onChange={e => setShopDomain(e.target.value)} className="s-input" placeholder="pawsymarket-store.myshopify.com" />
+                  <input value={shopDomain} onChange={e => setShopDomain(e.target.value)} className="s-input" placeholder="mystore.myshopify.com" />
                 </div>
                 <button onClick={saveCredsAndConnect} disabled={!shopDomain || !settings.shopify_client_id || !settings.shopify_client_secret}
                   className="s-btn s-btn-primary w-full" style={{ background: 'linear-gradient(135deg, #96C93D, #00B09B)' }}>
                   <StaticText text={"Connect Store via Shopify OAuth"} /></button>
                 {(!settings.shopify_client_id || !settings.shopify_client_secret) && (
                   <div className="text-xs text-center mt-2" style={{ color: 'var(--warning)' }}>
-                    <StaticText text={"Fill in Client ID + Client Secret in the right panel first, then click Save"} /></div>
+                    <StaticText text={"Fill in Client ID + Client Secret in the right panel first, then click Save. Click"} />{' '}<HelpCircle size={12} className="inline -mt-0.5" />{' '}<StaticText text={"for step-by-step guide."} />
+                  </div>
                 )}
               </div>
             </Section>
@@ -450,6 +513,180 @@ function SettingsInner() {
           </div>
         </div>
       </div>
+      {showHelp && <ShopifySetupHelp onClose={() => setShowHelp(false)} />}
+    </div>
+  );
+}
+
+// ─── Shopify OAuth setup help modal ───────────────────────────────────────
+
+function ShopifySetupHelp({ onClose }: { onClose: () => void }) {
+  const { tx } = useTranslation();
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const callbackUrl = `${origin}/api/shopify/callback`;
+
+  const copy = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      // ignore — some browsers block on non-HTTPS
+    }
+  };
+
+  return (
+    <div
+      onClick={onClose}
+      style={{
+        position: 'fixed', inset: 0, zIndex: 1000,
+        background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(6px)',
+        display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20,
+      }}
+    >
+      <div
+        onClick={e => e.stopPropagation()}
+        style={{
+          width: '100%', maxWidth: 640, maxHeight: '90vh',
+          background: 'var(--surface)', border: '1px solid var(--border)',
+          borderRadius: 16, overflow: 'hidden',
+          display: 'flex', flexDirection: 'column',
+        }}
+      >
+        {/* Header */}
+        <div style={{ padding: '18px 22px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div style={{ width: 32, height: 32, borderRadius: 8, background: 'linear-gradient(135deg, #96C93D, #00B09B)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontSize: 18 }}>🛍️</div>
+            <div>
+              <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>{tx('Connect Shopify to Sellora')}</h2>
+              <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>{tx('One-time setup — about 5 minutes')}</div>
+            </div>
+          </div>
+          <button onClick={onClose} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', fontSize: 24, lineHeight: 1 }}>×</button>
+        </div>
+
+        {/* Body */}
+        <div style={{ padding: 22, overflowY: 'auto', flex: 1, fontSize: 13, lineHeight: 1.65 }}>
+          <HelpStep n={1} emoji="🤝" title={tx('Create a Shopify Partner account (free)')}>
+            {tx('Go to')}{' '}
+            <a href="https://partners.shopify.com/signup" target="_blank" rel="noreferrer" style={linkStyle}>
+              partners.shopify.com/signup <ExternalLink size={11} className="inline -mt-0.5" />
+            </a>
+            {tx(' → sign up → pick "Create and set up a new partner organization". Skip if you already have one.')}
+          </HelpStep>
+
+          <HelpStep n={2} emoji="📱" title={tx('Create a Shopify app in your partner dashboard')}>
+            {tx('In the partner dashboard, go to')}{' '}
+            <a href="https://partners.shopify.com/current/apps" target="_blank" rel="noreferrer" style={linkStyle}>
+              Apps <ExternalLink size={11} className="inline -mt-0.5" />
+            </a>
+            {tx(' → Create app → "Create app manually". Any name works (e.g. "Sellora").')}
+          </HelpStep>
+
+          <HelpStep n={3} emoji="🔗" title={tx('Set the App URL + Allowed redirection URL')}>
+            <div style={{ marginBottom: 8 }}>
+              <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 4 }}>{tx('App URL')}</div>
+              <CopyRow value={origin || 'https://your-panel-url.com'} onCopy={copy} />
+            </div>
+            <div>
+              <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 4 }}>{tx('Allowed redirection URL(s)')}</div>
+              <CopyRow value={callbackUrl} onCopy={copy} />
+              <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 6 }}>
+                💡 {tx('Add both localhost + prod URLs if you\'re developing locally: click "Add another URL" in Shopify.')}
+              </div>
+            </div>
+          </HelpStep>
+
+          <HelpStep n={4} emoji="🔐" title={tx('Turn OFF "Embedded app"')}>
+            {tx('Under "App setup" → Embedded → set to')} <strong>false</strong>. {tx('Sellora is a standalone panel, not embedded inside Shopify admin.')}
+          </HelpStep>
+
+          <HelpStep n={5} emoji="🔑" title={tx('Copy Client ID + Client Secret')}>
+            {tx('Open the app → Client credentials → copy both values → paste them into the fields on the right side of this Settings page → click')} <strong>{tx('Save All Keys')}</strong>.
+          </HelpStep>
+
+          <HelpStep n={6} emoji="🏪" title={tx('Create a dev store to test (optional but recommended)')}>
+            {tx('Partner dashboard →')}{' '}
+            <a href="https://partners.shopify.com/current/stores" target="_blank" rel="noreferrer" style={linkStyle}>
+              Stores <ExternalLink size={11} className="inline -mt-0.5" />
+            </a>
+            {tx(' → "Create store" → pick "Dev". Turn ON "Generate test data" so you have sample products + orders to see immediately.')}
+          </HelpStep>
+
+          <HelpStep n={7} emoji="✅" title={tx('Connect the store to Sellora')}>
+            {tx('Back on this page: enter the shop subdomain (e.g. "mystore.myshopify.com") and click')} <strong>{tx('Connect Store via Shopify OAuth')}</strong>. {tx('You\'ll be sent to Shopify to click Install, then back here — done.')}
+          </HelpStep>
+
+          <div style={{
+            marginTop: 18, padding: '12px 14px', borderRadius: 10,
+            background: 'rgba(245,158,11,0.08)', border: '1px solid rgba(245,158,11,0.25)',
+            fontSize: 12, color: 'var(--text)',
+          }}>
+            <strong style={{ color: '#f59e0b' }}>{tx('If Connect fails')}:</strong> {tx('the error banner shows the exact error code + Shopify\'s message. 99% of the time the fix is either (a) wrong Redirect URL in the Shopify app config — the URL above must match exactly, or (b) wrong Client Secret in Settings.')}
+          </div>
+        </div>
+
+        {/* Footer */}
+        <div style={{ padding: '14px 22px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end' }}>
+          <button
+            onClick={onClose}
+            className="s-btn s-btn-primary"
+            style={{ padding: '9px 20px' }}
+          >
+            {tx('Got it')}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const linkStyle: React.CSSProperties = {
+  color: 'var(--accent)',
+  textDecoration: 'underline',
+  fontWeight: 500,
+};
+
+function HelpStep({ n, emoji, title, children }: { n: number; emoji: string; title: string; children: React.ReactNode }) {
+  return (
+    <div style={{ display: 'flex', gap: 12, marginBottom: 18 }}>
+      <div style={{
+        flexShrink: 0, width: 32, height: 32, borderRadius: '50%',
+        background: 'linear-gradient(135deg, #96C93D, #00B09B)', color: '#fff',
+        display: 'flex', alignItems: 'center', justifyContent: 'center',
+        fontSize: 13, fontWeight: 700,
+      }}>{n}</div>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 4 }}>
+          <span style={{ marginRight: 6 }}>{emoji}</span>{title}
+        </div>
+        <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>{children}</div>
+      </div>
+    </div>
+  );
+}
+
+function CopyRow({ value, onCopy }: { value: string; onCopy: (v: string) => void }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div style={{
+      display: 'flex', alignItems: 'center', gap: 6,
+      background: 'var(--bg)', border: '1px solid var(--border)',
+      borderRadius: 8, padding: '7px 10px',
+    }}>
+      <code style={{ flex: 1, fontSize: 12, color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+        {value}
+      </code>
+      <button
+        onClick={() => { onCopy(value); setCopied(true); setTimeout(() => setCopied(false), 1200); }}
+        style={{
+          padding: '4px 10px', borderRadius: 6,
+          border: '1px solid var(--border)', background: 'var(--surface)',
+          color: copied ? 'var(--accent)' : 'var(--text)',
+          fontSize: 11, fontWeight: 600, cursor: 'pointer',
+          display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0,
+        }}
+      >
+        <Copy size={11} /> {copied ? 'Copied' : 'Copy'}
+      </button>
     </div>
   );
 }
