@@ -552,7 +552,10 @@ const SCHEMA = `
     niche            TEXT NOT NULL,
     market           TEXT NOT NULL DEFAULT 'US',
     research_month   TEXT NOT NULL,
-    credit_cap       INTEGER NOT NULL DEFAULT 50,
+    research_month_end TEXT,
+    research_mode    TEXT NOT NULL DEFAULT 'deep',
+    semantic_json    TEXT NOT NULL DEFAULT '{}',
+    credit_cap       INTEGER NOT NULL DEFAULT 250,
     stage            TEXT NOT NULL DEFAULT 'expand',
     stage_cursor     INTEGER NOT NULL DEFAULT 0,
     status           TEXT NOT NULL DEFAULT 'pending',
@@ -670,6 +673,11 @@ const COLUMN_MIGRATIONS: { table: string; column: string; ddl: string }[] = [
      IF NOT EXISTS silently skips the whole statement on any database
      that already created the table without this column. */
   { table: 'niche_auto_jobs', column: 'source_country', ddl: "TEXT NOT NULL DEFAULT 'US'" },
+  /* TrendTrack v2 keeps old single-month rows readable while allowing a
+     persisted first-seen range and real Standard/Deep execution modes. */
+  { table: 'trendtrack_winning_runs', column: 'research_month_end', ddl: 'TEXT' },
+  { table: 'trendtrack_winning_runs', column: 'research_mode', ddl: "TEXT NOT NULL DEFAULT 'deep'" },
+  { table: 'trendtrack_winning_runs', column: 'semantic_json', ddl: "TEXT NOT NULL DEFAULT '{}'" },
 ];
 
 async function migrate() {

@@ -7,6 +7,8 @@ import TopBar from '@/components/TopBar';
 import { VERDICT_CONFIG, FLAG } from '@/lib/market-display';
 /* Pure, no server imports — safe in a client component. */
 import { buildAdLibraryUrl } from '@/lib/ad-sources/types';
+import WinningProductsPanel from '@/components/niche-scraper/WinningProductsPanel';
+import { ProductImage, SignalBadge, SIGNAL_CONFIG } from '@/components/niche-scraper/ExploreResultPrimitives';
 
 /* ─── Types ─────────────────────────────────────────────────── */
 interface MetaProduct {
@@ -202,27 +204,6 @@ const NICHES = [
   'Kids & Education', 'Personal Safety',
 ];
 
-const SIGNAL_CONFIG: Record<string, { color: string; bg: string; border: string; label: string; icon: string }> = {
-  test:        { color: '#10b981', bg: 'rgba(16,185,129,0.12)', border: 'rgba(16,185,129,0.3)', label: 'Test Now', icon: '🔥' },
-  investigate: { color: '#6366f1', bg: 'rgba(99,102,241,0.12)', border: 'rgba(99,102,241,0.3)', label: 'Investigate', icon: '🔍' },
-  watch:       { color: '#f59e0b', bg: 'rgba(245,158,11,0.12)', border: 'rgba(245,158,11,0.3)', label: 'Watch', icon: '👁' },
-  skip:        { color: '#6b7280', bg: 'rgba(107,114,128,0.12)', border: 'rgba(107,114,128,0.3)', label: 'Skip', icon: '—' },
-};
-
-/* ─── Signal Badge ──────────────────────────────────────────── */
-function SignalBadge({ signal }: { signal: string }) {
-  const { tx } = useTranslation();
-  const cfg = SIGNAL_CONFIG[signal] ?? SIGNAL_CONFIG.skip;
-  return (
-    <span
-      className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold"
-      style={{ background: cfg.bg, color: cfg.color, border: `1px solid ${cfg.border}` }}
-    >
-      {cfg.icon} {tx(cfg.label)}
-    </span>
-  );
-}
-
 /* ─── Source Badge ──────────────────────────────────────────────
    Provenance, not quality. Rendered for every product once the crossref
    step has run so a high score is always readable against the evidence
@@ -262,30 +243,6 @@ function fmtPlays(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
   if (n >= 1_000) return `${Math.round(n / 1_000)}K`;
   return String(n);
-}
-
-/* ─── Product Image ─────────────────────────────────────────── */
-function ProductImage({ src, name }: { src: string; name: string }) {
-  const [err, setErr] = useState(false);
-  if (!src || err) {
-    return (
-      <div
-        className="flex items-center justify-center rounded-lg text-lg"
-        style={{ width: 56, height: 56, background: 'var(--surface-2)', color: 'var(--text-muted)', flexShrink: 0 }}
-      >
-        {name?.[0]?.toUpperCase() ?? '?'}
-      </div>
-    );
-  }
-  return (
-    <img
-      src={src}
-      alt={name}
-      onError={() => setErr(true)}
-      className="rounded-lg object-cover"
-      style={{ width: 56, height: 56, flexShrink: 0 }}
-    />
-  );
 }
 
 /* ─── Marketplace Selector Cards ────────────────────────────── */
@@ -778,6 +735,7 @@ function ProductDetail({ product, market, onClose }: {
 export default function NicheScraperPage() {
   const { tx } = useTranslation();
   const { t } = useTranslation();
+  const [libraryTab, setLibraryTab] = useState<'explore' | 'winning'>('explore');
   const [market, setMarket] = useState('US');
   const [niche, setNiche] = useState('All Niches');
   const [products, setProducts] = useState<MetaProduct[]>([]);
@@ -1287,7 +1245,34 @@ export default function NicheScraperPage() {
 
   return (
     <div>
-      <TopBar title={t('nicheScraper.title')} subtitle={tx("Meta Ad Library + TikTok · Product-First Discovery")} />
+      <TopBar
+        title={t('nicheScraper.title')}
+        subtitle={libraryTab === 'explore'
+          ? tx("Meta Ad Library + TikTok · Product-First Discovery")
+          : tx("TrendTrack · Evidence-first winner validation")}
+      />
+      <div className="px-4 pt-4 sm:px-7">
+        <div className="inline-flex rounded-xl p-1" style={{ background: 'var(--surface-2)', border: '1px solid var(--border)' }}>
+          {([
+            { key: 'explore' as const, label: 'Explore Ads' },
+            { key: 'winning' as const, label: 'TrendTrack' },
+          ]).map(item => (
+            <button
+              key={item.key}
+              onClick={() => setLibraryTab(item.key)}
+              className="rounded-lg px-4 py-2 text-sm font-semibold transition-all"
+              style={{
+                background: libraryTab === item.key ? 'var(--surface)' : 'transparent',
+                color: libraryTab === item.key ? 'var(--accent)' : 'var(--text-muted)',
+                boxShadow: libraryTab === item.key ? '0 1px 3px rgba(0,0,0,.12)' : 'none',
+              }}
+            >
+              {tx(item.label)}
+            </button>
+          ))}
+        </div>
+      </div>
+      {libraryTab === 'winning' ? <WinningProductsPanel /> : (
       <div style={{ padding: '24px 28px', maxWidth: 1400 }}>
 
         {/* ─── Config Section ────────────────────────────── */}
@@ -1776,6 +1761,7 @@ export default function NicheScraperPage() {
           </div>
         )}
       </div>
+      )}
     </div>
   );
 }

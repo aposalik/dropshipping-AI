@@ -1,12 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { execute } from '@/lib/db';
+import { parseApiConnectionProvider } from '@/lib/api-connections/providers';
+import { jsonSafeInsertId } from '@/lib/api-connections/serialization';
+import {
+  decryptApiConnectionSecret,
+  encryptApiConnectionSecret,
+  maskApiConnectionSecret,
+} from '@/lib/api-connections/secrets';
 
-interface ApiConnection {
+interface ApiConnectionRow {
   id: number;
   provider: string;
   label: string;
   api_key: string;
+  top_up_usd: number | null;
   balance: number | null;
   balance_unit: string | null;
   last_checked: string | null;
@@ -20,15 +28,23 @@ export async function GET() {
   }
 
   const result = await execute(`
-    SELECT id, provider, label,
-      substr(api_key, 1, 8) || '••••••••' || substr(api_key, -4) as api_key_masked,
-      top_up_usd, balance, balance_unit, last_checked, added_at
+    SELECT id, provider, label, api_key, top_up_usd, balance, balance_unit, last_checked, added_at
     FROM api_connections
-    ORDER BY added_at DESC
+    ORDER BY added_at DESC, id DESC
   `);
-  const rows = result.rows as unknown as (Omit<ApiConnection, 'api_key'> & { api_key_masked: string; top_up_usd: number | null })[];
+  const rows = result.rows as unknown as ApiConnectionRow[];
 
-  return NextResponse.json({ connections: rows });
+  try {
+    const connections = rows.map(({ api_key, ...row }) => {
+      const plaintext = row.provider === 'trendtrack'
+        ? decryptApiConnectionSecret(api_key)
+        : api_key;
+      return { ...row, api_key_masked: maskApiConnectionSecret(plaintext) };
+    });
+    return NextResponse.json({ connections });
+  } catch {
+    return NextResponse.json({ error: 'A saved API connection could not be read securely.' }, { status: 500 });
+  }
 }
 
 export async function POST(req: NextRequest) {
@@ -37,15 +53,30 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const body = await req.json() as { provider: string; label: string; api_key: string };
-  if (!body.provider || !body.label || !body.api_key) {
+  const body = await req.json().catch(() => null) as Record<string, unknown> | null;
+  const provider = parseApiConnectionProvider(body?.provider);
+  const label = typeof body?.label === 'string' ? body.label.trim() : '';
+  const apiKey = typeof body?.api_key === 'string' ? body.api_key.trim() : '';
+  if (!provider) {
+    return NextResponse.json({ error: 'Unsupported API provider.' }, { status: 400 });
+  }
+  if (!label || !apiKey) {
     return NextResponse.json({ error: 'provider, label and api_key are required' }, { status: 400 });
+  }
+
+  let storedKey = apiKey;
+  if (provider === 'trendtrack') {
+    try {
+      storedKey = encryptApiConnectionSecret(apiKey);
+    } catch {
+      return NextResponse.json({ error: 'TrendTrack key encryption is not configured on the server.' }, { status: 500 });
+    }
   }
 
   const result = await execute(
     'INSERT INTO api_connections (provider, label, api_key) VALUES (?, ?, ?)',
-    [body.provider.trim(), body.label.trim(), body.api_key.trim()]
+    [provider, label, storedKey]
   );
 
-  return NextResponse.json({ id: result.lastInsertRowid }, { status: 201 });
+  return NextResponse.json({ id: jsonSafeInsertId(result.lastInsertRowid) }, { status: 201 });
 }

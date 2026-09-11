@@ -49,6 +49,7 @@ const PROVIDERS = [
   { value: 'elevenlabs', label: 'ElevenLabs',    color: '#ec4899', hasBalance: true  },
   { value: 'replicate',  label: 'Replicate',     color: '#8b5cf6', hasBalance: false },
   { value: 'grok',       label: 'Grok (xAI)',    color: '#0ea5e9', hasBalance: false },
+  { value: 'trendtrack', label: 'TrendTrack',    color: '#14b8a6', hasBalance: true  },
   { value: 'other',      label: 'Other',         color: '#6b7280', hasBalance: false },
 ];
 
@@ -73,8 +74,10 @@ function BalanceGauge({
   const { locale, tx } = useTranslation();
   const meta = providerMeta(conn.provider);
 
-  // For ElevenLabs with a fetched character balance
+  const usesLiveBalance = conn.provider === 'elevenlabs' || conn.provider === 'trendtrack';
   const isCharBased = conn.balance_unit === 'characters' && conn.balance !== null;
+  const isCreditBased = conn.balance_unit === 'credits' && conn.balance !== null;
+  const hasLiveBalance = isCharBased || isCreditBased;
 
   let remaining: number | null = null;
   let funded: number | null = null;
@@ -83,14 +86,12 @@ function BalanceGauge({
   let displayFunded = '—';
   let unit = 'USD';
 
-  if (isCharBased) {
-    // Use live fetched balance
+  if (hasLiveBalance) {
     remaining = conn.balance!;
-    // chars don't have a simple "funded" concept — show as raw remaining
-    displayRemaining = `${Number(remaining).toLocaleString(locale === 'tr' ? 'tr-TR' : 'en-US')} ${tx('chars')}`;
-    displayFunded = 'Live data';
-    unit = 'chars';
-    pctUsed = 0; // no denominator available without subscription limit
+    unit = isCreditBased ? tx('credits') : tx('chars');
+    displayRemaining = `${Number(remaining).toLocaleString(locale === 'tr' ? 'tr-TR' : 'en-US')} ${unit}`;
+    displayFunded = tx('Live data');
+    pctUsed = 0;
   } else if (conn.top_up_usd !== null && conn.top_up_usd > 0) {
     funded = conn.top_up_usd;
     remaining = Math.max(funded - spent, 0);
@@ -139,7 +140,7 @@ function BalanceGauge({
               <RefreshCw size={14} style={{ animation: refreshing ? 'spin 1s linear infinite' : 'none' }} />
             </button>
           )}
-          {!isCharBased && (
+          {!usesLiveBalance && (
             <button
               onClick={onSetBudget}
               title={conn.top_up_usd ? tx("Edit funded amount") : 'Set funded amount'}
@@ -158,7 +159,7 @@ function BalanceGauge({
         <p style={{ margin: 0, fontSize: 28, fontWeight: 700, color: remaining !== null ? (isCritical ? '#ef4444' : isLow ? '#f59e0b' : 'var(--text)') : 'var(--text-muted)' }}>
           {remaining !== null ? displayRemaining : '—'}
         </p>
-        {!isCharBased && conn.top_up_usd === null && (
+        {!usesLiveBalance && conn.top_up_usd === null && (
           <button
             onClick={onSetBudget}
             style={{ marginTop: 6, background: 'none', border: 'none', cursor: 'pointer', fontSize: 12, color: meta.color, padding: 0, fontWeight: 500 }}
@@ -168,7 +169,7 @@ function BalanceGauge({
       </div>
 
       {/* Progress bar */}
-      {!isCharBased && conn.top_up_usd !== null && (
+      {!usesLiveBalance && conn.top_up_usd !== null && (
         <>
           <div style={{ height: 8, background: 'var(--surface-2)', borderRadius: 999, overflow: 'hidden' }}>
             <div style={{
@@ -186,10 +187,10 @@ function BalanceGauge({
         </>
       )}
 
-      {/* ElevenLabs: chars remaining label */}
-      {isCharBased && (
+      {/* Provider-reported live balance. */}
+      {usesLiveBalance && (
         <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-          <StaticText text={"Live from ElevenLabs API"} />{conn.last_checked && (
+          {conn.provider === 'trendtrack' ? <StaticText text={"Live from TrendTrack API"} /> : <StaticText text={"Live from ElevenLabs API"} />}{conn.last_checked && (
             <span> {' '}<StaticText text={"· checked"} />{' '}{new Date(conn.last_checked + ' UTC').toLocaleTimeString(locale === 'tr' ? 'tr-TR' : 'en-GB', { hour: '2-digit', minute: '2-digit' })}</span>
           )}
         </div>
@@ -209,13 +210,12 @@ function DonutChart({ data }: { data: UsageByProvider[] }) {
     );
   }
   const R = 56; const r = 34; const cx = 80; const cy = 80;
-  let angle = -Math.PI / 2;
-  const slices = data.map(d => {
+  const slices = data.reduce<Array<UsageByProvider & { pct: number; start: number; end: number }>>((items, d) => {
     const pct = (d.total || 0) / total;
-    const start = angle;
-    angle += pct * 2 * Math.PI;
-    return { ...d, pct, start, end: angle };
-  });
+    const start = items.at(-1)?.end ?? -Math.PI / 2;
+    const end = start + pct * 2 * Math.PI;
+    return [...items, { ...d, pct, start, end }];
+  }, []);
 
   function arc(start: number, end: number) {
     const x1 = cx + R * Math.cos(start); const y1 = cy + R * Math.sin(start);
@@ -391,10 +391,20 @@ function AddKeyModal({ onClose, onSaved }: { onClose: () => void; onSaved: () =>
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ provider, label, api_key: apiKey }),
     });
-    if (!res.ok) { const d = await res.json(); setError(d.error || 'Failed'); setSaving(false); return; }
+    const responseBody = await res.json().catch(() => null) as { id?: number | string; error?: string } | null;
+    if (!res.ok) {
+      setError(responseBody?.error || `${tx('Failed')} (${res.status})`);
+      setSaving(false);
+      return;
+    }
 
-    const { id } = await res.json();
-    if (topUp && parseFloat(topUp) > 0) {
+    const id = responseBody?.id;
+    if (id === undefined || id === null) {
+      setError(tx('Failed'));
+      setSaving(false);
+      return;
+    }
+    if (provider !== 'trendtrack' && topUp && parseFloat(topUp) > 0) {
       await fetch(`/api/admin/api-connections/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -434,14 +444,21 @@ function AddKeyModal({ onClose, onSaved }: { onClose: () => void; onSaved: () =>
             <label style={{ display: 'block', fontSize: 13, fontWeight: 500, color: 'var(--text-secondary)', marginBottom: 6 }}><StaticText text={"API Key"} /></label>
             <input type="password" placeholder="sk-••••••••" value={apiKey} onChange={e => setApiKey(e.target.value)} style={inputStyle} />
           </div>
-          <div style={{ marginBottom: 20, position: 'relative' }}>
-            <label style={{ display: 'block', fontSize: 13, fontWeight: 500, color: 'var(--text-secondary)', marginBottom: 6 }}>
-              <StaticText text={"Funded Amount"} />{' '}<span style={{ fontWeight: 400, color: 'var(--text-muted)' }}><StaticText text={"(optional)"} /></span>
-            </label>
-            <span style={{ position: 'absolute', left: 14, top: 'calc(50% + 9px)', transform: 'translateY(-50%)', fontSize: 14, color: 'var(--text-muted)', pointerEvents: 'none' }}>$</span>
-            <input type="number" min="0" step="0.01" placeholder="0.00" value={topUp} onChange={e => setTopUp(e.target.value)} style={{ ...inputStyle, paddingLeft: 28 }} />
-            <p style={{ margin: '5px 0 0', fontSize: 11, color: 'var(--text-muted)' }}><StaticText text={"How much credit you loaded — used to calculate remaining balance."} /></p>
-          </div>
+          {provider !== 'trendtrack' && (
+            <div style={{ marginBottom: 20, position: 'relative' }}>
+              <label style={{ display: 'block', fontSize: 13, fontWeight: 500, color: 'var(--text-secondary)', marginBottom: 6 }}>
+                <StaticText text={"Funded Amount"} />{' '}<span style={{ fontWeight: 400, color: 'var(--text-muted)' }}><StaticText text={"(optional)"} /></span>
+              </label>
+              <span style={{ position: 'absolute', left: 14, top: 'calc(50% + 9px)', transform: 'translateY(-50%)', fontSize: 14, color: 'var(--text-muted)', pointerEvents: 'none' }}>$</span>
+              <input type="number" min="0" step="0.01" placeholder="0.00" value={topUp} onChange={e => setTopUp(e.target.value)} style={{ ...inputStyle, paddingLeft: 28 }} />
+              <p style={{ margin: '5px 0 0', fontSize: 11, color: 'var(--text-muted)' }}><StaticText text={"How much credit you loaded — used to calculate remaining balance."} /></p>
+            </div>
+          )}
+          {provider === 'trendtrack' && (
+            <p style={{ margin: '0 0 20px', fontSize: 12, color: 'var(--text-muted)' }}>
+              <StaticText text={"TrendTrack remaining credits can be refreshed from its usage API after saving."} />
+            </p>
+          )}
 
           {error && <p style={{ margin: '0 0 16px', fontSize: 13, color: 'var(--danger)' }}>{error}</p>}
 
@@ -479,7 +496,10 @@ export default function ApiConnectionsPage() {
     setLoading(false);
   }, []);
 
-  useEffect(() => { fetchAll(); }, [fetchAll]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => { void fetchAll(); }, 0);
+    return () => window.clearTimeout(timer);
+  }, [fetchAll]);
 
   async function handleDelete(id: number) {
     if (!confirm(tx("Remove this API key?"))) return;
@@ -603,7 +623,10 @@ export default function ApiConnectionsPage() {
                   const meta = providerMeta(conn.provider);
                   const spent = spendForProvider(conn.provider);
                   const remaining = conn.top_up_usd !== null ? Math.max(conn.top_up_usd - spent, 0) : null;
+                  const usesLiveBalance = conn.provider === 'elevenlabs' || conn.provider === 'trendtrack';
                   const isCharBased = conn.balance_unit === 'characters' && conn.balance !== null;
+                  const isCreditBased = conn.balance_unit === 'credits' && conn.balance !== null;
+                  const hasLiveBalance = isCharBased || isCreditBased;
 
                   return (
                     <tr
@@ -627,15 +650,15 @@ export default function ApiConnectionsPage() {
                         </span>
                       </td>
                       <td style={{ padding: '13px 16px', fontSize: 14, color: 'var(--text-secondary)' }}>
-                        {isCharBased ? '—' : conn.top_up_usd !== null ? `$${conn.top_up_usd.toFixed(2)}` : (
+                        {usesLiveBalance ? '—' : conn.top_up_usd !== null ? `$${conn.top_up_usd.toFixed(2)}` : (
                           <button onClick={() => setBudgetConn(conn)} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 12, color: meta.color, padding: 0 }}><StaticText text={"Set amount"} /></button>
                         )}
                       </td>
                       <td style={{ padding: '13px 16px' }}>
-                        {isCharBased ? (
+                        {hasLiveBalance ? (
                           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                             <CheckCircle size={14} style={{ color: '#10a37f' }} />
-                            <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)' }}>{Number(conn.balance).toLocaleString(locale === 'tr' ? 'tr-TR' : 'en-US')} {' '}<StaticText text={"chars"} /></span>
+                            <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)' }}>{Number(conn.balance).toLocaleString(locale === 'tr' ? 'tr-TR' : 'en-US')} {' '}{isCreditBased ? <StaticText text={"credits"} /> : <StaticText text={"chars"} />}</span>
                           </div>
                         ) : remaining !== null ? (
                           <span style={{ fontSize: 14, fontWeight: 700, color: remaining < (conn.top_up_usd! * 0.1) ? '#ef4444' : remaining < (conn.top_up_usd! * 0.25) ? '#f59e0b' : '#10a37f' }}>
@@ -653,7 +676,7 @@ export default function ApiConnectionsPage() {
                       </td>
                       <td style={{ padding: '13px 16px' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-                          {!isCharBased && (
+                          {!usesLiveBalance && (
                             <button onClick={() => setBudgetConn(conn)} title={tx("Edit funded amount")} style={{ padding: 7, background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', borderRadius: 6 }}>
                               <Pencil size={15} />
                             </button>
@@ -677,7 +700,7 @@ export default function ApiConnectionsPage() {
         </div>
 
         <p style={{ marginTop: 12, fontSize: 12, color: 'var(--text-muted)' }}>
-          <StaticText text={"Remaining = Funded amount − tracked spend. Set the funded amount per key using the pencil icon. ElevenLabs balance is fetched live from their API."} /></p>
+          <StaticText text={"Remaining = Funded amount − tracked spend. Provider-reported ElevenLabs and TrendTrack balances are fetched live from their APIs."} /></p>
       </div>
 
       {showAdd && <AddKeyModal onClose={() => setShowAdd(false)} onSaved={() => { setShowAdd(false); fetchAll(); }} />}
