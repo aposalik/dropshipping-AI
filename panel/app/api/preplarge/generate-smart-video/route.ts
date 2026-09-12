@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest, NextResponse, after } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { execute, getSettings } from '@/lib/db';
 import { logUsage } from '@/lib/usage';
@@ -6,6 +6,8 @@ import { createTTSProvider } from '@/lib/providers/tts-provider';
 import { createAvatarProvider } from '@/lib/providers/avatar-provider';
 import { resolveSceneAssets, estimatePipelineCost, type StockAttribution } from '@/lib/pipeline/asset-resolver';
 import type { SceneData, VideoProjectData } from '@/lib/remotion/types';
+
+export const maxDuration = 60;
 
 // ── DB-backed job store ──────────────────────────────────────────────────────
 
@@ -152,7 +154,7 @@ async function handleGenerate(body: any) {
     format = '9:16',
     language = 'tr',
     useAvatar = false,
-    avatarId,
+    avatarUrl,
     ttsProvider = 'google-tts',
   } = body;
 
@@ -171,15 +173,15 @@ async function handleGenerate(body: any) {
   };
   await saveJob(job);
 
-  // Run the pipeline synchronously within this request
-  // (Vercel serverless functions can run up to 60s on Hobby, 300s on Pro)
-  try {
-    await runPipeline(job, scenesInput, settings, { format, language, useAvatar, avatarId, ttsProvider });
-  } catch (err: any) {
-    job.status = 'failed';
-    job.error = err.message;
-    await saveJob(job);
-  }
+  after(async () => {
+    try {
+      await runPipeline(job, scenesInput, settings, { format, language, useAvatar, avatarUrl, ttsProvider });
+    } catch (err: any) {
+      job.status = 'failed';
+      job.error = err.message;
+      await saveJob(job);
+    }
+  });
 
   return NextResponse.json(job);
 }
@@ -190,7 +192,7 @@ async function runPipeline(
   job: SmartVideoJob,
   scenes: SceneData[],
   settings: Record<string, string>,
-  opts: { format: string; language: string; useAvatar: boolean; avatarId?: string; ttsProvider: string }
+  opts: { format: string; language: string; useAvatar: boolean; avatarUrl?: string; ttsProvider: string }
 ) {
   // Step 1: Resolve stock assets
   job.status = 'resolving_assets';
@@ -274,7 +276,7 @@ async function runPipeline(
   await saveJob(job);
 
   // Step 3: Generate avatar clips (if avatar mode, with fallback to stock)
-  if (opts.useAvatar && opts.avatarId) {
+  if (opts.useAvatar && opts.avatarUrl) {
     job.status = 'generating_avatar';
     job.steps.push({ step: 'generate_avatar', status: 'running' });
 
@@ -288,7 +290,7 @@ async function runPipeline(
       for (const scene of avatarScenes) {
         try {
           const submitRes = await avatarProvider.generateVideo({
-            avatarId: opts.avatarId,
+            avatarId: opts.avatarUrl,
             audioUrl: `data:audio/mp3;base64,${ttsResult.audioBase64}`,
             aspectRatio: opts.format === '9:16' ? '9:16' : '16:9',
           });
@@ -348,77 +350,86 @@ async function runPipeline(
   };
 
   try {
-    const { bundle } = await import('@remotion/bundler');
-    const { renderMedia, selectComposition } = await import('@remotion/renderer');
-    const { join } = await import('path');
-    const { tmpdir } = await import('os');
-    const { mkdtemp, readFile, unlink, rmdir } = await import('fs/promises');
+    const renderWithTimeout = async () => {
+      const { bundle } = await import('@remotion/bundler');
+      const { renderMedia, selectComposition } = await import('@remotion/renderer');
+      const { join } = await import('path');
+      const { tmpdir } = await import('os');
+      const { mkdtemp, readFile, unlink, rmdir } = await import('fs/promises');
 
-    const workDir = await mkdtemp(join(tmpdir(), 'remotion-render-'));
-    const entryPoint = join(process.cwd(), 'lib', 'remotion', 'entry.tsx');
+      const workDir = await mkdtemp(join(tmpdir(), 'remotion-render-'));
+      const entryPoint = join(process.cwd(), 'lib', 'remotion', 'entry.tsx');
 
-    const bundleLocation = await bundle({ entryPoint });
-    const totalFrames = Math.round(projectData.totalDuration * projectData.fps);
+      const bundleLocation = await bundle({ entryPoint });
+      const totalFrames = Math.round(projectData.totalDuration * projectData.fps);
 
-    const composition = await selectComposition({
-      serveUrl: bundleLocation,
-      id: 'SmartVideo',
-      inputProps: projectData,
-    });
+      const composition = await selectComposition({
+        serveUrl: bundleLocation,
+        id: 'SmartVideo',
+        inputProps: projectData,
+      });
 
-    const outputPath = join(workDir, 'output.mp4');
+      const outputPath = join(workDir, 'output.mp4');
 
-    await renderMedia({
-      composition: { ...composition, width: projectData.width, height: projectData.height, fps: projectData.fps, durationInFrames: totalFrames },
-      serveUrl: bundleLocation,
-      codec: 'h264',
-      outputLocation: outputPath,
-      inputProps: projectData,
-    });
+      await renderMedia({
+        composition: { ...composition, width: projectData.width, height: projectData.height, fps: projectData.fps, durationInFrames: totalFrames },
+        serveUrl: bundleLocation,
+        codec: 'h264',
+        outputLocation: outputPath,
+        inputProps: projectData,
+      });
 
-    // Upload to Cloudinary
-    const cloudName = settings['cloudinary_cloud_name'];
-    const cloudKey = settings['cloudinary_api_key'];
-    const cloudSecret = settings['cloudinary_api_secret'];
+      // Upload to Cloudinary
+      const cloudName = settings['cloudinary_cloud_name'];
+      const cloudKey = settings['cloudinary_api_key'];
+      const cloudSecret = settings['cloudinary_api_secret'];
 
-    let videoUrl = '';
+      let videoUrl = '';
 
-    if (cloudName && cloudKey && cloudSecret) {
-      const { createHash } = await import('crypto');
-      const timestamp = Math.round(Date.now() / 1000);
-      const folder = 'preplarge/smart-video';
-      const paramsToSign = `folder=${folder}&timestamp=${timestamp}`;
-      const signature = createHash('sha1').update(paramsToSign + cloudSecret).digest('hex');
-      const videoBuffer = await readFile(outputPath);
+      if (cloudName && cloudKey && cloudSecret) {
+        const { createHash } = await import('crypto');
+        const timestamp = Math.round(Date.now() / 1000);
+        const folder = 'preplarge/smart-video';
+        const paramsToSign = `folder=${folder}&timestamp=${timestamp}`;
+        const signature = createHash('sha1').update(paramsToSign + cloudSecret).digest('hex');
+        const videoBuffer = await readFile(outputPath);
 
-      const fd = new FormData();
-      fd.append('file', new Blob([videoBuffer], { type: 'video/mp4' }), 'smart-video.mp4');
-      fd.append('timestamp', String(timestamp));
-      fd.append('signature', signature);
-      fd.append('api_key', cloudKey);
-      fd.append('folder', folder);
-      fd.append('resource_type', 'video');
+        const fd = new FormData();
+        fd.append('file', new Blob([videoBuffer], { type: 'video/mp4' }), 'smart-video.mp4');
+        fd.append('timestamp', String(timestamp));
+        fd.append('signature', signature);
+        fd.append('api_key', cloudKey);
+        fd.append('folder', folder);
+        fd.append('resource_type', 'video');
 
-      const upRes = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/video/upload`, { method: 'POST', body: fd });
-      const upData = await upRes.json() as any;
-      if (upData.secure_url) videoUrl = upData.secure_url;
-    }
+        const upRes = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/video/upload`, { method: 'POST', body: fd });
+        const upData = await upRes.json() as any;
+        if (upData.secure_url) videoUrl = upData.secure_url;
+      }
 
-    if (!videoUrl) {
-      const videoBuffer = await readFile(outputPath);
-      videoUrl = `data:video/mp4;base64,${videoBuffer.toString('base64')}`;
-    }
+      if (!videoUrl) {
+        const videoBuffer = await readFile(outputPath);
+        videoUrl = `data:video/mp4;base64,${videoBuffer.toString('base64')}`;
+      }
 
-    try { await unlink(outputPath); } catch {}
-    try { await rmdir(workDir); } catch {}
+      try { await unlink(outputPath); } catch {}
+      try { await rmdir(workDir); } catch {}
+
+      return videoUrl;
+    };
+
+    const timeout = new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error('Remotion render timed out (20s)')), 20_000)
+    );
+    const videoUrl = await Promise.race([renderWithTimeout(), timeout]);
 
     job.steps[job.steps.length - 1].status = 'done';
     job.steps[job.steps.length - 1].detail = videoUrl.startsWith('http') ? 'Uploaded to Cloudinary' : 'Base64 (no Cloudinary)';
     job.videoUrl = videoUrl;
     job.progress = 95;
   } catch (e: any) {
-    job.steps[job.steps.length - 1].status = 'failed';
-    job.steps[job.steps.length - 1].detail = `Render failed: ${e.message}`;
+    job.steps[job.steps.length - 1].status = 'skipped';
+    job.steps[job.steps.length - 1].detail = `Render atlandı: ${e.message}`;
     job.progress = 90;
   }
 

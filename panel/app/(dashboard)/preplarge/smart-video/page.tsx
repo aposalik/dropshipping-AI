@@ -212,9 +212,9 @@ export default function SmartVideoPage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Generation failed');
 
-      setJobStatus({ id: data.jobId, status: data.status, progress: 0, steps: [] });
+      setJobStatus({ id: data.id, status: data.status, progress: data.progress ?? 0, steps: data.steps ?? [] });
       setStep('generating');
-      pollJob(data.jobId);
+      pollJob(data.id);
     } catch (e: any) {
       setError(e.message);
     } finally {
@@ -231,12 +231,13 @@ export default function SmartVideoPage() {
         const data = await res.json();
         setJobStatus(data);
 
-        if (data.status === 'completed') {
+        if (data.status === 'completed' || data.status === 'completed_no_render') {
           setStep('preview');
           return;
         }
         if (data.status === 'failed') {
           setError(data.error || 'Generation failed');
+          setStep('input');
           return;
         }
 
@@ -607,7 +608,7 @@ export default function SmartVideoPage() {
             </div>
 
             <div style={{ textAlign: 'center', marginTop: 16, fontSize: 12, color: 'var(--text-muted)' }}>
-              {jobStatus.status === 'failed' ? `Hata: ${jobStatus.error}` : `%${jobStatus.progress} tamamlandı`}
+              {jobStatus.status === 'failed' ? `Hata: ${jobStatus.error}` : `%${jobStatus.progress ?? 0} tamamlandı`}
             </div>
           </div>
         )}
@@ -648,6 +649,7 @@ function formatStepName(step: string): string {
     resolve_assets: 'Stok medya aranıyor',
     generate_tts: 'Seslendirme üretiliyor',
     generate_avatar: 'Avatar videoları oluşturuluyor',
+    render: 'Video oluşturuluyor (Remotion)',
     compose: 'Video birleştiriliyor',
     upload: 'Yükleniyor',
   };
