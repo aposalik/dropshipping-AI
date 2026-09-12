@@ -37,10 +37,13 @@ interface DailyPoint {
 export default function OverviewPanel({
   campaigns,
   days = 30,
+  activeAccountId,
 }: {
   campaigns: CampaignLite[];
   days?: number;
+  activeAccountId?: string | null;
 }) {
+  const accountParam = activeAccountId ? `&account_id=${encodeURIComponent(activeAccountId)}` : '';
   const [daily, setDaily] = useState<DailyPoint[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(true);
 
@@ -50,7 +53,7 @@ export default function OverviewPanel({
     (async () => {
       setLoadingHistory(true);
       try {
-        const res = await fetch(`/api/meta/insights/history?level=campaign&days=${days}`);
+        const res = await fetch(`/api/meta/insights/history?level=campaign&days=${days}${accountParam}`);
         const data = await res.json();
         if (cancelled) return;
         if (res.ok) {
@@ -73,7 +76,7 @@ export default function OverviewPanel({
       setLoadingHistory(false);
     })();
     return () => { cancelled = true; };
-  }, [days]);
+  }, [days, accountParam]);
 
   // ── Funnel totals from the current campaigns snapshot ──────────────────
   const funnel = useMemo(() => {

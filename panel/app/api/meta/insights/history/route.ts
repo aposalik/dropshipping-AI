@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
+import { resolveMetaCreds } from "@/lib/meta-creds";
 import { execute, getSetting } from '@/lib/db';
 import type { MetaObjectLevel } from '@/lib/meta-ads';
 
@@ -9,7 +10,7 @@ export async function GET(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const accountId = ((await getSetting('meta_account_id')) ?? '').replace(/^act_/, '').trim();
+  const { accountId } = await resolveMetaCreds(req);
   if (!accountId) return NextResponse.json({ error: 'Meta Ads not configured' }, { status: 400 });
 
   const objectId = req.nextUrl.searchParams.get('object_id')?.trim() ?? '';

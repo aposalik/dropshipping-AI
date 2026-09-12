@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
+import { resolveMetaCreds } from "@/lib/meta-creds";
 import { getSetting } from '@/lib/db';
 
 const META_API = 'https://graph.facebook.com/v21.0';
@@ -11,8 +12,7 @@ export async function GET(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const accountId = ((await getSetting('meta_account_id')) ?? '').replace(/^act_/, '').trim();
-  const token = ((await getSetting('meta_system_user_token')) ?? '').trim();
+  const { accountId, token } = await resolveMetaCreds(req);
   if (!accountId || !token) {
     return NextResponse.json({ error: 'Meta Ads not configured' }, { status: 400 });
   }

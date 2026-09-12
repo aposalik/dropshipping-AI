@@ -1,5 +1,6 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, type NextRequest } from 'next/server';
 import { getSession } from '@/lib/auth';
+import { resolveMetaCreds } from "@/lib/meta-creds";
 import { getSetting } from '@/lib/db';
 import {
   enrichAd,
@@ -19,12 +20,11 @@ import {
 export const maxDuration = 55;
 const MAX_CONCURRENCY = 4;
 
-export async function POST(req: Request) {
+export async function POST(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const rawAccountId = ((await getSetting('meta_account_id')) ?? '').replace(/^act_/, '').trim();
-  const token = ((await getSetting('meta_system_user_token')) ?? '').trim();
+  const { accountId: rawAccountId, token } = await resolveMetaCreds(req);
   if (!rawAccountId || !token) {
     return NextResponse.json({ error: 'Meta Ads not configured' }, { status: 400 });
   }

@@ -260,6 +260,11 @@ export default function AdManagerPage() {
   const [pageTab, setPageTab] = useState<PageTab>('overview');
   const [activeAccountId, setActiveAccountId] = useState<string | null>(null);
 
+  // Query-string fragment appended to every Meta fetch so the server-side
+  // resolver picks up the currently switched account. When null/empty, the
+  // server falls back to the legacy default in settings.
+  const accountParam = activeAccountId ? `&account_id=${encodeURIComponent(activeAccountId)}` : '';
+
   // Ad sets
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [adsets, setAdsets] = useState<Record<string, AdSet[]>>({});
@@ -281,9 +286,9 @@ export default function AdManagerPage() {
   const loadCampaigns = useCallback(async (preset: DatePreset) => {
     try {
       const [res, diagnosisRes, matrixRes] = await Promise.all([
-        fetch(`/api/meta/campaigns?date_preset=${preset}`),
-        fetch(`/api/meta/funnel-diagnosis?date_preset=${preset}&limit=30`),
-        fetch(`/api/meta/creative-matrix?date_preset=${preset}`),
+        fetch(`/api/meta/campaigns?date_preset=${preset}${accountParam}`),
+        fetch(`/api/meta/funnel-diagnosis?date_preset=${preset}&limit=30${accountParam}`),
+        fetch(`/api/meta/creative-matrix?date_preset=${preset}${accountParam}`),
       ]);
       const [data, diagnosisData, matrixData] = await Promise.all([res.json(), diagnosisRes.json(), matrixRes.json()]);
       if (!res.ok) {
@@ -352,12 +357,12 @@ export default function AdManagerPage() {
     try {
       const days = datePreset === 'today' ? 2 : datePreset === 'last_7d' ? 8 : 31;
       const [metaRes, shopifyRes] = await Promise.all([
-        fetch(`/api/meta/insights/sync?date_preset=${datePreset}`, { method: 'POST' }),
+        fetch(`/api/meta/insights/sync?date_preset=${datePreset}${accountParam}`, { method: 'POST' }),
         fetch(`/api/shopify/reconciliation/sync?days=${days}`, { method: 'POST' }),
       ]);
       const [metaData, shopifyData] = await Promise.all([metaRes.json(), shopifyRes.json()]);
       if (!metaRes.ok) throw new Error(metaData.error || 'Meta insight sync failed');
-      const trackingRes = await fetch(`/api/meta/tracking-health?date_preset=${datePreset}`, { method: 'POST' });
+      const trackingRes = await fetch(`/api/meta/tracking-health?date_preset=${datePreset}${accountParam}`, { method: 'POST' });
       const trackingData = await trackingRes.json();
       if (!trackingRes.ok) throw new Error(trackingData.error || 'Tracking health evaluation failed');
       setTrackingHealth(trackingData.snapshot ?? null);
@@ -379,7 +384,7 @@ export default function AdManagerPage() {
     setDiagnosisEvaluating(true);
     setDiagnosisError('');
     try {
-      const res = await fetch(`/api/meta/funnel-diagnosis?date_preset=${datePreset}`, { method: 'POST' });
+      const res = await fetch(`/api/meta/funnel-diagnosis?date_preset=${datePreset}${accountParam}`, { method: 'POST' });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Funnel evaluation failed');
       const evaluatedCampaigns = (data.campaigns ?? []) as FunnelDiagnosisResult[];
@@ -396,7 +401,7 @@ export default function AdManagerPage() {
     setMatrixEvaluating(true);
     setMatrixError('');
     try {
-      const res = await fetch(`/api/meta/creative-matrix?date_preset=${datePreset}`, { method: 'POST' });
+      const res = await fetch(`/api/meta/creative-matrix?date_preset=${datePreset}${accountParam}`, { method: 'POST' });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Creative matrix evaluation failed');
       setCreativeMatrix(data.matrix ?? null);
@@ -447,8 +452,8 @@ export default function AdManagerPage() {
     setAdsetsError(prev => ({ ...prev, [campaignId]: '' }));
     try {
       const [adSetsRes, adsRes] = await Promise.all([
-        fetch(`/api/meta/campaigns/${campaignId}/adsets?date_preset=${datePreset}`),
-        fetch(`/api/meta/campaigns/${campaignId}/ads?date_preset=${datePreset}`),
+        fetch(`/api/meta/campaigns/${campaignId}/adsets?date_preset=${datePreset}${accountParam}`),
+        fetch(`/api/meta/campaigns/${campaignId}/ads?date_preset=${datePreset}${accountParam}`),
       ]);
       const [adSetsData, adsData] = await Promise.all([adSetsRes.json(), adsRes.json()]);
       if (!adSetsRes.ok || !adsRes.ok) {
@@ -593,12 +598,12 @@ export default function AdManagerPage() {
               color={totalPurchases > 0 ? 'var(--success)' : 'var(--text-muted)'}
             />
           </div>
-          <OverviewPanel campaigns={campaigns} days={30} />
+          <OverviewPanel campaigns={campaigns} days={30} activeAccountId={activeAccountId} />
         </>
       )}
 
       {/* ═══ MAP tab ═══ */}
-      {pageTab === 'map' && <MapPanel datePreset={datePreset} />}
+      {pageTab === 'map' && <MapPanel datePreset={datePreset} activeAccountId={activeAccountId} />}
 
       {/* ═══ OPTIMIZER tab ═══ */}
       {pageTab === 'optimizer' && <AutoOptimizerCenter datePreset={datePreset} />}

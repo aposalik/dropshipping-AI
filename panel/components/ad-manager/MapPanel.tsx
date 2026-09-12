@@ -38,7 +38,8 @@ interface CountryRow {
   purchase_value: number;
 }
 
-export default function MapPanel({ datePreset }: { datePreset: string }) {
+export default function MapPanel({ datePreset, activeAccountId }: { datePreset: string; activeAccountId?: string | null }) {
+  const accountParam = activeAccountId ? `&account_id=${encodeURIComponent(activeAccountId)}` : '';
   const [rows, setRows] = useState<CountryRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -51,7 +52,7 @@ export default function MapPanel({ datePreset }: { datePreset: string }) {
       setLoading(true);
       setError('');
       try {
-        const res = await fetch(`/api/meta/insights-by-country?date_preset=${datePreset}`);
+        const res = await fetch(`/api/meta/insights-by-country?date_preset=${datePreset}${accountParam}`);
         const data = await res.json();
         if (cancelled) return;
         if (!res.ok) {
@@ -67,7 +68,7 @@ export default function MapPanel({ datePreset }: { datePreset: string }) {
       }
     })();
     return () => { cancelled = true; };
-  }, [datePreset]);
+  }, [datePreset, accountParam]);
 
   // ISO3-keyed lookup for the map fill lookup.
   const byIso3 = useMemo(() => {

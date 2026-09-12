@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
+import { resolveMetaCreds } from "@/lib/meta-creds";
 import { getSetting } from '@/lib/db';
 import { enrichCampaign, getCampaigns, parseDatePreset } from '@/lib/meta-ads';
 import { saveCampaignSnapshots } from '@/lib/meta-snapshots';
@@ -10,8 +11,7 @@ export async function GET(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const rawAccountId = ((await getSetting('meta_account_id')) ?? '').replace(/^act_/, '').trim();
-  const token = ((await getSetting('meta_system_user_token')) ?? '').trim();
+  const { accountId: rawAccountId, token } = await resolveMetaCreds(req);
 
   if (!rawAccountId || !token) {
     return NextResponse.json(
