@@ -370,7 +370,7 @@ export default function AccountDashboardPage({ params }: { params: Promise<{ acc
       }
       setAllChannelData(chs.map((ch, i) => ({ channel: ch, posts: results[i]?.posts ?? [] })));
     } catch (e: unknown) {
-      setChannelError(e instanceof Error ? e.message : 'Failed to load');
+      setChannelError(e instanceof Error ? e.message : tx('Failed to load'));
       setLoadingChannels(false);
     } finally {
       setLoadingOverview(false);

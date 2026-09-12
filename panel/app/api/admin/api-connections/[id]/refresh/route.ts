@@ -30,7 +30,7 @@ async function fetchBalance(provider: ApiConnectionProvider, storedApiKey: strin
     }
 
     if (provider === 'openai') {
-      // OpenAI has no public balance endpoint — return null to show tracked spend instead
+      // OpenAI has no public balance endpoint — return null to show tracked spend instead.
       return { balance: null, unit: 'usd' };
     }
 
@@ -42,7 +42,7 @@ async function fetchBalance(provider: ApiConnectionProvider, storedApiKey: strin
 
 export async function POST(
   _req: Request,
-  { params }: { params: Promise<{ id: string }> }
+  { params }: { params: Promise<{ id: string }> },
 ) {
   const session = await getSession();
   if (!session || session.role !== 'admin') {
@@ -63,7 +63,7 @@ export async function POST(
 
   await execute(
     "UPDATE api_connections SET balance = ?, balance_unit = ?, last_checked = datetime('now') WHERE id = ?",
-    [balance, unit, numId]
+    [balance, unit, numId],
   );
 
   return NextResponse.json({ balance, unit });

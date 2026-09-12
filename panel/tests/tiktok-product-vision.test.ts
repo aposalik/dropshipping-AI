@@ -9,6 +9,11 @@ test('parses a fenced JSON batch and clamps confidence', () => {
   assert.equal(result[0]?.confidence, 100);
 });
 
+test('normalizes model confidence from a 0-1 probability to percent', () => {
+  const result = parseVisionResponse('[{"index":0,"isPhysicalProduct":true,"isSingleProduct":true,"productVisible":true,"demonstrationVisible":true,"canonicalName":"Pet Water Bottle","category":"Pet","function":"Carries water","problemSolved":"Hydration","confidence":0.85}]', 1);
+  assert.equal(result[0]?.confidence, 85);
+});
+
 test('drops out-of-range and malformed batch items without inventing evidence', () => {
   const result = parseVisionResponse('[{"index":9,"isPhysicalProduct":true},{"index":0,"isPhysicalProduct":"yes"}]', 1);
   assert.equal(result.length, 1);

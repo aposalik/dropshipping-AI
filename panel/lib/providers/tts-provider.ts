@@ -1,0 +1,221 @@
+export interface WordTiming {
+  word: string;
+  startMs: number;
+  endMs: number;
+}
+
+export interface TTSResult {
+  audio: Buffer;
+  durationMs: number;
+  wordTimings: WordTiming[];
+  mimeType: string;
+}
+
+export interface TTSOptions {
+  language: string;
+  voice?: string;
+  speed?: number;
+}
+
+export interface TTSProvider {
+  id: string;
+  name: string;
+  generateSpeech(text: string, options: TTSOptions): Promise<TTSResult>;
+}
+
+// ── Google Cloud TTS Neural2 ──────────────────────────────────────────────────
+
+const GOOGLE_TTS_VOICES: Record<string, { name: string; ssmlGender: string }> = {
+  tr: { name: 'tr-TR-Neural2-B', ssmlGender: 'MALE' },
+  en: { name: 'en-US-Neural2-D', ssmlGender: 'MALE' },
+  de: { name: 'de-DE-Neural2-B', ssmlGender: 'MALE' },
+  fr: { name: 'fr-FR-Neural2-B', ssmlGender: 'MALE' },
+  es: { name: 'es-ES-Neural2-B', ssmlGender: 'MALE' },
+  ar: { name: 'ar-XA-Neural2-B', ssmlGender: 'MALE' },
+};
+
+export class GoogleTTSProvider implements TTSProvider {
+  id = 'google-tts';
+  name = 'Google Cloud TTS';
+  private apiKey: string;
+
+  constructor(apiKey: string) {
+    this.apiKey = apiKey;
+  }
+
+  async generateSpeech(text: string, options: TTSOptions): Promise<TTSResult> {
+    const lang = options.language || 'tr';
+    const voiceConfig = GOOGLE_TTS_VOICES[lang] || GOOGLE_TTS_VOICES['tr'];
+    const voiceName = options.voice || voiceConfig.name;
+
+    const res = await fetch(
+      `https://texttospeech.googleapis.com/v1/text:synthesize?key=${this.apiKey}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          input: { text },
+          voice: {
+            languageCode: voiceName.slice(0, 5),
+            name: voiceName,
+            ssmlGender: voiceConfig.ssmlGender,
+          },
+          audioConfig: {
+            audioEncoding: 'MP3',
+            speakingRate: options.speed || 1.0,
+            pitch: 0,
+          },
+          enableTimePointing: ['SSML_MARK'],
+        }),
+      }
+    );
+
+    if (!res.ok) {
+      const err = await res.text().catch(() => '');
+      throw new Error(`Google TTS failed (${res.status}): ${err}`);
+    }
+
+    const data = await res.json();
+    const audioBuffer = Buffer.from(data.audioContent, 'base64');
+    const durationMs = estimateDurationFromText(text, options.speed || 1.0);
+    const wordTimings = estimateWordTimings(text, durationMs);
+
+    return {
+      audio: audioBuffer,
+      durationMs,
+      wordTimings,
+      mimeType: 'audio/mpeg',
+    };
+  }
+}
+
+// ── ElevenLabs TTS ────────────────────────────────────────────────────────────
+
+const DEFAULT_ELEVEN_VOICE_ID = 'pNInz6obpgDQGcFmaJgB';
+
+export class ElevenLabsTTSProvider implements TTSProvider {
+  id = 'elevenlabs';
+  name = 'ElevenLabs';
+  private apiKey: string;
+  private voiceId: string;
+
+  constructor(apiKey: string, voiceId?: string) {
+    this.apiKey = apiKey;
+    this.voiceId = voiceId || DEFAULT_ELEVEN_VOICE_ID;
+  }
+
+  async generateSpeech(text: string, options: TTSOptions): Promise<TTSResult> {
+    const voiceId = options.voice || this.voiceId;
+
+    const res = await fetch(
+      `https://api.elevenlabs.io/v1/text-to-speech/${voiceId}/with-timestamps`,
+      {
+        method: 'POST',
+        headers: {
+          'xi-api-key': this.apiKey,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          text,
+          model_id: 'eleven_multilingual_v2',
+          voice_settings: {
+            stability: 0.5,
+            similarity_boost: 0.75,
+            style: 0.3,
+            use_speaker_boost: true,
+          },
+        }),
+      }
+    );
+
+    if (!res.ok) {
+      const err = await res.text().catch(() => '');
+      throw new Error(`ElevenLabs TTS failed (${res.status}): ${err}`);
+    }
+
+    const data = await res.json();
+    const audioBuffer = Buffer.from(data.audio_base64, 'base64');
+
+    const wordTimings: WordTiming[] = [];
+    if (data.alignment) {
+      const { characters, character_start_times_seconds, character_end_times_seconds } = data.alignment;
+      const chars: string[] = characters || [];
+      const starts: number[] = character_start_times_seconds || [];
+      const ends: number[] = character_end_times_seconds || [];
+
+      let wordStart = 0;
+      let wordChars: string[] = [];
+
+      for (let i = 0; i < chars.length; i++) {
+        if (chars[i] === ' ' || i === chars.length - 1) {
+          if (i === chars.length - 1 && chars[i] !== ' ') wordChars.push(chars[i]);
+          if (wordChars.length > 0) {
+            const startIdx = i - wordChars.length;
+            wordTimings.push({
+              word: wordChars.join(''),
+              startMs: Math.round((starts[startIdx] || 0) * 1000),
+              endMs: Math.round((ends[i === chars.length - 1 ? i : i - 1] || 0) * 1000),
+            });
+          }
+          wordChars = [];
+          wordStart = i + 1;
+        } else {
+          wordChars.push(chars[i]);
+        }
+      }
+    }
+
+    const durationMs = wordTimings.length > 0
+      ? wordTimings[wordTimings.length - 1].endMs
+      : estimateDurationFromText(text, 1.0);
+
+    return {
+      audio: audioBuffer,
+      durationMs,
+      wordTimings: wordTimings.length > 0 ? wordTimings : estimateWordTimings(text, durationMs),
+      mimeType: 'audio/mpeg',
+    };
+  }
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+
+function estimateDurationFromText(text: string, speed: number): number {
+  const words = text.split(/\s+/).filter(Boolean).length;
+  const wpm = 150 * speed;
+  return Math.round((words / wpm) * 60 * 1000);
+}
+
+function estimateWordTimings(text: string, totalDurationMs: number): WordTiming[] {
+  const words = text.split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [];
+  const perWord = totalDurationMs / words.length;
+  return words.map((word, i) => ({
+    word,
+    startMs: Math.round(i * perWord),
+    endMs: Math.round((i + 1) * perWord),
+  }));
+}
+
+// ── Factory ───────────────────────────────────────────────────────────────────
+
+export function createTTSProvider(
+  providerId: string,
+  settings: Record<string, string>
+): TTSProvider {
+  switch (providerId) {
+    case 'google-tts': {
+      const key = settings['google_cloud_tts_api_key'] || settings['gemini_api_key'];
+      if (!key) throw new Error('Google Cloud TTS API key not configured');
+      return new GoogleTTSProvider(key);
+    }
+    case 'elevenlabs': {
+      const key = settings['elevenlabs_api_key'];
+      if (!key) throw new Error('ElevenLabs API key not configured');
+      return new ElevenLabsTTSProvider(key, settings['elevenlabs_voice_id']);
+    }
+    default:
+      throw new Error(`Unknown TTS provider: ${providerId}`);
+  }
+}

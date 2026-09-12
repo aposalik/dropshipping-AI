@@ -311,8 +311,7 @@ function ProductCard({
 }
 
 export default function ProductsPage() {
-  const { tx } = useTranslation();
-  const { t } = useTranslation();
+  const { t, tx } = useTranslation();
   const [source, setSource] = useState<'cj' | 'zendrop'>('cj');
   const [niche, setNiche] = useState('all');
   const [search, setSearch] = useState('');
@@ -339,7 +338,7 @@ export default function ProductsPage() {
         const tokenRes = await fetch('/api/zendrop/token', { signal: abortRef.current.signal });
         if (!tokenRes.ok) {
           const d = await tokenRes.json().catch(() => ({}));
-          setError((d as { error?: string }).error ?? 'Zendrop token not configured');
+          setError((d as { error?: string }).error ?? tx('Zendrop token not configured'));
           setProducts([]); setHasMore(false); return;
         }
         const { token, base } = await tokenRes.json() as { token: string; base: string };
@@ -356,7 +355,7 @@ export default function ProductsPage() {
         }
         const data = await zdRes.json();
         if (!zdRes.ok) {
-          setError((data as { message?: string }).message ?? `Zendrop error ${zdRes.status}`);
+          setError((data as { message?: string }).message ?? `${tx('Zendrop error')} ${zdRes.status}`);
           setProducts([]); setHasMore(false); return;
         }
         const raw = ((data as Record<string, unknown>)?.data ?? (data as Record<string, unknown>)?.products ?? (data as Record<string, unknown>)?.items ?? []) as Product[];

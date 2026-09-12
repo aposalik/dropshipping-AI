@@ -222,13 +222,15 @@ export async function filterSeen<T extends { name: string; imageHash?: string | 
     return ttl === null || Number(r.days) < ttl;
   });
 
-  const seenFp = new Set(live.map(r => r.fingerprint));
-  const seenHashes = live.map(r => r.image_dhash).filter((h): h is string => !!h);
-
   const fresh = products.filter(p => {
-    if (seenFp.has(fingerprint(p.name))) return false;
-    if (p.imageHash && seenHashes.some(
-      h => hammingDistance(h, p.imageHash!) <= SAME_CREATIVE_DISTANCE,
+    const title = fingerprint(p.name);
+    /* A title alone is not a physical-product identity: two different
+       products can both be called "dog scrubber". Overnight dedup only
+       suppresses when the visual is also near-identical. */
+    if (p.imageHash && live.some(row =>
+      row.image_dhash
+      && row.fingerprint === title
+      && hammingDistance(row.image_dhash, p.imageHash!) <= SAME_CREATIVE_DISTANCE,
     )) return false;
     return true;
   });

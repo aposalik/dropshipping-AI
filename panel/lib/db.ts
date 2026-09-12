@@ -644,6 +644,40 @@ const SCHEMA = `
 
   CREATE INDEX IF NOT EXISTS idx_ugc_templates_category
     ON ugc_templates(category, active);
+
+  CREATE TABLE IF NOT EXISTS stock_cache (
+    cache_key   TEXT PRIMARY KEY,
+    payload     TEXT NOT NULL,
+    expires_at  TEXT NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_stock_cache_expires ON stock_cache(expires_at);
+
+  CREATE TABLE IF NOT EXISTS smart_video_jobs (
+    job_id     TEXT PRIMARY KEY,
+    status     TEXT NOT NULL DEFAULT 'pending',
+    payload    TEXT NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_smart_video_jobs_status ON smart_video_jobs(status);
+
+  CREATE TABLE IF NOT EXISTS stock_usage (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id      TEXT NOT NULL,
+    scene_id    TEXT NOT NULL,
+    provider    TEXT NOT NULL,
+    asset_type  TEXT NOT NULL,
+    asset_id    TEXT,
+    asset_url   TEXT NOT NULL,
+    author      TEXT,
+    author_url  TEXT,
+    license     TEXT NOT NULL DEFAULT 'free',
+    source_page TEXT,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_stock_usage_job ON stock_usage(job_id);
 `;
 
 /* ─── Additive migrations ────────────────────────────────────────
@@ -703,6 +737,15 @@ async function migrate() {
          route, since bootstrap() runs on all of them. */
     }
   }
+
+  // Grant 'preplarge' permission to all existing users who don't have it yet
+  try {
+    await db.execute(
+      `INSERT OR IGNORE INTO user_permissions (user_id, section, enabled)
+       SELECT id, 'preplarge', 1 FROM users
+       WHERE id NOT IN (SELECT user_id FROM user_permissions WHERE section = 'preplarge')`
+    );
+  } catch {}
 }
 
 /* Splits SCHEMA into executable statements.
@@ -804,7 +847,7 @@ export async function seedAdmin() {
   const ALL_SECTIONS = [
     'dashboard', 'shopify-products', 'products', 'niche-scraper',
     'store-builder', 'create-ad-videos',
-    'ad-manager', 'social-media',
+    'ad-manager', 'social-media', 'preplarge',
   ];
   for (const section of ALL_SECTIONS) {
     await db.execute({
@@ -817,7 +860,7 @@ export async function seedAdmin() {
 export const ALL_SECTIONS = [
   'dashboard', 'shopify-products', 'products', 'niche-scraper',
   'store-builder', 'create-ad-videos',
-  'ad-manager', 'social-media',
+  'ad-manager', 'social-media', 'preplarge',
 ];
 
 export default db;

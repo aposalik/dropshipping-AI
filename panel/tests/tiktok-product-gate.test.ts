@@ -4,6 +4,7 @@ import {
   assessTextProductEvidence,
   combineProductEvidence,
   selectVisionCandidates,
+  formatTikTokQualificationSummary,
   type ProductVisionEvidence,
 } from '../lib/tiktok-product-gate.ts';
 
@@ -68,6 +69,40 @@ test('extracts a canonical identity from a concrete product demonstration', () =
   assert.ok(result.signals.includes('commerce-intent'));
 });
 
+test('recognizes product phrases seen in live TikTok search results', () => {
+  const trap = assessTextProductEvidence(video({
+    text: 'POV: You finally found a way to stop mosquitoes from taking over your room. This Flying Insect Fan Trap quietly attracts and traps bugs while you sleep. Shop here.',
+    hashtags: ['mosquitotrap', 'bugfreehome', 'homegadgets', 'amazonfinds'],
+  }));
+  const scrubber = assessTextProductEvidence(video({
+    text: 'LINK IN BIO',
+    hashtags: ['tiktokmademebuyit', 'viralproducts', 'electricscrubber', 'cleantok'],
+  }));
+  const nightgown = assessTextProductEvidence(video({
+    text: 'POV: You Found the Prettiest Red Floral Nightgown. This floral nightgown is giving the sweetest feminine vibes with ruffle straps and a flowy silhouette.',
+    hashtags: ['floralnightgown', 'redfloralnightgown', 'sleepdress', 'womenssleepwear'],
+  }));
+
+  assert.equal(trap.prefilterPassed, true);
+  assert.match(trap.canonicalName, /insect fan trap|mosquito trap/i);
+  assert.equal(scrubber.prefilterPassed, true);
+  assert.match(scrubber.canonicalName, /scrubber/i);
+  assert.equal(nightgown.prefilterPassed, true);
+  assert.match(nightgown.canonicalName, /nightgown/i);
+  assert.doesNotMatch(nightgown.canonicalName, /mini/i);
+});
+
+test('does not compact-match one-word products across normal words', () => {
+  const result = assessTextProductEvidence(video({
+    text: 'Now I get it 😭🪼 #jellyfish #roomdecor #aesthetic #lamp #tiktokmademebuyit #asmr',
+    hashtags: ['jellyfish', 'roomdecor', 'aesthetic', 'lamp', 'tiktokmademebuyit', 'asmr'],
+  }));
+
+  assert.equal(result.prefilterPassed, true);
+  assert.match(result.canonicalName, /lamp/i);
+  assert.doesNotMatch(result.canonicalName, /wig/i);
+});
+
 test('requires physical-product and single-product vision evidence to qualify', () => {
   const text = assessTextProductEvidence(video({
     text: 'This gadget changed my life. Shop now.',
@@ -111,6 +146,22 @@ test('qualifies a visually confirmed product and uses the model canonical name',
   assert.equal(result.qualified, true);
   assert.equal(result.canonicalName, 'Mini USB Electric Food Chopper');
   assert.ok(result.confidence >= 70);
+});
+
+test('explains an empty TikTok result instead of failing silently', () => {
+  const message = formatTikTokQualificationSummary({
+    totalVideosScraped: 60,
+    productQualifiedVideos: 0,
+    productsFound: 0,
+    rejected: {
+      notPhysicalProduct: 10,
+      multipleProducts: 5,
+      lowProductConfidence: 45,
+      visionUnavailable: 0,
+    },
+  });
+  assert.match(message, /scraped 60/i);
+  assert.match(message, /45 below product confidence/i);
 });
 
 test('selects vision work by product evidence rather than raw play count', () => {

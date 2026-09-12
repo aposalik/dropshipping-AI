@@ -1,0 +1,42 @@
+{
+  "task": "Ad Library Shopify sales history",
+  "completedSteps": [
+    "Task 1 pure sales aggregation (TDD red missing-module; green)",
+    "Task 2 additive schema and OAuth read_all_orders/grant persistence",
+    "Task 3 bounded resumable Shopify synchronization",
+    "Task 4 product-link scoring and explicit confirmation (TDD red missing-module; green)",
+    "Task 5 local sales-history API and readiness states",
+    "Task 6 Niche Scraper graph panel integration",
+    "Task 7 full verification and local route compilation"
+  ],
+  "nextStep": "Complete",
+  "outputFiles": [
+    "lib/shopify-sales.ts",
+    "lib/shopify-sales-sync.ts",
+    "lib/niche-product-link.ts",
+    "lib/db.ts",
+    "tests/shopify-sales.test.ts",
+    "tests/niche-product-link.test.ts",
+    "app/api/shopify/install/route.ts",
+    "app/api/shopify/callback/route.ts",
+    "app/api/shopify/sales-sync/route.ts",
+    "app/api/niche-scraper/product-link/route.ts",
+    "app/api/niche-scraper/sales-history/route.ts",
+    "components/niche-scraper/ProductSalesPanel.tsx",
+    "app/(dashboard)/niche-scraper/page.tsx",
+    "package.json",
+    "vercel.json"
+  ],
+  "evidence": {
+    "salesAggregationRed": "ERR_MODULE_NOT_FOUND for lib/shopify-sales.ts",
+    "productLinkRed": "ERR_MODULE_NOT_FOUND for lib/niche-product-link.ts",
+    "testNiche": "26 passed, 0 failed",
+    "typescript": "exit 0",
+    "targetedEslint": "0 errors, 4 no-img-element warnings",
+    "schemaBootstrap": "temporary libSQL database: 4 new tables plus granted_scopes and currency columns present",
+    "productionBuild": "Next.js 16.3.0 compiled, typechecked, generated 98/98 static pages, and registered all three new API routes",
+    "localCompile": "existing development server returned middleware redirects for /niche-scraper and all three new APIs; production build independently compiled routes",
+    "syncTriggers": "authenticated Sync now/Continue backfill UI calls bounded POST; CRON_SECRET-protected GET is available for an external/hourly scheduler, but Vercel Hobby's daily-only cron limit prevents safely enabling the hourly schedule in vercel.json"
+  },
+  "updatedAt": "2026-09-09T18:14:16Z"
+}

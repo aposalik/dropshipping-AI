@@ -53,7 +53,7 @@ export default function SocialMediaPage() {
       setShowForm(false);
       await loadAccounts();
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Failed to add account');
+      setError(e instanceof Error ? e.message : tx('Failed to add account'));
     } finally {
       setAdding(false);
     }

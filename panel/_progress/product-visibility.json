@@ -1,0 +1,40 @@
+{
+  "task": "30-day product visibility across Niche Scraper and TrendTrack",
+  "completedSteps": [
+    "inspected existing nightly dedup, manual Niche Scraper, restored sessions, and TrendTrack staged runs",
+    "added test-first conservative product identity matcher",
+    "added compact user-scoped visibility schema to local and Turso databases",
+    "added Seen / Hide for now UI actions to Niche Scraper and TrendTrack",
+    "filtered new Meta, TikTok, TrendTrack and restored result lists",
+    "added automatic 30-day per-engine seen dedup without breaking Meta/TikTok cross-validation",
+    "verified tests, TypeScript, targeted ESLint, database integration, diff check and production build"
+  ],
+  "nextStep": "Complete; local changes are not committed or deployed",
+  "outputFiles": [
+    "lib/product-visibility.ts",
+    "lib/product-visibility-store.ts",
+    "lib/product-visibility-adapters.ts",
+    "tests/product-visibility.test.ts",
+    "app/api/niche-scraper/product-visibility/route.ts",
+    "app/api/niche-scraper/run/route.ts",
+    "app/api/niche-scraper/sessions/route.ts",
+    "app/api/niche-scraper/winning-products/route.ts",
+    "components/niche-scraper/WinningProductsPanel.tsx",
+    "app/(dashboard)/niche-scraper/page.tsx",
+    "lib/trendtrack/service.ts",
+    "lib/auto-pilot.ts",
+    "lib/db.ts",
+    "package.json"
+  ],
+  "verification": {
+    "nicheTests": "35 passed, 0 failed",
+    "trendtrackTests": "24 passed, 0 failed",
+    "typescript": "passed",
+    "eslint": "0 errors, 2 existing no-img-element warnings",
+    "databaseIntegration": "passed; same-name different product remained visible; same-source seen skipped; cross-source seen preserved",
+    "productionBuild": "passed; 100/100 static pages; product-visibility route registered",
+    "tursoSchema": "ready with 11 compact columns and 0 initial rows",
+    "gitDiffCheck": "passed"
+  },
+  "updatedAt": "2026-09-10T16:55:00Z"
+}

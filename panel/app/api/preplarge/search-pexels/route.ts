@@ -1,26 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
-import { execute, getSettings } from '@/lib/db';
-
-interface PexelsPhoto {
-  id: number;
-  width: number;
-  height: number;
-  alt: string;
-  photographer: string;
-  src: {
-    original: string;
-    large2x: string;
-    large: string;
-    medium: string;
-    small: string;
-  };
-}
-
-interface PexelsResponse {
-  photos: PexelsPhoto[];
-  error?: string;
-}
+import { getSettings } from '@/lib/db';
+import { PexelsProvider } from '@/lib/providers/stock-provider';
 
 export async function GET(req: NextRequest) {
   const session = await getSession();
@@ -28,7 +9,8 @@ export async function GET(req: NextRequest) {
 
   const { searchParams } = new URL(req.url);
   const query = searchParams.get('query');
-  const orientation = searchParams.get('orientation') || 'portrait';
+  const orientation = (searchParams.get('orientation') || 'portrait') as 'portrait' | 'landscape';
+  const type = (searchParams.get('type') || 'image') as 'video' | 'image';
 
   if (!query?.trim()) return NextResponse.json({ error: 'query required' }, { status: 400 });
 
@@ -36,28 +18,22 @@ export async function GET(req: NextRequest) {
   const pexelsKey = settings['pexels_api_key'];
   if (!pexelsKey) return NextResponse.json({ error: 'Pexels API key not configured in Settings' }, { status: 400 });
 
-  const params = new URLSearchParams({
-    query,
-    orientation,
-    per_page: '6',
-    size: 'large',
-  });
+  const provider = new PexelsProvider(pexelsKey);
+  const results = type === 'video'
+    ? await provider.searchVideos(query, { orientation, perPage: 6 })
+    : await provider.searchImages(query, { orientation, perPage: 6 });
 
-  const res = await fetch(`https://api.pexels.com/v1/search?${params}`, {
-    headers: { Authorization: pexelsKey },
-  });
-
-  const data = await res.json() as PexelsResponse;
-  if (!res.ok || data.error) {
-    return NextResponse.json({ error: data.error || `Pexels error ${res.status}` }, { status: 500 });
+  if (type === 'video') {
+    return NextResponse.json({ videos: results });
   }
 
-  const photos = (data.photos || []).map(p => ({
-    id: p.id,
-    url: p.src.large2x || p.src.large,
-    thumbnail: p.src.medium,
-    photographer: p.photographer,
-    alt: p.alt,
+  // Legacy format for backward compatibility
+  const photos = results.map(r => ({
+    id: r.id,
+    url: r.url,
+    thumbnail: r.previewUrl,
+    photographer: r.photographer,
+    alt: '',
   }));
 
   return NextResponse.json({ photos });

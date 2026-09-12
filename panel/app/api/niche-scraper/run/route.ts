@@ -34,6 +34,8 @@ import {
   type TikTokProduct, type MergedProduct,
 } from '@/lib/tiktok-analyze';
 import { clampTikTokItems } from '@/lib/ad-sources/tiktok';
+import { filterSeenProducts, rememberShownProducts } from '@/lib/product-visibility-store';
+import { nicheVisibilityInput, tiktokVisibilityInput } from '@/lib/product-visibility-adapters';
 
 /* Session rows for the TikTok leg are parked under a suffixed niche key
    so the Meta lookups (`WHERE niche = ?`, latest row) keep resolving to
@@ -259,8 +261,13 @@ export async function GET(req: NextRequest) {
         }
       } catch { /* Non-fatal */ }
 
-      // Filter → hash → cluster → score
-      const { products, rejected } = await analyzeAds(allAds, market, prevDomainsByKey);
+      // Filter → hash → cluster → score → suppress products shown recently.
+      const analyzed = await analyzeAds(allAds, market, prevDomainsByKey);
+      const visibility = await filterSeenProducts(
+        session.userId, 'facebook', analyzed.products, nicheVisibilityInput,
+      );
+      const products = visibility.fresh;
+      const rejected = analyzed.rejected;
 
       // Persist session
       try {
@@ -280,6 +287,8 @@ export async function GET(req: NextRequest) {
         `);
       } catch { /* Non-fatal */ }
 
+      await rememberShownProducts(session.userId, products, nicheVisibilityInput);
+
       return NextResponse.json({
         products,
         stats: {
@@ -290,6 +299,7 @@ export async function GET(req: NextRequest) {
           testNow: products.filter(p => p.signal === 'test').length,
           investigate: products.filter(p => p.signal === 'investigate').length,
           watch: products.filter(p => p.signal === 'watch').length,
+          seenBefore: visibility.skipped,
           rejected,
         },
         market,
@@ -377,7 +387,10 @@ export async function GET(req: NextRequest) {
          selection and cannot rescue a non-product video. */
       const qualification = await qualifyTikTokVideos(videos);
       const analyzed = analyzeTikTokVideos(qualification.videos);
-      const products = analyzed.products;
+      const visibility = await filterSeenProducts(
+        session.userId, 'tiktok', analyzed.products, tiktokVisibilityInput,
+      );
+      const products = visibility.fresh;
       const rejected = { ...analyzed.rejected, ...qualification.rejected };
 
       /* Parked under the suffixed key so the Meta session lookups are
@@ -398,6 +411,8 @@ export async function GET(req: NextRequest) {
         ]);
       } catch { /* Non-fatal */ }
 
+      await rememberShownProducts(session.userId, products, tiktokVisibilityInput);
+
       return NextResponse.json({
         products,
         stats: {
@@ -406,6 +421,7 @@ export async function GET(req: NextRequest) {
           distinctCreators: new Set(qualification.videos.map(v => v.authorName).filter(Boolean)).size,
           productsFound: products.length,
           multiCreatorProducts: products.filter(p => p.distinctCreators >= 3).length,
+          seenBefore: visibility.skipped,
           rejected,
         },
         niche: nicheKey,

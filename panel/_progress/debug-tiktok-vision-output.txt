@@ -1,0 +1,52 @@
+```json
+[
+  {
+    "index": 0,
+    "isPhysicalProduct": true,
+    "isSingleProduct": true,
+    "productVisible": true,
+    "demonstrationVisible": true,
+    "canonicalName": "Mountain Dew bottle with glow stick",
+    "category": "beverage accessory",
+    "function": "glowing drink container",
+    "problemSolved": "makes beverages visible in dark environments",
+    "confidence": 0.6
+  },
+  {
+    "index": 1,
+    "isPhysicalProduct": false,
+    "isSingleProduct": false,
+    "productVisible": true,
+    "demonstrationVisible": false,
+    "canonicalName": "toy collection",
+    "category": "toys",
+    "function": "entertainment",
+    "problemSolved": "none - multiple products shown",
+    "confidence": 0.1
+  },
+  {
+    "index": 2,
+    "isPhysicalProduct": true,
+    "isSingleProduct": true,
+    "productVisible": true,
+    "demonstrationVisible": true,
+    "canonicalName": "upholstery cleaner solution",
+    "category": "cleaning product",
+    "function": "removes stains from fabric furniture",
+    "problemSolved": "wine and liquid stains on upholstered furniture",
+    "confidence": 0.75
+  },
+  {
+    "index": 3,
+    "isPhysicalProduct": true,
+    "isSingleProduct": true,
+    "productVisible": true,
+    "demonstrationVisible": true,
+    "canonicalName": "Tinkletray urine collection device",
+    "category": "medical device",
+    "function": "collects urine samples cleanly",
+    "problemSolved": "prevents spillage and contamination during urine collection",
+    "confidence": 0.85
+  }
+]
+```

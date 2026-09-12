@@ -1,0 +1,527 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { getSession } from '@/lib/auth';
+import { execute, getSettings } from '@/lib/db';
+import { logUsage } from '@/lib/usage';
+import { createTTSProvider } from '@/lib/providers/tts-provider';
+import { createAvatarProvider } from '@/lib/providers/avatar-provider';
+import { resolveSceneAssets, estimatePipelineCost, type StockAttribution } from '@/lib/pipeline/asset-resolver';
+import type { SceneData, VideoProjectData } from '@/lib/remotion/types';
+
+// ── DB-backed job store ──────────────────────────────────────────────────────
+
+interface SmartVideoJob {
+  id: string;
+  status: string;
+  progress: number;
+  scenePlan?: any;
+  costEstimate?: any;
+  videoUrl?: string;
+  error?: string;
+  steps: Array<{ step: string; status: string; detail?: string }>;
+}
+
+async function getJob(jobId: string): Promise<SmartVideoJob | null> {
+  const row = await execute(
+    'SELECT payload FROM smart_video_jobs WHERE job_id = ?',
+    [jobId]
+  );
+  if (!row.rows.length) return null;
+  try {
+    return JSON.parse(row.rows[0]['payload'] as string);
+  } catch {
+    return null;
+  }
+}
+
+async function saveJob(job: SmartVideoJob): Promise<void> {
+  await execute(
+    `INSERT OR REPLACE INTO smart_video_jobs (job_id, status, payload, updated_at)
+     VALUES (?, ?, ?, datetime('now'))`,
+    [job.id, job.status, JSON.stringify(job)]
+  );
+}
+
+// ── POST /api/preplarge/generate-smart-video ─────────────────────────────────
+
+export async function POST(req: NextRequest) {
+  const session = await getSession();
+  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+  const body = await req.json();
+  const { action = 'estimate' } = body;
+
+  if (action === 'estimate') return handleEstimate(body);
+  if (action === 'generate') return handleGenerate(body);
+
+  return NextResponse.json({ error: 'Unknown action. Use "estimate" or "generate".' }, { status: 400 });
+}
+
+// ── GET — poll job status ────────────────────────────────────────────────────
+
+export async function GET(req: NextRequest) {
+  const session = await getSession();
+  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+  const { searchParams } = new URL(req.url);
+  const jobId = searchParams.get('job_id');
+
+  if (!jobId) return NextResponse.json({ error: 'job_id required' }, { status: 400 });
+
+  // ?job_id=xxx&attributions=true → return stock attributions
+  if (searchParams.get('attributions') === 'true') {
+    const rows = await execute('SELECT * FROM stock_usage WHERE job_id = ?', [jobId]);
+    return NextResponse.json({ jobId, attributions: rows.rows });
+  }
+
+  const job = await getJob(jobId);
+  if (!job) return NextResponse.json({ error: 'Job not found' }, { status: 404 });
+
+  return NextResponse.json(job);
+}
+
+// ── Step 1: Estimate ─────────────────────────────────────────────────────────
+
+async function handleEstimate(body: any) {
+  const {
+    prompt,
+    format = '9:16',
+    duration = 30,
+    language = 'tr',
+    useAvatar = false,
+    avatarUrl,
+    mediaUrls = [],
+    libraryUrls = [],
+    ttsProvider = 'google-tts',
+  } = body;
+
+  if (!prompt?.trim()) {
+    return NextResponse.json({ error: 'Prompt gerekli' }, { status: 400 });
+  }
+
+  const settings = await getSettings();
+  const apiKey = settings['claude_api_key'];
+  if (!apiKey) {
+    return NextResponse.json({ error: 'Claude API key not set' }, { status: 400 });
+  }
+
+  const scenePlan = await planScenes(settings, {
+    prompt, format, duration, language, useAvatar, avatarUrl, mediaUrls, libraryUrls,
+  });
+
+  if (!scenePlan?.scenes?.length) {
+    return NextResponse.json({ error: 'Scene planning failed' }, { status: 500 });
+  }
+
+  const scenes: SceneData[] = scenePlan.scenes.map((s: any, i: number) => ({
+    id: `scene-${i}`,
+    type: s.type || 'stock',
+    label: s.label,
+    duration: s.duration,
+    narration: s.narration || s.narrationTR || '',
+    visualDescription: s.visualDescription || s.description || '',
+    transition: s.transition || 'crossDissolve',
+    stockQueries: s.stockQueries || [],
+    imagePrompt: s.imagePrompt,
+    videoPrompt: s.videoPrompt,
+    graphicData: s.graphicData,
+  }));
+
+  const costEstimate = estimatePipelineCost(scenes, useAvatar);
+
+  const ttsRates: Record<string, number> = { 'google-tts': 0.016, 'elevenlabs': 0.30 };
+  const ttsRate = ttsRates[ttsProvider] || 0.016;
+  const totalChars = scenes.reduce((sum, s) => sum + (s.narration?.length || 0), 0);
+  costEstimate.ttsCost = (totalChars / 1000) * ttsRate;
+  costEstimate.totalCost = costEstimate.stockCost + costEstimate.ttsCost + costEstimate.avatarCost + costEstimate.aiImageCost;
+
+  return NextResponse.json({
+    scenePlan: { scenes, totalDuration: scenePlan.totalDuration, musicSuggestion: scenePlan.musicSuggestion },
+    costEstimate,
+    ttsProvider,
+    language,
+    format,
+    useAvatar,
+  });
+}
+
+// ── Step 2: Generate ─────────────────────────────────────────────────────────
+
+async function handleGenerate(body: any) {
+  const {
+    scenes: scenesInput,
+    format = '9:16',
+    language = 'tr',
+    useAvatar = false,
+    avatarId,
+    ttsProvider = 'google-tts',
+  } = body;
+
+  if (!scenesInput?.length) {
+    return NextResponse.json({ error: 'scenes[] required (from estimate step)' }, { status: 400 });
+  }
+
+  const settings = await getSettings();
+
+  const jobId = `sv-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const job: SmartVideoJob = {
+    id: jobId,
+    status: 'resolving_assets',
+    progress: 0,
+    steps: [],
+  };
+  await saveJob(job);
+
+  // Run the pipeline synchronously within this request
+  // (Vercel serverless functions can run up to 60s on Hobby, 300s on Pro)
+  try {
+    await runPipeline(job, scenesInput, settings, { format, language, useAvatar, avatarId, ttsProvider });
+  } catch (err: any) {
+    job.status = 'failed';
+    job.error = err.message;
+    await saveJob(job);
+  }
+
+  return NextResponse.json(job);
+}
+
+// ── Pipeline ─────────────────────────────────────────────────────────────────
+
+async function runPipeline(
+  job: SmartVideoJob,
+  scenes: SceneData[],
+  settings: Record<string, string>,
+  opts: { format: string; language: string; useAvatar: boolean; avatarId?: string; ttsProvider: string }
+) {
+  // Step 1: Resolve stock assets
+  job.status = 'resolving_assets';
+  job.steps.push({ step: 'resolve_assets', status: 'running' });
+  job.progress = 10;
+  await saveJob(job);
+
+  const resolved = await resolveSceneAssets(scenes, {
+    settings,
+    format: opts.format as '9:16' | '16:9',
+  });
+
+  for (const r of resolved) {
+    const scene = scenes.find(s => s.id === r.sceneId);
+    if (scene) {
+      scene.mediaUrl = r.mediaUrl;
+      scene.thumbnailUrl = r.thumbnailUrl;
+    }
+  }
+
+  // Log stock attributions to DB
+  const attributions = resolved.filter(r => r.attribution);
+  for (const r of attributions) {
+    const a = r.attribution!;
+    await execute(
+      `INSERT INTO stock_usage (job_id, scene_id, provider, asset_type, asset_id, asset_url, author, license)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [job.id, r.sceneId, a.provider, a.assetType, a.assetId, a.assetUrl, a.author, a.license]
+    );
+  }
+
+  job.steps[job.steps.length - 1].status = 'done';
+  job.steps[job.steps.length - 1].detail = `${resolved.filter(r => r.source === 'stock-video').length} stock videos, ${resolved.filter(r => r.source === 'stock-image').length} stock images`;
+  job.progress = 30;
+  await saveJob(job);
+
+  // Step 2: Generate TTS (with fallback: Google → ElevenLabs)
+  job.status = 'generating_tts';
+  job.steps.push({ step: 'generate_tts', status: 'running' });
+  await saveJob(job);
+
+  let ttsResult: { audioBase64: string; wordTimings: any[]; totalDurationMs: number } | null = null;
+  const narrations = scenes.map(s => s.narration).filter(Boolean);
+
+  if (narrations.length > 0) {
+    const fullText = narrations.join(' ');
+    const providersToTry = [opts.ttsProvider];
+    if (opts.ttsProvider === 'google-tts' && settings['elevenlabs_api_key']) {
+      providersToTry.push('elevenlabs');
+    } else if (opts.ttsProvider === 'elevenlabs' && settings['google_cloud_tts_api_key']) {
+      providersToTry.push('google-tts');
+    }
+
+    for (const providerId of providersToTry) {
+      try {
+        const provider = createTTSProvider(providerId, settings);
+        const result = await provider.generateSpeech(fullText, { language: opts.language });
+
+        ttsResult = {
+          audioBase64: result.audio.toString('base64'),
+          wordTimings: result.wordTimings,
+          totalDurationMs: result.durationMs,
+        };
+
+        const usedFallback = providerId !== opts.ttsProvider;
+        job.steps[job.steps.length - 1].status = 'done';
+        job.steps[job.steps.length - 1].detail = `${fullText.length} chars, ${Math.round(result.durationMs / 1000)}s via ${providerId}${usedFallback ? ' (fallback)' : ''}`;
+        break;
+      } catch (e: any) {
+        if (providerId === providersToTry[providersToTry.length - 1]) {
+          job.steps[job.steps.length - 1].status = 'failed';
+          job.steps[job.steps.length - 1].detail = e.message;
+        }
+      }
+    }
+  } else {
+    job.steps[job.steps.length - 1].status = 'skipped';
+  }
+
+  job.progress = 50;
+  await saveJob(job);
+
+  // Step 3: Generate avatar clips (if avatar mode, with fallback to stock)
+  if (opts.useAvatar && opts.avatarId) {
+    job.status = 'generating_avatar';
+    job.steps.push({ step: 'generate_avatar', status: 'running' });
+
+    const avatarProvider = createAvatarProvider(settings);
+    const avatarScenes = scenes.filter(s => s.type === 'avatar');
+
+    if (avatarProvider && avatarScenes.length > 0 && ttsResult) {
+      let generated = 0;
+      let fallbacks = 0;
+
+      for (const scene of avatarScenes) {
+        try {
+          const submitRes = await avatarProvider.generateVideo({
+            avatarId: opts.avatarId,
+            audioUrl: `data:audio/mp3;base64,${ttsResult.audioBase64}`,
+            aspectRatio: opts.format === '9:16' ? '9:16' : '16:9',
+          });
+
+          let status = 'processing';
+          let attempts = 0;
+          while (status === 'processing' && attempts < 60) {
+            await new Promise(r => setTimeout(r, 5000));
+            const poll = await avatarProvider.pollVideo(submitRes.videoId);
+            status = poll.status;
+            if (poll.videoUrl) {
+              scene.avatarVideoUrl = poll.videoUrl;
+              scene.mediaUrl = poll.videoUrl;
+              generated++;
+              break;
+            }
+            attempts++;
+          }
+
+          if (!scene.avatarVideoUrl) throw new Error('Avatar generation timed out');
+        } catch {
+          scene.type = 'stock' as any;
+          fallbacks++;
+        }
+      }
+
+      job.steps[job.steps.length - 1].status = 'done';
+      job.steps[job.steps.length - 1].detail = `${generated} avatar clips${fallbacks > 0 ? `, ${fallbacks} fell back to stock` : ''}`;
+    } else {
+      job.steps[job.steps.length - 1].status = 'skipped';
+    }
+
+    job.progress = 65;
+    await saveJob(job);
+  }
+
+  // Step 4: Prepare TTS audio URL for Remotion
+  let audioDataUrl: string | undefined;
+  if (ttsResult) {
+    audioDataUrl = `data:audio/mp3;base64,${ttsResult.audioBase64}`;
+  }
+
+  // Step 5: Render via Remotion
+  job.status = 'rendering';
+  job.steps.push({ step: 'render', status: 'running' });
+  job.progress = 70;
+  await saveJob(job);
+
+  const projectData: VideoProjectData = {
+    scenes,
+    totalDuration: scenes.reduce((sum, s) => sum + s.duration, 0),
+    fps: 30,
+    width: opts.format === '9:16' ? 1080 : 1920,
+    height: opts.format === '9:16' ? 1920 : 1080,
+    audioUrl: audioDataUrl,
+    wordTimings: ttsResult?.wordTimings,
+  };
+
+  try {
+    const { bundle } = await import('@remotion/bundler');
+    const { renderMedia, selectComposition } = await import('@remotion/renderer');
+    const { join } = await import('path');
+    const { tmpdir } = await import('os');
+    const { mkdtemp, readFile, unlink, rmdir } = await import('fs/promises');
+
+    const workDir = await mkdtemp(join(tmpdir(), 'remotion-render-'));
+    const entryPoint = join(process.cwd(), 'lib', 'remotion', 'entry.tsx');
+
+    const bundleLocation = await bundle({ entryPoint });
+    const totalFrames = Math.round(projectData.totalDuration * projectData.fps);
+
+    const composition = await selectComposition({
+      serveUrl: bundleLocation,
+      id: 'SmartVideo',
+      inputProps: projectData,
+    });
+
+    const outputPath = join(workDir, 'output.mp4');
+
+    await renderMedia({
+      composition: { ...composition, width: projectData.width, height: projectData.height, fps: projectData.fps, durationInFrames: totalFrames },
+      serveUrl: bundleLocation,
+      codec: 'h264',
+      outputLocation: outputPath,
+      inputProps: projectData,
+    });
+
+    // Upload to Cloudinary
+    const cloudName = settings['cloudinary_cloud_name'];
+    const cloudKey = settings['cloudinary_api_key'];
+    const cloudSecret = settings['cloudinary_api_secret'];
+
+    let videoUrl = '';
+
+    if (cloudName && cloudKey && cloudSecret) {
+      const { createHash } = await import('crypto');
+      const timestamp = Math.round(Date.now() / 1000);
+      const folder = 'preplarge/smart-video';
+      const paramsToSign = `folder=${folder}&timestamp=${timestamp}`;
+      const signature = createHash('sha1').update(paramsToSign + cloudSecret).digest('hex');
+      const videoBuffer = await readFile(outputPath);
+
+      const fd = new FormData();
+      fd.append('file', new Blob([videoBuffer], { type: 'video/mp4' }), 'smart-video.mp4');
+      fd.append('timestamp', String(timestamp));
+      fd.append('signature', signature);
+      fd.append('api_key', cloudKey);
+      fd.append('folder', folder);
+      fd.append('resource_type', 'video');
+
+      const upRes = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/video/upload`, { method: 'POST', body: fd });
+      const upData = await upRes.json() as any;
+      if (upData.secure_url) videoUrl = upData.secure_url;
+    }
+
+    if (!videoUrl) {
+      const videoBuffer = await readFile(outputPath);
+      videoUrl = `data:video/mp4;base64,${videoBuffer.toString('base64')}`;
+    }
+
+    try { await unlink(outputPath); } catch {}
+    try { await rmdir(workDir); } catch {}
+
+    job.steps[job.steps.length - 1].status = 'done';
+    job.steps[job.steps.length - 1].detail = videoUrl.startsWith('http') ? 'Uploaded to Cloudinary' : 'Base64 (no Cloudinary)';
+    job.videoUrl = videoUrl;
+    job.progress = 95;
+  } catch (e: any) {
+    job.steps[job.steps.length - 1].status = 'failed';
+    job.steps[job.steps.length - 1].detail = `Render failed: ${e.message}`;
+    job.progress = 90;
+  }
+
+  // Final
+  job.scenePlan = { scenes, projectData };
+  job.costEstimate = estimatePipelineCost(scenes, opts.useAvatar);
+  job.status = job.videoUrl ? 'completed' : 'completed_no_render';
+  job.progress = 100;
+  await saveJob(job);
+}
+
+// ── Internal scene planner ───────────────────────────────────────────────────
+
+async function planScenes(
+  settings: Record<string, string>,
+  opts: {
+    prompt: string;
+    format: string;
+    duration: number;
+    language: string;
+    useAvatar: boolean;
+    avatarUrl?: string;
+    mediaUrls: string[];
+    libraryUrls: string[];
+  }
+) {
+  const apiKey = settings['claude_api_key'];
+  if (!apiKey) throw new Error('Claude API key not set');
+
+  const langLabel = opts.language === 'tr' ? 'Türkçe' : 'English';
+  const formatLabel = opts.format === '9:16' ? 'Dikey (9:16)' : 'Yatay (16:9)';
+  const targetDuration = Math.min(Math.max(opts.duration, 10), 60);
+
+  const systemPrompt = `Sen profesyonel bir video yapımcısısın. Maliyet-verimli videolar planlıyorsun.
+Tüm metin ${langLabel} olmalı.
+
+KULLANICI İSTEĞİ: ${opts.prompt}
+VİDEO FORMATI: ${formatLabel}
+HEDEF SÜRE: ${targetDuration} saniye
+
+Sahne tipleri (maliyet sırasıyla):
+1. "stock" — Stok video (ÜCRETSİZ, TERCİH ET). 3-4 İngilizce arama sorgusu üret.
+2. "graphic" — Metin/istatistik animasyonu (ÜCRETSİZ)
+3. "image" — AI görsel (~$0.003). Sadece stokta bulunamazsa.
+4. "avatar" — Sunucu konuşma (~$0.0165/sn). ${opts.useAvatar ? 'KULLAN, ~%40 sahne.' : 'KULLANMA.'}
+5. "video" — AI video (~$0.08/sn). SON ÇARE, en fazla 1 sahne.
+
+Sahnelerin en az %60'ı "stock" veya "graphic" olmalı.
+Her sahne için ${langLabel} seslendirme metni ZORUNLU.
+Sahne süresi × 2 = maksimum kelime sayısı.
+
+SADECE JSON döndür:
+{
+  "scenes": [{"label":"","type":"stock","duration":5,"description":"","visualDescription":"","stockQueries":[""],"imagePrompt":"","videoPrompt":"","narration":"","transition":"crossDissolve"}],
+  "totalDuration": ${targetDuration},
+  "musicSuggestion": ""
+}
+transition: "cut", "crossDissolve", "fade", "slideLeft", "slideRight"`;
+
+  const userContent: any[] = [];
+  if (opts.avatarUrl) {
+    userContent.push({ type: 'image', source: { type: 'url', url: opts.avatarUrl } });
+  }
+  for (const url of opts.libraryUrls) {
+    if (url.match(/\.(jpg|jpeg|png|gif|webp|svg)(\?|$)/i)) {
+      userContent.push({ type: 'image', source: { type: 'url', url } });
+    }
+  }
+  for (const url of opts.mediaUrls) {
+    if (url.match(/\.(jpg|jpeg|png|gif|webp)(\?|$)/i)) {
+      userContent.push({ type: 'image', source: { type: 'url', url } });
+    }
+  }
+  userContent.push({ type: 'text', text: systemPrompt });
+
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'x-api-key': apiKey,
+      'anthropic-version': '2023-06-01',
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({
+      model: 'claude-haiku-4-5-20251001',
+      max_tokens: 4096,
+      temperature: 0.7,
+      messages: [{ role: 'user', content: userContent }],
+    }),
+  });
+
+  const data = await res.json() as any;
+  if (!res.ok || data.error) {
+    throw new Error(data.error?.message ?? `Claude API error ${res.status}`);
+  }
+
+  await logUsage('claude', 'preplarge-smart-plan', {
+    tokensIn: data.usage?.input_tokens ?? 0,
+    tokensOut: data.usage?.output_tokens ?? 0,
+  });
+
+  const block = data.content?.find((b: any) => b.type === 'text');
+  if (!block?.text) throw new Error('Empty response from Claude');
+
+  const text = block.text.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
+  return JSON.parse(text);
+}

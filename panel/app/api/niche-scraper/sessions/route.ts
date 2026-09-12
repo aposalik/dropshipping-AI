@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { execute } from '@/lib/db';
+import { filterExplicitlyHiddenProducts } from '@/lib/product-visibility-store';
+import { nicheVisibilityInput, tiktokVisibilityInput } from '@/lib/product-visibility-adapters';
+import type { MetaProduct } from '@/lib/niche-analyze';
+import type { TikTokProduct, MergedProduct } from '@/lib/tiktok-analyze';
 
 interface SessionRow {
   id: number;
@@ -12,9 +16,31 @@ interface SessionRow {
   data_json?: string;
 }
 
+async function visibleSessionData(row: SessionRow, userId: number): Promise<Record<string, unknown>> {
+  if (!row.data_json) return {};
+  const data = JSON.parse(row.data_json) as Record<string, unknown>;
+  if (Array.isArray(data.facebook)) {
+    data.facebook = await filterExplicitlyHiddenProducts(
+      userId, data.facebook as MergedProduct[], nicheVisibilityInput,
+    );
+  }
+  if (Array.isArray(data.tiktok)) {
+    data.tiktok = await filterExplicitlyHiddenProducts(
+      userId, data.tiktok as MergedProduct[], nicheVisibilityInput,
+    );
+  }
+  if (Array.isArray(data.products)) {
+    data.products = row.niche.endsWith('::tiktok')
+      ? await filterExplicitlyHiddenProducts(userId, data.products as TikTokProduct[], tiktokVisibilityInput)
+      : await filterExplicitlyHiddenProducts(userId, data.products as MetaProduct[], nicheVisibilityInput);
+  }
+  return data;
+}
+
 // GET /api/niche-scraper/sessions          → list of sessions (no data_json)
 // GET /api/niche-scraper/sessions?id=N     → full session including data_json
-// GET /api/niche-scraper/sessions?latest=1 → most recent session with data_json
+// GET /api/niche-scraper/sessions?latest=1       → most recent session with data_json
+// GET /api/niche-scraper/sessions?latest=display → most recent displayable session (skips internal ::tiktok rows)
 export async function GET(req: NextRequest) {
   const auth = await getSession();
   if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -24,13 +50,18 @@ export async function GET(req: NextRequest) {
   const latest = searchParams.get('latest');
 
   if (latest) {
-    const row = (await execute(
-      'SELECT * FROM niche_scrape_sessions ORDER BY id DESC LIMIT 1'
-    )).rows[0] as unknown as SessionRow | undefined;
+    /* `::tiktok` rows are internal staging records. Returning one during
+       a refresh can replace 20 visible Meta products with an empty
+       TikTok work row, so the client asks for the newest displayable
+       (plain-niche) session instead. */
+    const sql = latest === 'display'
+      ? "SELECT * FROM niche_scrape_sessions WHERE niche NOT LIKE '%::tiktok' ORDER BY id DESC LIMIT 1"
+      : 'SELECT * FROM niche_scrape_sessions ORDER BY id DESC LIMIT 1';
+    const row = (await execute(sql)).rows[0] as unknown as SessionRow | undefined;
     if (!row) return NextResponse.json({ error: 'No saved sessions found' }, { status: 404 });
     return NextResponse.json({
       meta: { id: row.id, niche: row.niche, sources: JSON.parse(row.sources), video_count: row.video_count, cluster_count: row.cluster_count, created_at: row.created_at },
-      ...(row.data_json ? JSON.parse(row.data_json) : {}),
+      ...await visibleSessionData(row, auth.userId),
     });
   }
 
@@ -41,7 +72,7 @@ export async function GET(req: NextRequest) {
     if (!row) return NextResponse.json({ error: 'Session not found' }, { status: 404 });
     return NextResponse.json({
       meta: { id: row.id, niche: row.niche, sources: JSON.parse(row.sources), video_count: row.video_count, cluster_count: row.cluster_count, created_at: row.created_at },
-      ...(row.data_json ? JSON.parse(row.data_json) : {}),
+      ...await visibleSessionData(row, auth.userId),
     });
   }
 

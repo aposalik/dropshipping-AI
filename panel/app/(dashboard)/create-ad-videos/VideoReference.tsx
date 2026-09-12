@@ -1,5 +1,6 @@
 'use client';
 import { useState, useRef } from 'react';
+import { StaticText, useTranslation } from '@/lib/i18n';
 import { VIDEO_MODELS, modelHasAudio } from './videoModels';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -199,6 +200,7 @@ export default function VideoReference({
   productsLoading: boolean;
   savedAvatars: Avatar[];
 }) {
+  const { tx } = useTranslation();
   // Reference video analysis
   const [referenceFile, setReferenceFile] = useState<File | null>(null);
   const [referencePreview, setReferencePreview] = useState<string | null>(null);
@@ -243,7 +245,7 @@ export default function VideoReference({
       const extracted = await extractFrames(file, 7);
       setFrames(extracted);
     } catch (e: unknown) {
-      setAnalyzeError(e instanceof Error ? e.message : 'Could not extract frames from video');
+      setAnalyzeError(e instanceof Error ? tx(e.message) : tx('Could not extract frames from video'));
     } finally {
       setExtractingFrames(false);
     }
@@ -262,10 +264,10 @@ export default function VideoReference({
         body: JSON.stringify({ frames }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? 'Analysis failed');
+      if (!res.ok) throw new Error(data.error ?? tx('Analysis failed'));
       setAnalysis(data as ReferenceAnalysis);
     } catch (e: unknown) {
-      setAnalyzeError(e instanceof Error ? e.message : 'Analysis failed');
+      setAnalyzeError(e instanceof Error ? e.message : tx('Analysis failed'));
     } finally {
       setAnalyzing(false);
     }
@@ -298,12 +300,12 @@ export default function VideoReference({
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? 'Plan failed');
+      if (!res.ok) throw new Error(data.error ?? tx('Plan failed'));
       plan = data as MultiSceneResult;
       setMultiSceneResult(plan);
       setSceneProgress(plan.scenes.map(() => ({ status: 'idle' as const })));
     } catch (e: unknown) {
-      setGenError(e instanceof Error ? e.message : 'Scene plan failed');
+      setGenError(e instanceof Error ? e.message : tx('Scene plan failed'));
       setGeneratingPlan(false);
       return;
     } finally {
@@ -330,12 +332,12 @@ export default function VideoReference({
             }),
           });
           const data = await res.json();
-          if (!res.ok) throw new Error(data.error ?? 'Submit failed');
+          if (!res.ok) throw new Error(data.error ?? tx('Submit failed'));
           const sub: Sub = { requestId: data.requestId, statusUrl: data.statusUrl, responseUrl: data.responseUrl, model: data.model };
           setSceneProgress(prev => { const n = [...prev]; n[i] = { status: 'in_queue', ...sub }; return n; });
           return sub;
         } catch (e: unknown) {
-          setSceneProgress(prev => { const n = [...prev]; n[i] = { status: 'failed', error: e instanceof Error ? e.message : 'Submit failed' }; return n; });
+          setSceneProgress(prev => { const n = [...prev]; n[i] = { status: 'failed', error: e instanceof Error ? e.message : tx('Submit failed') }; return n; });
           return null;
         }
       })
@@ -376,7 +378,7 @@ export default function VideoReference({
     // Step 4 — Merge
     const completedUrls = videoUrls.filter(Boolean) as string[];
     if (!completedUrls.length) {
-      setGenError('All clips failed. Check fal.ai API key and balance.');
+      setGenError(tx('All clips failed. Check fal.ai API key and balance.'));
       return;
     }
 
@@ -391,10 +393,10 @@ export default function VideoReference({
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? 'Merge failed');
+      if (!res.ok) throw new Error(data.error ?? tx('Merge failed'));
       setFinalVideoBase64(data.videoBase64);
     } catch (e: unknown) {
-      setGenError(e instanceof Error ? e.message : 'Merge failed');
+      setGenError(e instanceof Error ? e.message : tx('Merge failed'));
     } finally {
       setMergingVideo(false);
     }
@@ -409,11 +411,12 @@ export default function VideoReference({
       <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, padding: 20 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
           <div style={{ width: 26, height: 26, borderRadius: '50%', background: 'var(--accent)', color: '#fff', fontSize: 12, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>1</div>
-          <div style={{ fontSize: 14, fontWeight: 600 }}>Upload Reference UGC Video</div>
+          <div style={{ fontSize: 14, fontWeight: 600 }}><StaticText text={"Upload Reference UGC Video"} /></div>
         </div>
 
         <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 0, marginBottom: 16, lineHeight: 1.6 }}>
-          Upload a viral UGC ad you want to replicate. Claude Vision will analyze its scene structure, hook style, pacing, and emotional arc — then generate a new ad for your product using the same formula.
+
+          <StaticText text={"Upload a viral UGC ad you want to replicate. Claude Vision will analyze its scene structure, hook style, pacing, and emotional arc — then generate a new ad for your product using the same formula."} />
         </p>
 
         <input ref={videoInputRef} type="file" accept="video/*" style={{ display: 'none' }} onChange={handleVideoPick} />
@@ -429,8 +432,8 @@ export default function VideoReference({
             onMouseLeave={e => (e.currentTarget.style.borderColor = 'var(--border)')}
           >
             <div style={{ fontSize: 32, marginBottom: 8 }}>🎬</div>
-            <div style={{ fontWeight: 600, marginBottom: 4 }}>Click to upload reference video</div>
-            <div style={{ fontSize: 11 }}>MP4, MOV, WebM · up to 200MB</div>
+            <div style={{ fontWeight: 600, marginBottom: 4 }}><StaticText text={"Click to upload reference video"} /></div>
+            <div style={{ fontSize: 11 }}><StaticText text={"MP4, MOV, WebM · up to 200MB"} /></div>
           </div>
         ) : (
           <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}>
@@ -440,16 +443,16 @@ export default function VideoReference({
             <div style={{ flex: 1 }}>
               <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>{referenceFile.name}</div>
               <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 12 }}>
-                {(referenceFile.size / 1024 / 1024).toFixed(1)} MB
+                {(referenceFile.size / 1024 / 1024).toFixed(1)}  <StaticText text={"MB"} />
               </div>
               {extractingFrames && (
                 <div style={{ fontSize: 12, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 6, marginBottom: 10 }}>
-                  <Spinner /> Extracting frames…
+                  <Spinner />  <StaticText text={"Extracting frames…"} />
                 </div>
               )}
               {frames.length > 0 && !extractingFrames && (
                 <>
-                  <div style={{ fontSize: 11, color: '#10b981', marginBottom: 10 }}>✓ {frames.length} frames ready</div>
+                  <div style={{ fontSize: 11, color: '#10b981', marginBottom: 10 }}>✓ {frames.length}  <StaticText text={"frames ready"} /></div>
                   <div style={{ display: 'flex', gap: 4, marginBottom: 14, flexWrap: 'wrap' }}>
                     {frames.map((f, i) => (
                       <img key={i} src={f} alt={`Frame ${i}`} style={{ width: 56, height: 40, objectFit: 'cover', borderRadius: 4, border: '1px solid var(--border)' }} />
@@ -457,14 +460,15 @@ export default function VideoReference({
                   </div>
                   {!analysis && (
                     <Btn onClick={analyzeReference} loading={analyzing} disabled={analyzing}>
-                      {analyzing ? 'Analyzing with Claude Vision…' : '🔍 Analyze Reference Video'}
+                      {tx(analyzing ? 'Analyzing with Claude Vision…' : '🔍 Analyze Reference Video')}
                     </Btn>
                   )}
                 </>
               )}
               <button onClick={() => { setReferenceFile(null); setReferencePreview(null); setFrames([]); setAnalysis(null); if (videoInputRef.current) videoInputRef.current.value = ''; }}
                 style={{ marginTop: 8, fontSize: 11, color: 'var(--text-muted)', background: 'none', border: 'none', cursor: 'pointer', display: 'block' }}>
-                Choose different video
+
+                <StaticText text={"Choose different video"} />
               </button>
             </div>
           </div>
@@ -480,7 +484,7 @@ export default function VideoReference({
       {/* Analysis results */}
       {analysis && (
         <div style={{ background: 'var(--surface)', border: '1px solid rgba(16,185,129,0.4)', borderRadius: 12, padding: 20 }}>
-          <div style={{ fontSize: 13, fontWeight: 700, color: '#10b981', marginBottom: 16 }}>✓ Reference Ad Analyzed</div>
+          <div style={{ fontSize: 13, fontWeight: 700, color: '#10b981', marginBottom: 16 }}><StaticText text={"✓ Reference Ad Analyzed"} /></div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px 24px', marginBottom: 16 }}>
             {[
               ['Hook Style', analysis.hookStyle],
@@ -491,13 +495,13 @@ export default function VideoReference({
               ['Creator Type', analysis.creatorType],
             ].map(([label, value]) => (
               <div key={label}>
-                <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 3 }}>{label}</div>
+                <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 3 }}>{tx(label)}</div>
                 <div style={{ fontSize: 12, lineHeight: 1.5 }}>{value}</div>
               </div>
             ))}
           </div>
           <div style={{ marginBottom: 14 }}>
-            <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 6 }}>Key Insights</div>
+            <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 6 }}><StaticText text={"Key Insights"} /></div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
               {analysis.keyInsights.map((insight, i) => (
                 <div key={i} style={{ fontSize: 12, display: 'flex', gap: 8, lineHeight: 1.5 }}>
@@ -508,7 +512,7 @@ export default function VideoReference({
             </div>
           </div>
           <div style={{ background: 'rgba(140,180,61,0.06)', borderRadius: 8, padding: '10px 12px', border: '1px solid rgba(140,180,61,0.2)' }}>
-            <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--accent)', textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 4 }}>Structure Guide (sent to Claude)</div>
+            <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--accent)', textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 4 }}><StaticText text={"Structure Guide (sent to Claude)"} /></div>
             <div style={{ fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.6 }}>{analysis.structureGuide}</div>
           </div>
         </div>
@@ -519,20 +523,20 @@ export default function VideoReference({
         <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, padding: 20 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
             <div style={{ width: 26, height: 26, borderRadius: '50%', background: 'var(--accent)', color: '#fff', fontSize: 12, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>2</div>
-            <div style={{ fontSize: 14, fontWeight: 600 }}>Generate Your Ad from This Template</div>
+            <div style={{ fontSize: 14, fontWeight: 600 }}><StaticText text={"Generate Your Ad from This Template"} /></div>
           </div>
 
           {/* Country + duration */}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 16 }}>
             <div>
-              <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 6 }}>Target Country</label>
+              <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 6 }}><StaticText text={"Target Country"} /></label>
               <select value={country} onChange={e => setCountry(e.target.value)}
                 style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg)', fontSize: 13 }}>
-                {COUNTRIES.map(c => <option key={c.code} value={c.code}>{c.label}</option>)}
+                {COUNTRIES.map(c => <option key={c.code} value={c.code}>{tx(c.label)}</option>)}
               </select>
             </div>
             <div>
-              <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 6 }}>Duration</label>
+              <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 6 }}><StaticText text={"Duration"} /></label>
               <div style={{ display: 'flex', gap: 8 }}>
                 {[15, 30, 45].map(d => (
                   <button key={d} onClick={() => setTargetDuration(d)}
@@ -549,8 +553,8 @@ export default function VideoReference({
           {/* Text overlay toggle */}
           <div style={{ padding: '10px 14px', borderRadius: 8, border: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 16 }}>
             <div>
-              <div style={{ fontSize: 13, fontWeight: 600 }}>Text overlays</div>
-              <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>Hook caption + CTA burned into video</div>
+              <div style={{ fontSize: 13, fontWeight: 600 }}><StaticText text={"Text overlays"} /></div>
+              <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}><StaticText text={"Hook caption + CTA burned into video"} /></div>
             </div>
             <button onClick={() => setShowOverlays(v => !v)}
               style={{ width: 46, height: 26, borderRadius: 13, border: 'none', cursor: 'pointer', flexShrink: 0,
@@ -562,13 +566,13 @@ export default function VideoReference({
 
           {/* Video model selector */}
           <div style={{ marginBottom: 16 }}>
-            <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 8 }}>Video Generation Model</div>
+            <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 8 }}><StaticText text={"Video Generation Model"} /></div>
             <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 4 }}>
               {VIDEO_MODELS.map(m => {
                 const active = videoModel === m.id;
                 return (
                   <button key={m.id} onClick={() => !m.disabled && setVideoModel(m.id)}
-                    disabled={m.disabled} title={m.note}
+                    disabled={m.disabled} title={tx(m.note)}
                     style={{
                       flexShrink: 0, width: 140, padding: '10px 12px', borderRadius: 10, textAlign: 'left',
                       border: `1.5px solid ${active ? 'var(--accent)' : 'var(--border)'}`,
@@ -579,10 +583,10 @@ export default function VideoReference({
                     <div style={{ fontSize: 12, fontWeight: 700, color: active ? 'var(--accent)' : 'var(--text)', marginBottom: 4 }}>{m.label}</div>
                     <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginBottom: 5 }}>
                       <span style={{ fontSize: 9, fontWeight: 700, padding: '2px 5px', borderRadius: 4, background: 'rgba(99,102,241,0.12)', color: 'var(--accent)' }}>{m.provider}</span>
-                      <span style={{ fontSize: 9, fontWeight: 700, padding: '2px 5px', borderRadius: 4, background: `${m.badgeColor}22`, color: m.badgeColor }}>{m.badge}</span>
+                      <span style={{ fontSize: 9, fontWeight: 700, padding: '2px 5px', borderRadius: 4, background: `${m.badgeColor}22`, color: m.badgeColor }}>{tx(m.badge)}</span>
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                      <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>{m.quality}</span>
+                      <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>{tx(m.quality)}</span>
                       <span style={{ fontSize: 10, fontWeight: 700, color: m.costColor }}>{m.cost}</span>
                     </div>
                   </button>
@@ -591,17 +595,17 @@ export default function VideoReference({
             </div>
             {(() => {
               const sel = VIDEO_MODELS.find(m => m.id === videoModel);
-              return sel ? <div style={{ marginTop: 6, fontSize: 11, color: 'var(--text-muted)' }}>{sel.note}</div> : null;
+              return sel ? <div style={{ marginTop: 6, fontSize: 11, color: 'var(--text-muted)' }}>{tx(sel.note)}</div> : null;
             })()}
           </div>
 
           {/* Product picker */}
           <div style={{ marginBottom: 16 }}>
-            <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 8 }}>Product</div>
+            <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 8 }}><StaticText text={"Product"} /></div>
             {productsLoading ? (
-              <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>Loading products…</div>
+              <div style={{ fontSize: 13, color: 'var(--text-muted)' }}><StaticText text={"Loading products…"} /></div>
             ) : products.length === 0 ? (
-              <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>No products — connect a Shopify store first.</div>
+              <div style={{ fontSize: 13, color: 'var(--text-muted)' }}><StaticText text={"No products — connect a Shopify store first."} /></div>
             ) : (
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(110px, 1fr))', gap: 8 }}>
                 {products.map(p => (
@@ -619,9 +623,9 @@ export default function VideoReference({
 
           {/* Avatar picker */}
           <div style={{ marginBottom: 20 }}>
-            <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 8 }}>Avatar</div>
+            <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 8 }}><StaticText text={"Avatar"} /></div>
             {savedAvatars.length === 0 ? (
-              <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>No saved avatars — go to Auto mode to create one.</div>
+              <div style={{ fontSize: 13, color: 'var(--text-muted)' }}><StaticText text={"No saved avatars — go to Auto mode to create one."} /></div>
             ) : (
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(90px, 1fr))', gap: 8 }}>
                 {savedAvatars.map(av => (
@@ -644,7 +648,8 @@ export default function VideoReference({
               disabled={!selectedProduct || !selectedAvatar || isRunning}
               loading={isRunning}
             >
-              🚀 Generate Ad Using This Template
+
+              <StaticText text={"🚀 Generate Ad Using This Template"} />
             </Btn>
           )}
 
@@ -658,7 +663,7 @@ export default function VideoReference({
                   <div style={{ width: 22, height: 22, borderRadius: '50%', flexShrink: 0, color: '#fff', fontSize: 10, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', background: s.done ? '#10b981' : s.running ? 'var(--accent)' : 'var(--border)' }}>
                     {s.done ? '✓' : s.running ? <Spinner /> : ''}
                   </div>
-                  <span style={{ color: s.done ? 'var(--text)' : s.running ? 'var(--accent)' : 'var(--text-muted)' }}>{s.label}</span>
+                  <span style={{ color: s.done ? 'var(--text)' : s.running ? 'var(--accent)' : 'var(--text-muted)' }}>{tx(s.label)}</span>
                 </div>
               ))}
 
@@ -668,7 +673,7 @@ export default function VideoReference({
                     {(!generatingClips && sceneProgress.every(s => s.status === 'completed' || s.status === 'failed')) ? '✓' : generatingClips ? <Spinner /> : ''}
                   </div>
                   <div style={{ flex: 1 }}>
-                    <span style={{ color: generatingClips ? 'var(--accent)' : 'var(--text-muted)', fontSize: 13 }}>Video Clips (Seedance 2.0)</span>
+                    <span style={{ color: generatingClips ? 'var(--accent)' : 'var(--text-muted)', fontSize: 13 }}><StaticText text={"Video Clips (Seedance 2.0)"} /></span>
                     <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 4 }}>
                       {sceneProgress.map((sp, i) => {
                         const scene = multiSceneResult?.scenes[i];
@@ -677,9 +682,9 @@ export default function VideoReference({
                             <SceneStatusDot status={sp.status} />
                             <span style={{ color: SCENE_TYPE_COLORS[scene?.type ?? ''] ?? 'var(--accent)', fontWeight: 600, minWidth: 16 }}>{i + 1}</span>
                             <span style={{ color: 'var(--text-muted)' }}>{scene?.label ?? `Scene ${i + 1}`} ({scene?.duration}s)</span>
-                            {sp.status === 'completed' && <span style={{ fontSize: 10, color: '#10b981' }}>done</span>}
-                            {sp.status === 'failed' && <span style={{ fontSize: 10, color: '#ef4444' }}>failed</span>}
-                            {sp.status === 'in_progress' && <span style={{ fontSize: 10, color: 'var(--accent)' }}>generating…</span>}
+                            {sp.status === 'completed' && <span style={{ fontSize: 10, color: '#10b981' }}><StaticText text={"done"} /></span>}
+                            {sp.status === 'failed' && <span style={{ fontSize: 10, color: '#ef4444' }}><StaticText text={"failed"} /></span>}
+                            {sp.status === 'in_progress' && <span style={{ fontSize: 10, color: 'var(--accent)' }}><StaticText text={"generating…"} /></span>}
                           </div>
                         );
                       })}
@@ -692,7 +697,7 @@ export default function VideoReference({
                 <div style={{ width: 22, height: 22, borderRadius: '50%', flexShrink: 0, color: '#fff', fontSize: 10, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', background: finalVideoBase64 ? '#10b981' : mergingVideo ? 'var(--accent)' : 'var(--border)' }}>
                   {finalVideoBase64 ? '✓' : mergingVideo ? <Spinner /> : ''}
                 </div>
-                <span style={{ color: finalVideoBase64 ? 'var(--text)' : mergingVideo ? 'var(--accent)' : 'var(--text-muted)' }}>Stitch & Overlays (ffmpeg)</span>
+                <span style={{ color: finalVideoBase64 ? 'var(--text)' : mergingVideo ? 'var(--accent)' : 'var(--text-muted)' }}><StaticText text={"Stitch & Overlays (ffmpeg)"} /></span>
               </div>
             </div>
           )}
@@ -708,15 +713,16 @@ export default function VideoReference({
       {/* Final video */}
       {finalVideoBase64 && (
         <div style={{ background: 'var(--surface)', border: '2px solid #10b981', borderRadius: 12, padding: 20 }}>
-          <div style={{ fontSize: 14, fontWeight: 700, color: '#10b981', marginBottom: 14 }}>✓ Ad Ready — Based on Reference Template</div>
+          <div style={{ fontSize: 14, fontWeight: 700, color: '#10b981', marginBottom: 14 }}><StaticText text={"✓ Ad Ready — Based on Reference Template"} /></div>
           <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap', alignItems: 'flex-start' }}>
             <video src={finalVideoBase64} controls style={{ maxHeight: 480, borderRadius: 10, border: '1px solid var(--border)', display: 'block' }} />
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <a href={finalVideoBase64} download={`ugc-reference-${Date.now()}.mp4`}>
-                <Btn>⬇ Download .mp4</Btn>
+                <Btn><StaticText text={"⬇ Download .mp4"} /></Btn>
               </a>
               <Btn onClick={() => { setFinalVideoBase64(null); setMultiSceneResult(null); setSceneProgress([]); }} variant="secondary">
-                Generate Another Variation
+
+                <StaticText text={"Generate Another Variation"} />
               </Btn>
             </div>
           </div>

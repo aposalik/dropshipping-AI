@@ -1,5 +1,6 @@
 'use client';
 import { useState, useEffect, useRef } from 'react';
+import { StaticText, useTranslation } from '@/lib/i18n';
 import { VIDEO_MODELS, IMAGE_MODELS, modelHasAudio, estimateVideoCost, COMPOSITE_IMAGE_COST } from './videoModels';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -185,6 +186,7 @@ function AvatarCard({
   imageUrl: string; label: string; sublabel?: string;
   selected: boolean; onSelect: () => void; onDelete?: () => void;
 }) {
+  const { tx } = useTranslation();
   return (
     <div style={{ position: 'relative' }}>
       <button onClick={onSelect} style={{
@@ -199,7 +201,7 @@ function AvatarCard({
         {sublabel && <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>{sublabel}</div>}
       </button>
       {onDelete && (
-        <button onClick={onDelete} title="Remove"
+        <button onClick={onDelete} title={tx("Remove")}
           style={{
             position: 'absolute', top: 4, right: 4, width: 18, height: 18,
             borderRadius: '50%', background: '#ef444488', color: '#fff',
@@ -239,6 +241,7 @@ function SceneStatusDot({ status }: { status: SceneProgress['status'] }) {
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 export default function AutoMode() {
+  const { tx } = useTranslation();
   // Step 1 — settings
   const [country, setCountry] = useState('US');
   const [templateType, setTemplateType] = useState('Product in Hand');
@@ -311,7 +314,7 @@ export default function AutoMode() {
     if (avatarTab === 'generate' && selectedGenAvatar?.imageUrl)
       return { description: selectedGenAvatar.description, imageUrl: selectedGenAvatar.imageUrl };
     if (avatarTab === 'upload' && uploadPreview)
-      return { description: uploadDesc || uploadLabel || 'Uploaded avatar', imageUrl: uploadPreview };
+      return { description: uploadDesc || uploadLabel || tx('Uploaded avatar'), imageUrl: uploadPreview };
     return null;
   })();
 
@@ -331,10 +334,10 @@ export default function AutoMode() {
         body: JSON.stringify({ country, templateType, imageModel }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? 'Avatar generation failed');
+      if (!res.ok) throw new Error(data.error ?? tx('Avatar generation failed'));
       setGeneratedAvatars(data.avatars ?? []);
     } catch (e: unknown) {
-      setAvatarError(e instanceof Error ? e.message : 'Failed to generate avatars');
+      setAvatarError(e instanceof Error ? e.message : tx('Failed to generate avatars'));
     } finally {
       setGeneratingAvatars(false);
     }
@@ -354,14 +357,14 @@ export default function AutoMode() {
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? 'Save failed');
+      if (!res.ok) throw new Error(data.error ?? tx('Save failed'));
       const saved: Avatar = { id: data.id, label: data.label, country: data.country, description: data.description, image_url: data.imageUrl, created_at: new Date().toISOString() };
       setSavedAvatars(prev => [saved, ...prev]);
       setSelectedAvatar(saved);
       setGenSaveLabel('');
       setAvatarTab('library');
     } catch (e: unknown) {
-      setAvatarError(e instanceof Error ? e.message : 'Save failed');
+      setAvatarError(e instanceof Error ? e.message : tx('Save failed'));
     } finally {
       setSavingGenAvatar(false);
     }
@@ -389,7 +392,7 @@ export default function AutoMode() {
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? 'Save failed');
+      if (!res.ok) throw new Error(data.error ?? tx('Save failed'));
       const saved: Avatar = { id: data.id, label: data.label, country: data.country, description: data.description, image_url: data.imageUrl, created_at: new Date().toISOString() };
       setSavedAvatars(prev => [saved, ...prev]);
       setSelectedAvatar(saved);
@@ -397,14 +400,14 @@ export default function AutoMode() {
       if (fileInputRef.current) fileInputRef.current.value = '';
       setAvatarTab('library');
     } catch (e: unknown) {
-      setAvatarError(e instanceof Error ? e.message : 'Save failed');
+      setAvatarError(e instanceof Error ? e.message : tx('Save failed'));
     } finally {
       setSavingUpload(false);
     }
   }
 
   async function handleDeleteAvatar(id: number) {
-    if (!confirm('Delete this avatar?')) return;
+    if (!confirm(tx('Delete this avatar?'))) return;
     await fetch(`/api/ugc-avatars/${id}`, { method: 'DELETE' });
     setSavedAvatars(prev => prev.filter(a => a.id !== id));
     if (selectedAvatar?.id === id) setSelectedAvatar(null);
@@ -437,12 +440,12 @@ export default function AutoMode() {
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? 'Plan generation failed');
+      if (!res.ok) throw new Error(data.error ?? tx('Plan generation failed'));
       plan = data as MultiSceneResult;
       setMultiSceneResult(plan);
       setSceneProgress(plan.scenes.map(() => ({ status: 'idle' as const })));
     } catch (e: unknown) {
-      setGenError(e instanceof Error ? e.message : 'Scene plan generation failed');
+      setGenError(e instanceof Error ? e.message : tx('Scene plan generation failed'));
       setGeneratingPlan(false);
       return;
     } finally {
@@ -514,7 +517,7 @@ export default function AutoMode() {
             }),
           });
           const data = await res.json();
-          if (!res.ok) throw new Error(data.error ?? 'Submit failed');
+          if (!res.ok) throw new Error(data.error ?? tx('Submit failed'));
           const sub: Sub = {
             requestId: data.requestId,
             statusUrl: data.statusUrl,
@@ -528,7 +531,7 @@ export default function AutoMode() {
           setSceneProgress(prev => { const n = [...prev]; n[i] = { status: 'in_queue', ...sub }; return n; });
           return sub;
         } catch (e: unknown) {
-          setSceneProgress(prev => { const n = [...prev]; n[i] = { status: 'failed', error: e instanceof Error ? e.message : 'Submit failed' }; return n; });
+          setSceneProgress(prev => { const n = [...prev]; n[i] = { status: 'failed', error: e instanceof Error ? e.message : tx('Submit failed') }; return n; });
           return null;
         }
       })
@@ -574,7 +577,7 @@ export default function AutoMode() {
     // ── 4: Stitch clips ──────────────────────────────────────────────────────
     const completedUrls = videoUrls.filter(Boolean) as string[];
     if (completedUrls.length === 0) {
-      setGenError('All scene clips failed to generate. Check fal.ai API key and balance.');
+      setGenError(tx('All scene clips failed to generate. Check fal.ai API key and balance.'));
       return;
     }
 
@@ -591,10 +594,10 @@ export default function AutoMode() {
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? 'Merge failed');
+      if (!res.ok) throw new Error(data.error ?? tx('Merge failed'));
       setFinalVideoBase64(data.videoBase64);
     } catch (e: unknown) {
-      setGenError(e instanceof Error ? e.message : 'Video merge failed');
+      setGenError(e instanceof Error ? e.message : tx('Video merge failed'));
     } finally {
       setMergingVideo(false);
     }
@@ -616,27 +619,27 @@ export default function AutoMode() {
 
       {/* Step 1 — Target Market */}
       <Card>
-        <SectionTitle step={1} title="Target Market & Format" />
+        <SectionTitle step={1} title={tx("Target Market & Format")} />
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12 }}>
           <div>
-            <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 6 }}>Country</label>
+            <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 6 }}><StaticText text={"Country"} /></label>
             <select value={country} onChange={e => setCountry(e.target.value)}
               style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg)', fontSize: 13 }}>
-              {COUNTRIES.map(c => <option key={c.code} value={c.code}>{c.label}</option>)}
+              {COUNTRIES.map(c => <option key={c.code} value={c.code}>{tx(c.label)}</option>)}
             </select>
           </div>
           <div>
-            <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 6 }}>UGC Template</label>
+            <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 6 }}><StaticText text={"UGC Template"} /></label>
             <select value={templateType} onChange={e => setTemplateType(e.target.value)}
               style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg)', fontSize: 13 }}>
-              {TEMPLATE_TYPES.map(t => <option key={t.key} value={t.key}>{t.key}</option>)}
+              {TEMPLATE_TYPES.map(t => <option key={t.key} value={t.key}>{tx(t.key)}</option>)}
             </select>
             <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>
-              {TEMPLATE_TYPES.find(t => t.key === templateType)?.desc}
+              {tx(TEMPLATE_TYPES.find(t => t.key === templateType)?.desc ?? '')}
             </div>
           </div>
           <div>
-            <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 6 }}>Total Duration</label>
+            <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 6 }}><StaticText text={"Total Duration"} /></label>
             <div style={{ display: 'flex', gap: 8 }}>
               {DURATIONS.map(d => (
                 <button key={d.val} onClick={() => setDuration(d.val)}
@@ -647,7 +650,7 @@ export default function AutoMode() {
                     color: duration === d.val ? '#fff' : 'var(--text)',
                   }}>
                   {d.label}
-                  <div style={{ fontSize: 10, fontWeight: 400, opacity: 0.8 }}>{d.hint}</div>
+                  <div style={{ fontSize: 10, fontWeight: 400, opacity: 0.8 }}>{tx(d.hint)}</div>
                 </button>
               ))}
             </div>
@@ -656,7 +659,7 @@ export default function AutoMode() {
 
         {/* Aspect ratio */}
         <div style={{ marginTop: 14 }}>
-          <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 6 }}>Aspect Ratio</label>
+          <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 6 }}><StaticText text={"Aspect Ratio"} /></label>
           <div style={{ display: 'flex', gap: 8 }}>
             {([
               { ar: '9:16' as const, label: '9:16 Vertical', hint: 'TikTok · Reels · Shorts' },
@@ -669,8 +672,8 @@ export default function AutoMode() {
                 color: aspectRatio === ar ? '#fff' : 'var(--text)',
                 textAlign: 'center',
               }}>
-                {label}
-                <div style={{ fontSize: 10, fontWeight: 400, opacity: 0.8 }}>{hint}</div>
+                {tx(label)}
+                <div style={{ fontSize: 10, fontWeight: 400, opacity: 0.8 }}>{tx(hint)}</div>
               </button>
             ))}
           </div>
@@ -679,9 +682,10 @@ export default function AutoMode() {
         {/* Text overlay toggle */}
         <div style={{ marginTop: 14, padding: '10px 14px', borderRadius: 8, border: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
           <div>
-            <div style={{ fontSize: 13, fontWeight: 600 }}>Text overlays</div>
+            <div style={{ fontSize: 13, fontWeight: 600 }}><StaticText text={"Text overlays"} /></div>
             <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
-              Hook caption on first scene + CTA on last scene (ffmpeg-burned)
+
+              <StaticText text={"Hook caption on first scene + CTA on last scene (ffmpeg-burned)"} />
             </div>
           </div>
           <button
@@ -700,7 +704,7 @@ export default function AutoMode() {
 
         {/* Video model selector */}
         <div style={{ marginTop: 14 }}>
-          <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 8 }}>Video Generation Model</div>
+          <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 8 }}><StaticText text={"Video Generation Model"} /></div>
           <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 4 }}>
             {VIDEO_MODELS.map(m => {
               const active = videoModel === m.id;
@@ -709,7 +713,7 @@ export default function AutoMode() {
                   key={m.id}
                   onClick={() => !m.disabled && setVideoModel(m.id)}
                   disabled={m.disabled}
-                  title={m.note}
+                  title={tx(m.note)}
                   style={{
                     flexShrink: 0,
                     width: 148,
@@ -731,11 +735,11 @@ export default function AutoMode() {
                       {m.provider}
                     </span>
                     <span style={{ fontSize: 9, fontWeight: 700, padding: '2px 5px', borderRadius: 4, background: `${m.badgeColor}22`, color: m.badgeColor }}>
-                      {m.badge}
+                      {tx(m.badge)}
                     </span>
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>{m.quality}</span>
+                    <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>{tx(m.quality)}</span>
                     <span style={{ fontSize: 10, fontWeight: 700, color: m.costColor }}>{m.cost}</span>
                   </div>
                 </button>
@@ -746,9 +750,9 @@ export default function AutoMode() {
             const sel = VIDEO_MODELS.find(m => m.id === videoModel);
             return sel ? (
               <div style={{ marginTop: 6, fontSize: 11, color: 'var(--text-muted)' }}>
-                {sel.note}
+                {tx(sel.note)}
                 {sel.badge === 'No audio' && (
-                  <span style={{ color: '#f59e0b' }}> — add ElevenLabs audio in post or use Seedance for built-in voice.</span>
+                  <span style={{ color: '#f59e0b' }}>  <StaticText text={"— add ElevenLabs audio in post or use Seedance for built-in voice."} /></span>
                 )}
               </div>
             ) : null;
@@ -758,7 +762,7 @@ export default function AutoMode() {
             if (!sel?.resolutions) return null;
             return (
               <div style={{ marginTop: 8, display: 'flex', gap: 6, alignItems: 'center' }}>
-                <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)' }}>Resolution:</span>
+                <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)' }}><StaticText text={"Resolution:"} /></span>
                 {sel.resolutions.map(r => (
                   <button
                     key={r.value}
@@ -784,7 +788,7 @@ export default function AutoMode() {
 
         {/* Image model selector */}
         <div style={{ marginTop: 14 }}>
-          <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 8 }}>Image Generation Model</div>
+          <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 8 }}><StaticText text={"Image Generation Model"} /></div>
           <div style={{ display: 'flex', gap: 8 }}>
             {IMAGE_MODELS.map(m => {
               const active = imageModel === m.id;
@@ -792,7 +796,7 @@ export default function AutoMode() {
                 <button
                   key={m.id}
                   onClick={() => setImageModel(m.id)}
-                  title={m.note}
+                  title={tx(m.note)}
                   style={{
                     flexShrink: 0,
                     padding: '8px 12px',
@@ -817,19 +821,19 @@ export default function AutoMode() {
             })}
           </div>
           <div style={{ marginTop: 6, fontSize: 11, color: 'var(--text-muted)' }}>
-            {IMAGE_MODELS.find(m => m.id === imageModel)?.note}
-            {imageModel === 'imagen-4-ultra' && <span style={{ color: '#f59e0b' }}> — requires Replicate API key in Settings.</span>}
+            {tx(IMAGE_MODELS.find(m => m.id === imageModel)?.note ?? '')}
+            {imageModel === 'imagen-4-ultra' && <span style={{ color: '#f59e0b' }}>  <StaticText text={"— requires Replicate API key in Settings."} /></span>}
           </div>
         </div>
       </Card>
 
       {/* Step 2 — Product */}
       <Card>
-        <SectionTitle step={2} title="Select Product" />
+        <SectionTitle step={2} title={tx("Select Product")} />
         {productsLoading ? (
-          <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>Loading products…</div>
+          <div style={{ color: 'var(--text-muted)', fontSize: 13 }}><StaticText text={"Loading products…"} /></div>
         ) : products.length === 0 ? (
-          <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>No products. Connect a Shopify store first.</div>
+          <div style={{ color: 'var(--text-muted)', fontSize: 13 }}><StaticText text={"No products. Connect a Shopify store first."} /></div>
         ) : (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))', gap: 10 }}>
             {products.map(p => (
@@ -855,12 +859,12 @@ export default function AutoMode() {
 
       {/* Step 3 — Avatar */}
       <Card>
-        <SectionTitle step={3} title="Avatar (Character)" />
+        <SectionTitle step={3} title={tx("Avatar (Character)")} />
 
         <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
-          <TabBtn active={avatarTab === 'library'} onClick={() => setAvatarTab('library')}>📚 Library</TabBtn>
-          <TabBtn active={avatarTab === 'generate'} onClick={() => setAvatarTab('generate')}>✨ Generate AI</TabBtn>
-          <TabBtn active={avatarTab === 'upload'} onClick={() => setAvatarTab('upload')}>📁 Upload</TabBtn>
+          <TabBtn active={avatarTab === 'library'} onClick={() => setAvatarTab('library')}><StaticText text={"📚 Library"} /></TabBtn>
+          <TabBtn active={avatarTab === 'generate'} onClick={() => setAvatarTab('generate')}><StaticText text={"✨ Generate AI"} /></TabBtn>
+          <TabBtn active={avatarTab === 'upload'} onClick={() => setAvatarTab('upload')}><StaticText text={"📁 Upload"} /></TabBtn>
         </div>
 
         {avatarError && (
@@ -872,9 +876,9 @@ export default function AutoMode() {
         {/* Library tab */}
         {avatarTab === 'library' && (
           savedLoading ? (
-            <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>Loading…</div>
+            <div style={{ color: 'var(--text-muted)', fontSize: 13 }}><StaticText text={"Loading…"} /></div>
           ) : savedAvatars.length === 0 ? (
-            <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>No avatars yet — generate or upload one first.</div>
+            <div style={{ fontSize: 13, color: 'var(--text-muted)' }}><StaticText text={"No avatars yet — generate or upload one first."} /></div>
           ) : (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(110px, 1fr))', gap: 10 }}>
               {savedAvatars.map(av => (
@@ -892,7 +896,8 @@ export default function AutoMode() {
           <>
             <div style={{ marginBottom: 12 }}>
               <Btn onClick={handleGenerateAvatars} loading={generatingAvatars}>
-                Generate 4 Avatars for {COUNTRIES.find(c => c.code === country)?.label ?? country}
+
+                <StaticText text={"Generate 4 Avatars for"} /> {tx(COUNTRIES.find(c => c.code === country)?.label ?? country)}
               </Btn>
             </div>
             {generatedAvatars.length > 0 && (
@@ -900,7 +905,7 @@ export default function AutoMode() {
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10, marginBottom: 14 }}>
                   {generatedAvatars.map(av => (
                     av.error ? (
-                      <div key={av.index} style={{ padding: 10, borderRadius: 10, border: '1px solid #ef4444', fontSize: 11, color: '#ef4444' }}>Failed: {av.error}</div>
+                      <div key={av.index} style={{ padding: 10, borderRadius: 10, border: '1px solid #ef4444', fontSize: 11, color: '#ef4444' }}><StaticText text={"Failed:"} /> {av.error}</div>
                     ) : av.imageUrl ? (
                       <AvatarCard key={av.index} imageUrl={av.imageUrl} label={`Avatar ${av.index + 1}`} sublabel={av.description.slice(0, 40) + '…'}
                         selected={selectedGenAvatar?.index === av.index}
@@ -910,21 +915,21 @@ export default function AutoMode() {
                 </div>
                 {selectedGenAvatar?.imageUrl && (
                   <div style={{ padding: 14, background: 'var(--bg)', borderRadius: 10, border: '1px solid var(--border)' }}>
-                    <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 10 }}>Save to library</div>
+                    <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 10 }}><StaticText text={"Save to library"} /></div>
                     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
                       <div style={{ flex: 1, minWidth: 160 }}>
-                        <label style={{ fontSize: 11, fontWeight: 600, display: 'block', marginBottom: 4 }}>Label</label>
-                        <input value={genSaveLabel} onChange={e => setGenSaveLabel(e.target.value)} placeholder="e.g. US girl 26yo brunette"
+                        <label style={{ fontSize: 11, fontWeight: 600, display: 'block', marginBottom: 4 }}><StaticText text={"Label"} /></label>
+                        <input value={genSaveLabel} onChange={e => setGenSaveLabel(e.target.value)} placeholder={tx("e.g. US girl 26yo brunette")}
                           style={{ width: '100%', padding: '7px 10px', borderRadius: 8, border: '1px solid var(--border)', fontSize: 12, boxSizing: 'border-box', background: 'var(--bg)' }} />
                       </div>
                       <div>
-                        <label style={{ fontSize: 11, fontWeight: 600, display: 'block', marginBottom: 4 }}>Country</label>
+                        <label style={{ fontSize: 11, fontWeight: 600, display: 'block', marginBottom: 4 }}><StaticText text={"Country"} /></label>
                         <select value={genSaveCountry} onChange={e => setGenSaveCountry(e.target.value)}
                           style={{ padding: '7px 10px', borderRadius: 8, border: '1px solid var(--border)', fontSize: 12, background: 'var(--bg)' }}>
-                          {COUNTRIES.map(c => <option key={c.code} value={c.code}>{c.label}</option>)}
+                          {COUNTRIES.map(c => <option key={c.code} value={c.code}>{tx(c.label)}</option>)}
                         </select>
                       </div>
-                      <Btn onClick={handleSaveGenAvatar} loading={savingGenAvatar} disabled={!genSaveLabel.trim()} variant="secondary">Save to Library</Btn>
+                      <Btn onClick={handleSaveGenAvatar} loading={savingGenAvatar} disabled={!genSaveLabel.trim()} variant="secondary"><StaticText text={"Save to Library"} /></Btn>
                     </div>
                   </div>
                 )}
@@ -946,45 +951,48 @@ export default function AutoMode() {
                   cursor: 'pointer', overflow: 'hidden', background: 'var(--bg)',
                 }}>
                 {uploadPreview ? (
-                  <img src={uploadPreview} alt="preview" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                  <img src={uploadPreview} alt={tx("Preview")} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                 ) : (
                   <div style={{ textAlign: 'center', color: 'var(--text-muted)', fontSize: 11 }}>
                     <div style={{ fontSize: 22, marginBottom: 4 }}>📁</div>
-                    Click to pick<br />image
+
+                    <StaticText text={"Click to pick"} /><br /><StaticText text={"image"} />
                   </div>
                 )}
               </div>
               {uploadPreview && (
                 <button onClick={() => { setUploadPreview(null); if (fileInputRef.current) fileInputRef.current.value = ''; }}
                   style={{ marginTop: 6, fontSize: 11, color: 'var(--text-muted)', background: 'none', border: 'none', cursor: 'pointer', width: '100%', textAlign: 'center' }}>
-                  Clear
+
+                  <StaticText text={"Clear"} />
                 </button>
               )}
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div>
-                <label style={{ fontSize: 11, fontWeight: 600, display: 'block', marginBottom: 4 }}>Label *</label>
-                <input value={uploadLabel} onChange={e => setUploadLabel(e.target.value)} placeholder="e.g. Turkish girl 25yo"
+                <label style={{ fontSize: 11, fontWeight: 600, display: 'block', marginBottom: 4 }}><StaticText text={"Label *"} /></label>
+                <input value={uploadLabel} onChange={e => setUploadLabel(e.target.value)} placeholder={tx("e.g. Turkish girl 25yo")}
                   style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border)', fontSize: 13, boxSizing: 'border-box', background: 'var(--bg)' }} />
               </div>
               <div>
-                <label style={{ fontSize: 11, fontWeight: 600, display: 'block', marginBottom: 4 }}>Country</label>
+                <label style={{ fontSize: 11, fontWeight: 600, display: 'block', marginBottom: 4 }}><StaticText text={"Country"} /></label>
                 <select value={uploadCountry} onChange={e => setUploadCountry(e.target.value)}
                   style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border)', fontSize: 12, background: 'var(--bg)' }}>
-                  {COUNTRIES.map(c => <option key={c.code} value={c.code}>{c.label}</option>)}
+                  {COUNTRIES.map(c => <option key={c.code} value={c.code}>{tx(c.label)}</option>)}
                 </select>
               </div>
               <div>
                 <label style={{ fontSize: 11, fontWeight: 600, display: 'block', marginBottom: 4 }}>
-                  Description <span style={{ fontWeight: 400, color: 'var(--text-muted)' }}>(optional — helps Seedance prompt)</span>
+
+                  <StaticText text={"Description"} /> <span style={{ fontWeight: 400, color: 'var(--text-muted)' }}><StaticText text={"(optional — helps Seedance prompt)"} /></span>
                 </label>
                 <textarea value={uploadDesc} onChange={e => setUploadDesc(e.target.value)} rows={2}
-                  placeholder="e.g. Young Turkish woman, dark hair, casual style"
+                  placeholder={tx("e.g. Young Turkish woman, dark hair, casual style")}
                   style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border)', fontSize: 12, resize: 'vertical', boxSizing: 'border-box', background: 'var(--bg)' }} />
               </div>
               <div style={{ display: 'flex', gap: 8 }}>
-                <Btn onClick={handleSaveUpload} loading={savingUpload} disabled={!uploadPreview || !uploadLabel.trim()}>Save to Library</Btn>
-                {uploadPreview && <Btn onClick={() => setAvatarTab('library')} variant="secondary">Use Without Saving</Btn>}
+                <Btn onClick={handleSaveUpload} loading={savingUpload} disabled={!uploadPreview || !uploadLabel.trim()}><StaticText text={"Save to Library"} /></Btn>
+                {uploadPreview && <Btn onClick={() => setAvatarTab('library')} variant="secondary"><StaticText text={"Use Without Saving"} /></Btn>}
               </div>
             </div>
           </div>
@@ -992,9 +1000,9 @@ export default function AutoMode() {
 
         {activeAvatar && (
           <div style={{ marginTop: 16, padding: '8px 12px', background: 'rgba(16,185,129,0.06)', borderRadius: 8, border: '1px solid #10b98133', display: 'flex', gap: 10, alignItems: 'center' }}>
-            <img src={activeAvatar.imageUrl} alt="active" style={{ width: 36, height: 36, borderRadius: 6, objectFit: 'cover' }} />
+            <img src={activeAvatar.imageUrl} alt={tx("Active avatar")} style={{ width: 36, height: 36, borderRadius: 6, objectFit: 'cover' }} />
             <div>
-              <div style={{ fontSize: 12, color: '#10b981', fontWeight: 600 }}>✓ Avatar ready</div>
+              <div style={{ fontSize: 12, color: '#10b981', fontWeight: 600 }}><StaticText text={"✓ Avatar ready"} /></div>
               <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{activeAvatar.description.slice(0, 80)}{activeAvatar.description.length > 80 ? '…' : ''}</div>
             </div>
           </div>
@@ -1003,19 +1011,20 @@ export default function AutoMode() {
 
       {/* Step 4 — Generate */}
       <Card>
-        <SectionTitle step={4} title="Generate Ad Video" />
+        <SectionTitle step={4} title={tx("Generate Ad Video")} />
 
         {!canGenerate && (
-          <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>Select a product and an avatar above to continue.</div>
+          <div style={{ fontSize: 13, color: 'var(--text-muted)' }}><StaticText text={"Select a product and an avatar above to continue."} /></div>
         )}
 
         {canGenerate && !isRunning && !multiSceneResult && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div style={{ fontSize: 13, color: 'var(--text-muted)', lineHeight: 1.6 }}>
-              Claude will plan <strong>{duration}s</strong> of multi-scene UGC content for <strong>{selectedProduct?.title}</strong>.{' '}
-              <strong>{VIDEO_MODELS.find(m => m.id === videoModel)?.label ?? videoModel}</strong> generates each clip
-              {modelHasAudio(videoModel) ? ' with built-in audio (voice synced to your avatar)' : ' (no built-in audio — add voiceover in post)'}.{' '}
-              {showOverlays ? 'Text overlays: ON.' : 'Text overlays: OFF.'}
+
+              <StaticText text={"Claude will plan"} /> <strong>{duration}s</strong>  <StaticText text={"of multi-scene UGC content for"} /> <strong>{selectedProduct?.title}</strong>.{' '}
+              <strong>{VIDEO_MODELS.find(m => m.id === videoModel)?.label ?? videoModel}</strong>  <StaticText text={"generates each clip"} />
+              {tx(modelHasAudio(videoModel) ? ' with built-in audio (voice synced to your avatar)' : ' (no built-in audio — add voiceover in post)')}.{' '}
+              {tx(showOverlays ? 'Text overlays: ON.' : 'Text overlays: OFF.')}
             </div>
             {/* Cost estimate */}
             {(() => {
@@ -1023,27 +1032,27 @@ export default function AutoMode() {
               const est = estimateVideoCost(videoModel, duration, hasProductImage);
               return (
                 <div style={{ padding: '10px 14px', borderRadius: 8, background: 'var(--bg)', border: '1px solid var(--border)', fontSize: 12 }}>
-                  <div style={{ fontWeight: 700, marginBottom: 6 }}>Estimated cost</div>
+                  <div style={{ fontWeight: 700, marginBottom: 6 }}><StaticText text={"Estimated cost"} /></div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 3, color: 'var(--text-muted)' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                      <span>Video clips ({duration}s · {VIDEO_MODELS.find(m => m.id === videoModel)?.label})</span>
+                      <span><StaticText text={"Video clips ("} />{duration}s · {VIDEO_MODELS.find(m => m.id === videoModel)?.label})</span>
                       <span style={{ fontWeight: 600, color: 'var(--text)' }}>${est.clips.toFixed(2)}</span>
                     </div>
                     {hasProductImage && (
                       <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                        <span>Product reference composite (GPT Image)</span>
+                        <span><StaticText text={"Product reference composite (GPT Image)"} /></span>
                         <span style={{ fontWeight: 600, color: 'var(--text)' }}>${COMPOSITE_IMAGE_COST.toFixed(2)}</span>
                       </div>
                     )}
                     <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px solid var(--border)', paddingTop: 4, marginTop: 2 }}>
-                      <span style={{ fontWeight: 700, color: 'var(--text)' }}>Total</span>
+                      <span style={{ fontWeight: 700, color: 'var(--text)' }}><StaticText text={"Total"} /></span>
                       <span style={{ fontWeight: 700, color: est.total > 2 ? '#ef4444' : '#10b981' }}>${est.total.toFixed(2)}</span>
                     </div>
                   </div>
                 </div>
               );
             })()}
-            <Btn onClick={runPipeline}>🚀 Generate Video</Btn>
+            <Btn onClick={runPipeline}><StaticText text={"🚀 Generate Video"} /></Btn>
           </div>
         )}
 
@@ -1060,9 +1069,10 @@ export default function AutoMode() {
                 {multiSceneResult ? '✓' : generatingPlan ? <Spinner /> : ''}
               </div>
               <span style={{ color: multiSceneResult ? 'var(--text)' : generatingPlan ? 'var(--accent)' : 'var(--text-muted)' }}>
-                AI Scene Plan (Claude)
+
+                <StaticText text={"AI Scene Plan (Claude)"} />
                 {multiSceneResult && <span style={{ fontSize: 11, color: 'var(--text-muted)', marginLeft: 6 }}>
-                  {multiSceneResult.scenes.length} scenes · {multiSceneResult.totalDuration}s
+                  {multiSceneResult.scenes.length}  <StaticText text={"scenes ·"} /> {multiSceneResult.totalDuration}s
                 </span>}
               </span>
             </div>
@@ -1081,10 +1091,10 @@ export default function AutoMode() {
                   {compositeStatus === 'done' ? '✓' : compositeStatus === 'compositing' ? <Spinner /> : compositeStatus === 'failed' ? '!' : '–'}
                 </div>
                 <span style={{ color: compositeStatus === 'done' ? 'var(--text)' : compositeStatus === 'compositing' ? 'var(--accent)' : compositeStatus === 'failed' ? '#f59e0b' : 'var(--text-muted)' }}>
-                  {compositeStatus === 'compositing' && 'Creating product reference image (GPT Image)…'}
-                  {compositeStatus === 'done' && 'Product reference composite ready'}
-                  {compositeStatus === 'failed' && 'Composite failed — using avatar only (product may not appear)'}
-                  {compositeStatus === 'skipped' && 'Using avatar image directly (no product image)'}
+                  {compositeStatus === 'compositing' && tx('Creating product reference image (GPT Image)…')}
+                  {compositeStatus === 'done' && tx('Product reference composite ready')}
+                  {compositeStatus === 'failed' && tx('Composite failed — using avatar only (product may not appear)')}
+                  {compositeStatus === 'skipped' && tx('Using avatar image directly (no product image)')}
                 </span>
               </div>
             )}
@@ -1102,7 +1112,8 @@ export default function AutoMode() {
               </div>
               <div style={{ flex: 1 }}>
                 <span style={{ color: generatingClips ? 'var(--accent)' : 'var(--text-muted)' }}>
-                  Video Clips ({VIDEO_MODELS.find(m => m.id === videoModel)?.label ?? videoModel} · {duration >= 30 ? '~2–5 min' : '~1–3 min'} per clip)
+
+                  <StaticText text={"Video Clips ("} />{VIDEO_MODELS.find(m => m.id === videoModel)?.label ?? videoModel} · {tx(duration >= 30 ? '~2–5 min' : '~1–3 min')}  <StaticText text={"per clip)"} />
                 </span>
                 {sceneProgress.length > 0 && (
                   <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 5 }}>
@@ -1117,10 +1128,10 @@ export default function AutoMode() {
                             {scene?.label ?? `Scene ${i + 1}`}
                             {scene && <span style={{ fontSize: 10, marginLeft: 4 }}>({scene.duration}s)</span>}
                           </span>
-                          {sp.status === 'in_queue' && <span style={{ fontSize: 10, color: '#f59e0b' }}>queued</span>}
-                          {sp.status === 'in_progress' && <span style={{ fontSize: 10, color: 'var(--accent)' }}>generating…</span>}
-                          {sp.status === 'completed' && <span style={{ fontSize: 10, color: '#10b981' }}>done</span>}
-                          {sp.status === 'failed' && <span style={{ fontSize: 10, color: '#ef4444' }}>failed{sp.error ? `: ${sp.error.slice(0, 40)}` : ''}</span>}
+                          {sp.status === 'in_queue' && <span style={{ fontSize: 10, color: '#f59e0b' }}><StaticText text={"queued"} /></span>}
+                          {sp.status === 'in_progress' && <span style={{ fontSize: 10, color: 'var(--accent)' }}><StaticText text={"generating…"} /></span>}
+                          {sp.status === 'completed' && <span style={{ fontSize: 10, color: '#10b981' }}><StaticText text={"done"} /></span>}
+                          {sp.status === 'failed' && <span style={{ fontSize: 10, color: '#ef4444' }}><StaticText text={"failed"} />{sp.error ? `: ${sp.error.slice(0, 40)}` : ''}</span>}
                         </div>
                       );
                     })}
@@ -1139,7 +1150,8 @@ export default function AutoMode() {
                 {finalVideoBase64 ? '✓' : mergingVideo ? <Spinner /> : ''}
               </div>
               <span style={{ color: finalVideoBase64 ? 'var(--text)' : mergingVideo ? 'var(--accent)' : 'var(--text-muted)' }}>
-                Stitch & Overlays (ffmpeg)
+
+                <StaticText text={"Stitch & Overlays (ffmpeg)"} />
               </span>
             </div>
           </div>
@@ -1148,7 +1160,7 @@ export default function AutoMode() {
         {/* Scene plan preview (shown after plan is ready, before clips start) */}
         {multiSceneResult && sceneProgress.length === 0 && (
           <div style={{ marginTop: 16 }}>
-            <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 10 }}>Scene Plan</div>
+            <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 10 }}><StaticText text={"Scene Plan"} /></div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               {multiSceneResult.scenes.map((s, i) => (
                 <div key={i} style={{ display: 'flex', gap: 10, padding: '8px 12px', borderRadius: 8, background: 'var(--bg)', border: '1px solid var(--border)', fontSize: 12 }}>
@@ -1167,7 +1179,8 @@ export default function AutoMode() {
         {sceneProgress.some(s => s.status === 'completed' && s.videoUrl) && (
           <div style={{ marginTop: 16 }}>
             <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 8, color: 'var(--text-muted)' }}>
-              Individual Clips {!finalVideoBase64 && !mergingVideo ? '(download if merge failed)' : ''}
+
+              <StaticText text={"Individual Clips"} /> {!finalVideoBase64 && !mergingVideo ? tx('(download if merge failed)') : ''}
             </div>
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
               {sceneProgress.map((sp, i) => {
@@ -1182,7 +1195,7 @@ export default function AutoMode() {
                       {scene?.label ?? `Scene ${i + 1}`} · {scene?.duration}s
                     </div>
                     <a href={sp.videoUrl} download={`clip-${i + 1}-${scene?.type ?? 'scene'}.mp4`} target="_blank" rel="noreferrer">
-                      <Btn variant="secondary" style={{ fontSize: 11, padding: '4px 10px' }}>⬇ Download</Btn>
+                      <Btn variant="secondary" style={{ fontSize: 11, padding: '4px 10px' }}><StaticText text={"⬇ Download"} /></Btn>
                     </a>
                   </div>
                 );
@@ -1195,7 +1208,8 @@ export default function AutoMode() {
           <div style={{ marginTop: 12, padding: 10, background: 'rgba(239,68,68,0.08)', borderRadius: 8, border: '1px solid #ef4444', fontSize: 12, color: '#ef4444', wordBreak: 'break-word' }}>
             {genError}
             <button onClick={reset} style={{ marginLeft: 12, background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', textDecoration: 'underline', fontSize: 12 }}>
-              Try Again
+
+              <StaticText text={"Try Again"} />
             </button>
           </div>
         )}
@@ -1204,10 +1218,10 @@ export default function AutoMode() {
       {/* Final Video */}
       {finalVideoBase64 && (
         <Card style={{ border: '2px solid #10b981' }}>
-          <div style={{ fontSize: 14, fontWeight: 700, color: '#10b981', marginBottom: 14 }}>✓ Ad Video Ready</div>
+          <div style={{ fontSize: 14, fontWeight: 700, color: '#10b981', marginBottom: 14 }}><StaticText text={"✓ Ad Video Ready"} /></div>
           <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 12 }}>
-            {multiSceneResult?.scenes.length} scenes · {multiSceneResult?.totalDuration}s · {VIDEO_MODELS.find(m => m.id === videoModel)?.label ?? videoModel}
-            {showOverlays ? ' · Text overlays on' : ''}
+            {multiSceneResult?.scenes.length}  <StaticText text={"scenes ·"} /> {multiSceneResult?.totalDuration}s · {VIDEO_MODELS.find(m => m.id === videoModel)?.label ?? videoModel}
+            {showOverlays ? tx(' · Text overlays on') : ''}
           </div>
           <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap', alignItems: 'flex-start' }}>
             <video src={finalVideoBase64} controls
@@ -1215,9 +1229,9 @@ export default function AutoMode() {
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <a href={finalVideoBase64}
                 download={`ugc-${selectedProduct?.title?.replace(/[^a-z0-9]/gi, '-').slice(0, 30) ?? 'ad'}-${Date.now()}.mp4`}>
-                <Btn>⬇ Download .mp4</Btn>
+                <Btn><StaticText text={"⬇ Download .mp4"} /></Btn>
               </a>
-              <Btn onClick={() => { reset(); }} variant="secondary">New Variation</Btn>
+              <Btn onClick={() => { reset(); }} variant="secondary"><StaticText text={"New Variation"} /></Btn>
             </div>
           </div>
         </Card>

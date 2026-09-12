@@ -40,6 +40,10 @@ interface Settings {
   cloudinary_api_key?: string;
   cloudinary_api_secret?: string;
   replicate_api_key?: string;
+  heygen_api_key?: string;
+  pixabay_api_key?: string;
+  google_cloud_tts_api_key?: string;
+  muapi_api_key?: string;
   /* Supplier waterfall. Stored flat like every other credential —
      lib/suppliers/config.ts projects these rows into the nested
      { suppliers: { cj: { apiKey, enabled } } } shape the API returns. */
@@ -52,7 +56,7 @@ interface Settings {
 }
 
 function SettingsInner() {
-  const { tx } = useTranslation();
+  const { t, tx } = useTranslation();
   const searchParams = useSearchParams();
   const successMsg = searchParams.get('success') ?? (searchParams.get('shopify_success') ? 'connected' : null);
   const errorMsg = searchParams.get('error') ?? searchParams.get('shopify_error');
@@ -107,8 +111,8 @@ function SettingsInner() {
     const res = await fetch('/api/cj/test');
     const data = await res.json();
     setCjTestResult(data.ok
-      ? { ok: true, message: `Connected as ${data.email} — ${data.searchTest?.total ?? 0} products found` }
-      : { ok: false, message: `[${data.step}] ${data.error ?? data.message ?? 'Failed'} (HTTP ${data.httpStatus ?? '?'})` });
+      ? { ok: true, message: `${tx("Connected as")} ${data.email} — ${data.searchTest?.total ?? 0} ${tx("products found")}` }
+      : { ok: false, message: `[${data.step}] ${data.error ?? data.message ?? tx("Failed")} (HTTP ${data.httpStatus ?? '?'})` });
     setCjTesting(false);
   }
 
@@ -117,7 +121,7 @@ function SettingsInner() {
     await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ zendrop_api_key: settings.zendrop_api_key, zendrop_api_base: settings.zendrop_api_base || null }) });
     const res = await fetch('/api/zendrop/test');
     const data = await res.json();
-    let message = data.ok ? (data.message ?? 'Connected successfully') : (data.error ?? 'Connection failed');
+    let message = data.ok ? (data.message ?? tx("Connected successfully")) : (data.error ?? tx("Connection failed"));
     if (!data.ok && data.probeResults) {
       const statuses = (data.probeResults as { base: string; status: number | null }[]).map(r => `${r.base.replace('https://', '')}: ${r.status ?? 'err'}`).join(' | ');
       message += ` [${statuses}]`;
@@ -132,8 +136,8 @@ function SettingsInner() {
     const res = await fetch('/api/meta/campaigns?date_preset=last_7d');
     const data = await res.json();
     setMetaTestResult(res.ok
-      ? { ok: true, message: `Connected — ${(data.campaigns as unknown[]).length} campaigns found` }
-      : { ok: false, message: data.error || 'Connection failed' });
+      ? { ok: true, message: `${tx("Connected")} — ${(data.campaigns as unknown[]).length} ${tx("campaigns found")}` }
+      : { ok: false, message: data.error || tx("Connection failed") });
     setMetaTesting(false);
   }
 
@@ -153,7 +157,7 @@ function SettingsInner() {
       const updated = await fetch('/api/shopify/stores').then(r => r.json());
       setStores(Array.isArray(updated) ? updated : []);
     } else {
-      setManualError(data.error || 'Failed to add store');
+      setManualError(data.error || tx("Failed to add store"));
     }
     setManualLoading(false);
   }
@@ -211,8 +215,6 @@ function SettingsInner() {
       </div>
     );
   };
-
-  const { t } = useTranslation();
 
   function TestResult({ result }: { result: { ok: boolean; message: string } | null }) {
     if (!result) return null;
@@ -294,7 +296,7 @@ function SettingsInner() {
                     </div>
                   </div>
                   {testResult[store.id] && (
-                    <div className={`text-xs mt-2 py-1.5 px-2.5 rounded-md w-full ${testResult[store.id].startsWith('Connected') ? 's-badge-success' : 's-badge-danger'}`}
+                    <div className={`text-xs mt-2 py-1.5 px-2.5 rounded-md w-full ${testResult[store.id].startsWith(tx('Connected:')) ? 's-badge-success' : 's-badge-danger'}`}
                       style={{ display: 'block', background: testResult[store.id].startsWith('Connected') ? 'var(--success-light)' : 'var(--danger-light)', marginTop: 8 }}>
                       {testResult[store.id]}
                     </div>
@@ -432,15 +434,15 @@ function SettingsInner() {
               {field(tx("Apify API Token"), 'apify_api_token', 'apify_api_...')}
               <div className="s-info -mt-2">
                 <strong><StaticText text={"Actors used:"} /></strong><br />
-                TikTok Videos: <code>GdWCkxBtKWOsKjdch</code><br />
-                TikTok Shop: <code>pratikdani/tiktok-shop-scraper</code> ($25/1K)<br />
-                Instagram: <code>apify/instagram-scraper</code> ($1.50/1K)
+                <StaticText text={"TikTok Videos:"} /> <code>GdWCkxBtKWOsKjdch</code><br />
+                <StaticText text={"TikTok Shop:"} /> <code>pratikdani/tiktok-shop-scraper</code> ($25/1K)<br />
+                <StaticText text={"Instagram:"} /> <code>apify/instagram-scraper</code> ($1.50/1K)
               </div>
             </Section>
 
             <Section icon={<Globe size={16} />} title={tx("Meta Ad Library")}>
               <div className="s-info mb-4">
-                <StaticText text={"Powers the"} />{' '}<strong>Meta Ads</strong> {' '}<StaticText text={"source in Niche Scraper."} /><br />
+                <StaticText text={"Powers the"} />{' '}<strong><StaticText text={"Meta Ads"} /></strong> {' '}<StaticText text={"source in Niche Scraper."} /><br />
                 <StaticText text={"Uses the official Meta Ad Library API — no proxy needed."} /><br />
                 <StaticText text={"Generate a token at"} />{' '}<strong>developers.facebook.com</strong> {' '}<StaticText text={"→ Tools → Graph API Explorer, then select your app and request"} />{' '}<code>ads_read</code> {' '}<StaticText text={"scope."} /></div>
               {field(tx("Meta Ads Access Token"), 'meta_ads_token', 'EAAS...')}
@@ -450,7 +452,7 @@ function SettingsInner() {
               <div className="s-info mb-4">
                 <strong>SerpAPI</strong> {' '}<StaticText text={"— Real Google Trends data. Free tier: 250 searches/month."} /><br />
                 <StaticText text={"Sign up free at"} />{' '}<strong>serpapi.com</strong> {' '}<StaticText text={"— no credit card needed."} /><br />
-                <strong>eBay App ID</strong> {' '}<StaticText text={"— Listing count as demand proxy. Completely free."} /><br />
+                <strong><StaticText text={"eBay App ID"} /></strong> {' '}<StaticText text={"— Listing count as demand proxy. Completely free."} /><br />
                 <StaticText text={"Sign up at"} />{' '}<strong>developer.ebay.com</strong> {' '}<StaticText text={"— instant approval."} /></div>
               {field('SerpAPI Key', 'serpapi_key', tx("Get free at serpapi.com — 250 searches/month"))}
               {field(tx("eBay App ID (Client ID)"), 'ebay_app_id', tx("Get free at developer.ebay.com"), 'text')}
@@ -474,9 +476,19 @@ function SettingsInner() {
               <div className="s-info mb-4 -mt-2">
                 <StaticText text={"Gemini is FREE — get a key at"} />{' '}<strong>aistudio.google.com</strong> {' '}<StaticText text={"(must start with"} />{' '}<code>AIza</code>)
               </div>
-              {field(tx("Pexels API Key (for real photos)"), 'pexels_api_key', tx("Get free key at pexels.com/api"))}
+              {field(tx("Pexels API Key (stock photos + videos)"), 'pexels_api_key', tx("Get free key at pexels.com/api"))}
               <div className="s-info mb-4 -mt-2">
-                <StaticText text={"Pexels is FREE — get a key at"} />{' '}<strong>pexels.com/api</strong><StaticText text={". Without this, themes are generated without real photos."} /></div>
+                <StaticText text={"Pexels is FREE — get a key at"} />{' '}<strong>pexels.com/api</strong><StaticText text={". Used for stock footage in video generation and theme photos."} /></div>
+              {field(tx("Pixabay API Key (stock videos + images + music)"), 'pixabay_api_key', tx("Get free key at pixabay.com/api/docs"))}
+              <div className="s-info mb-4 -mt-2">
+                <StaticText text={"Pixabay is FREE — get a key at"} />{' '}<strong>pixabay.com/api/docs</strong><StaticText text={". Additional stock source for video generation."} /></div>
+              {field(tx("Google Cloud TTS API Key (voiceover)"), 'google_cloud_tts_api_key', 'AIza...')}
+              <div className="s-info mb-4 -mt-2">
+                <StaticText text={"For Turkish voiceover (Neural2 voices). Enable Cloud Text-to-Speech API in Google Cloud Console. ~$0.016/1000 chars."} /></div>
+              {field(tx("HeyGen API Key (avatar videos)"), 'heygen_api_key', tx("Get key at app.heygen.com/developers"))}
+              <div className="s-info mb-4 -mt-2">
+                <StaticText text={"For AI avatar presenter videos. Photo Avatar: $0.0165/sec. Get key at"} />{' '}<strong>app.heygen.com</strong> {' '}<StaticText text={"→ API."} /></div>
+              {field(tx("MuApi API Key"), 'muapi_api_key', 'muapi-...')}
             </Section>
 
             <Section icon={<Image size={16} />} title={tx("Cloudinary (Media Storage)")}>

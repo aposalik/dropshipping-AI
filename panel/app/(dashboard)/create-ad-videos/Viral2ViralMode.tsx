@@ -1,5 +1,6 @@
 'use client';
 import { useState, useRef, useEffect } from 'react';
+import { StaticText, useTranslation } from '@/lib/i18n';
 import { VIDEO_MODELS, IMAGE_MODELS, modelHasAudio, estimateVideoCost, COMPOSITE_IMAGE_COST } from './videoModels';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -194,6 +195,7 @@ export default function Viral2ViralMode({
   productsLoading: boolean;
   savedAvatars?: Avatar[]; // optional — component fetches from API internally
 }) {
+  const { tx } = useTranslation();
   // ── Step 1: Upload ──────────────────────────────────────────────────────
   const [uploadedUrl, setUploadedUrl] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -296,10 +298,10 @@ export default function Viral2ViralMode({
         body: JSON.stringify({ country, templateType: 'UGC Testimonial', imageModel }),
       });
       const data = await res.json() as { avatars?: GeneratedAvatar[]; error?: string };
-      if (!res.ok) throw new Error(data.error ?? 'Avatar generation failed');
+      if (!res.ok) throw new Error(data.error ?? tx('Avatar generation failed'));
       setGeneratedAvatars(data.avatars ?? []);
     } catch (e: unknown) {
-      setAvatarError(e instanceof Error ? e.message : 'Failed to generate avatars');
+      setAvatarError(e instanceof Error ? e.message : tx('Failed to generate avatars'));
     } finally {
       setGeneratingAvatars(false);
     }
@@ -319,14 +321,14 @@ export default function Viral2ViralMode({
         }),
       });
       const data = await res.json() as { id: number; label: string; country: string; description: string; imageUrl: string; error?: string };
-      if (!res.ok) throw new Error(data.error ?? 'Save failed');
+      if (!res.ok) throw new Error(data.error ?? tx('Save failed'));
       const saved: Avatar = { id: data.id, label: data.label, country: data.country, description: data.description, image_url: data.imageUrl, created_at: new Date().toISOString() };
       setLibraryAvatars(prev => [saved, ...prev]);
       setSelectedAvatar(saved);
       setGenSaveLabel('');
       setAvatarTab('library');
     } catch (e: unknown) {
-      setAvatarError(e instanceof Error ? e.message : 'Save failed');
+      setAvatarError(e instanceof Error ? e.message : tx('Save failed'));
     } finally {
       setSavingGenAvatar(false);
     }
@@ -355,7 +357,7 @@ export default function Viral2ViralMode({
         }),
       });
       const data = await res.json() as { id: number; label: string; country: string; description: string; imageUrl: string; error?: string };
-      if (!res.ok) throw new Error(data.error ?? 'Save failed');
+      if (!res.ok) throw new Error(data.error ?? tx('Save failed'));
       const saved: Avatar = { id: data.id, label: data.label, country: data.country, description: data.description, image_url: data.imageUrl, created_at: new Date().toISOString() };
       setLibraryAvatars(prev => [saved, ...prev]);
       setSelectedAvatar(saved);
@@ -363,14 +365,14 @@ export default function Viral2ViralMode({
       if (avatarFileInputRef.current) avatarFileInputRef.current.value = '';
       setAvatarTab('library');
     } catch (e: unknown) {
-      setAvatarError(e instanceof Error ? e.message : 'Save failed');
+      setAvatarError(e instanceof Error ? e.message : tx('Save failed'));
     } finally {
       setSavingUpload(false);
     }
   }
 
   function handleDeleteAvatar(id: number) {
-    if (!confirm('Delete this avatar?')) return;
+    if (!confirm(tx('Delete this avatar?'))) return;
     fetch(`/api/ugc-avatars/${id}`, { method: 'DELETE' });
     setLibraryAvatars(prev => prev.filter(a => a.id !== id));
     if (selectedAvatar?.id === id) setSelectedAvatar(null);
@@ -396,7 +398,7 @@ export default function Viral2ViralMode({
     try {
       const signRes = await fetch('/api/ad-videos/viral2viral/sign-upload', { method: 'POST' });
       const signData = await signRes.json() as { timestamp: number; signature: string; apiKey: string; cloudName: string; folder: string; error?: string };
-      if (!signRes.ok || signData.error) throw new Error(signData.error ?? 'Failed to get upload signature');
+      if (!signRes.ok || signData.error) throw new Error(signData.error ?? tx('Failed to get upload signature'));
 
       const { timestamp, signature, apiKey, cloudName, folder } = signData;
 
@@ -417,7 +419,7 @@ export default function Viral2ViralMode({
             reject(new Error(`Cloudinary upload failed (${xhr.status}): ${xhr.responseText}`));
           }
         };
-        xhr.onerror = () => reject(new Error('Network error during upload'));
+        xhr.onerror = () => reject(new Error(tx('Network error during upload')));
 
         const formData = new FormData();
         formData.append('file', file);
@@ -429,7 +431,7 @@ export default function Viral2ViralMode({
         xhr.send(formData);
       });
     } catch (e: unknown) {
-      setUploadError(e instanceof Error ? e.message : 'Upload failed');
+      setUploadError(e instanceof Error ? e.message : tx('Upload failed'));
     } finally {
       setUploading(false);
     }
@@ -449,11 +451,11 @@ export default function Viral2ViralMode({
         body: JSON.stringify({ cloudinaryUrl: uploadedUrl }),
       });
       const data = await res.json() as GeminiAnalysis & { error?: string };
-      if (!res.ok) throw new Error(data.error ?? 'Analysis failed');
+      if (!res.ok) throw new Error(data.error ?? tx('Analysis failed'));
       setAnalysis(data);
       setAnalysisJson(JSON.stringify(data, null, 2));
     } catch (e: unknown) {
-      setAnalyzeError(e instanceof Error ? e.message : 'Analysis failed');
+      setAnalyzeError(e instanceof Error ? e.message : tx('Analysis failed'));
     } finally {
       setAnalyzing(false);
     }
@@ -467,7 +469,7 @@ export default function Viral2ViralMode({
     try {
       effectiveAnalysis = JSON.parse(analysisJson) as GeminiAnalysis;
     } catch {
-      setPromptError('Scene breakdown JSON is invalid — fix the JSON before generating');
+      setPromptError(tx('Scene breakdown JSON is invalid — fix the JSON before generating'));
       return;
     }
 
@@ -496,11 +498,11 @@ export default function Viral2ViralMode({
         }),
       });
       const data = await res.json() as MultiSceneResult & { error?: string };
-      if (!res.ok) throw new Error(data.error ?? 'Prompt generation failed');
+      if (!res.ok) throw new Error(data.error ?? tx('Prompt generation failed'));
       setMultiSceneResult(data);
       setPromptJson(JSON.stringify(data, null, 2));
     } catch (e: unknown) {
-      setPromptError(e instanceof Error ? e.message : 'Prompt generation failed');
+      setPromptError(e instanceof Error ? e.message : tx('Prompt generation failed'));
     } finally {
       setGeneratingPrompt(false);
     }
@@ -514,7 +516,7 @@ export default function Viral2ViralMode({
     try {
       plan = JSON.parse(promptJson) as MultiSceneResult;
     } catch {
-      setGenError('Scene plan JSON is invalid — fix it before generating');
+      setGenError(tx('Scene plan JSON is invalid — fix it before generating'));
       return;
     }
 
@@ -551,7 +553,7 @@ export default function Viral2ViralMode({
           // Continue with avatar-only fallback
         }
       } catch (e: unknown) {
-        const msg = e instanceof Error ? e.message : 'Composite failed';
+        const msg = e instanceof Error ? e.message : tx('Composite failed');
         setCompositeError(msg);
         setCompositeStatus('failed');
       }
@@ -589,7 +591,7 @@ export default function Viral2ViralMode({
             }),
           });
           const data = await res.json() as { requestId: string; statusUrl?: string; responseUrl?: string; model?: string; provider?: string; error?: string };
-          if (!res.ok) throw new Error(data.error ?? 'Submit failed');
+          if (!res.ok) throw new Error(data.error ?? tx('Submit failed'));
           const sub: Sub = {
             requestId: data.requestId,
             statusUrl: data.statusUrl,
@@ -603,7 +605,7 @@ export default function Viral2ViralMode({
           setSceneProgress(prev => { const n = [...prev]; n[i] = { status: 'in_queue', ...sub }; return n; });
           return sub;
         } catch (e: unknown) {
-          setSceneProgress(prev => { const n = [...prev]; n[i] = { status: 'failed', error: e instanceof Error ? e.message : 'Submit failed' }; return n; });
+          setSceneProgress(prev => { const n = [...prev]; n[i] = { status: 'failed', error: e instanceof Error ? e.message : tx('Submit failed') }; return n; });
           return null;
         }
       })
@@ -648,7 +650,7 @@ export default function Viral2ViralMode({
     // Step 4 — Merge
     const completedUrls = videoUrls.filter(Boolean) as string[];
     if (!completedUrls.length) {
-      setGenError('All clips failed. Check your fal.ai API key and balance.');
+      setGenError(tx('All clips failed. Check your fal.ai API key and balance.'));
       return;
     }
 
@@ -663,10 +665,10 @@ export default function Viral2ViralMode({
         }),
       });
       const data = await res.json() as { videoBase64?: string; error?: string };
-      if (!res.ok) throw new Error(data.error ?? 'Merge failed');
+      if (!res.ok) throw new Error(data.error ?? tx('Merge failed'));
       setFinalVideoBase64(data.videoBase64 ?? null);
     } catch (e: unknown) {
-      setGenError(e instanceof Error ? e.message : 'Merge failed');
+      setGenError(e instanceof Error ? e.message : tx('Merge failed'));
     } finally {
       setMergingVideo(false);
     }
@@ -679,17 +681,17 @@ export default function Viral2ViralMode({
     try {
       const res = await fetch('/api/ad-videos/viral2viral/cloudinary-videos');
       const data = await res.json() as { videos?: CloudinaryVideo[]; error?: string };
-      if (!res.ok) throw new Error(data.error ?? 'Failed to load library');
+      if (!res.ok) throw new Error(data.error ?? tx('Failed to load library'));
       setCloudVideos(data.videos ?? []);
     } catch (e: unknown) {
-      setCloudError(e instanceof Error ? e.message : 'Failed to load library');
+      setCloudError(e instanceof Error ? e.message : tx('Failed to load library'));
     } finally {
       setCloudLoading(false);
     }
   }
 
   async function deleteCloudVideo(publicId: string) {
-    if (!confirm('Delete this video from Cloudinary?')) return;
+    if (!confirm(tx('Delete this video from Cloudinary?'))) return;
     try {
       await fetch(`/api/ad-videos/viral2viral/cloudinary-videos?publicId=${encodeURIComponent(publicId)}`, { method: 'DELETE' });
       setCloudVideos(prev => prev.filter(v => v.publicId !== publicId));
@@ -749,11 +751,12 @@ export default function Viral2ViralMode({
           <div style={{ width: 26, height: 26, borderRadius: '50%', background: uploadedUrl ? '#10b981' : 'var(--accent)', color: '#fff', fontSize: 12, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             {uploadedUrl ? '✓' : '1'}
           </div>
-          <div style={{ fontSize: 14, fontWeight: 600 }}>Upload Reference Video to Cloudinary</div>
+          <div style={{ fontSize: 14, fontWeight: 600 }}><StaticText text={"Upload Reference Video to Cloudinary"} /></div>
         </div>
 
         <p style={{ fontSize: 13, color: 'var(--text-muted)', margin: '0 0 16px', lineHeight: 1.6 }}>
-          Upload a viral UGC ad to Cloudinary. Gemini 2.5 Flash will analyze its full structure — scenes, pacing, hooks, and emotional arc — then Claude will recreate it for your product.
+
+          <StaticText text={"Upload a viral UGC ad to Cloudinary. Gemini 2.5 Flash will analyze its full structure — scenes, pacing, hooks, and emotional arc — then Claude will recreate it for your product."} />
         </p>
 
         <input ref={videoInputRef} type="file" accept="video/*" style={{ display: 'none' }} onChange={handleVideoPick} />
@@ -769,8 +772,8 @@ export default function Viral2ViralMode({
             onMouseLeave={e => (e.currentTarget.style.borderColor = 'var(--border)')}
           >
             <div style={{ fontSize: 32, marginBottom: 8 }}>🎬</div>
-            <div style={{ fontWeight: 600, marginBottom: 4 }}>Click to upload reference video</div>
-            <div style={{ fontSize: 11 }}>MP4, MOV, WebM · uploads directly to Cloudinary</div>
+            <div style={{ fontWeight: 600, marginBottom: 4 }}><StaticText text={"Click to upload reference video"} /></div>
+            <div style={{ fontSize: 11 }}><StaticText text={"MP4, MOV, WebM · uploads directly to Cloudinary"} /></div>
           </div>
         ) : (
           <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start', flexWrap: 'wrap' }}>
@@ -781,7 +784,7 @@ export default function Viral2ViralMode({
               {uploading && (
                 <div style={{ marginBottom: 12 }}>
                   <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 6, display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <Spinner /> Uploading to Cloudinary… {uploadProgress}%
+                    <Spinner />  <StaticText text={"Uploading to Cloudinary…"} /> {uploadProgress}%
                   </div>
                   <div style={{ height: 4, background: 'var(--border)', borderRadius: 4, overflow: 'hidden' }}>
                     <div style={{ height: '100%', background: 'var(--accent)', width: `${uploadProgress}%`, transition: 'width 0.3s', borderRadius: 4 }} />
@@ -791,7 +794,7 @@ export default function Viral2ViralMode({
 
               {uploadedUrl && (
                 <div style={{ marginBottom: 12 }}>
-                  <div style={{ fontSize: 11, color: '#10b981', fontWeight: 700, marginBottom: 4 }}>✓ Uploaded to Cloudinary</div>
+                  <div style={{ fontSize: 11, color: '#10b981', fontWeight: 700, marginBottom: 4 }}><StaticText text={"✓ Uploaded to Cloudinary"} /></div>
                   <div style={{ fontSize: 10, color: 'var(--text-muted)', wordBreak: 'break-all', lineHeight: 1.4 }}>{uploadedUrl}</div>
                 </div>
               )}
@@ -800,14 +803,15 @@ export default function Viral2ViralMode({
                 <div style={{ padding: '8px 12px', background: 'rgba(239,68,68,0.08)', borderRadius: 8, border: '1px solid #ef4444', fontSize: 12, color: '#ef4444', marginBottom: 10 }}>
                   {uploadError}
                   {uploadError.includes('Cloudinary credentials') && (
-                    <div style={{ marginTop: 4 }}>→ Go to <strong>Settings</strong> and add your Cloudinary credentials.</div>
+                    <div style={{ marginTop: 4 }}><StaticText text={"→ Go to"} /> <strong><StaticText text={"Settings"} /></strong>  <StaticText text={"and add your Cloudinary credentials."} /></div>
                   )}
                 </div>
               )}
 
               <button onClick={reset}
                 style={{ fontSize: 11, color: 'var(--text-muted)', background: 'none', border: 'none', cursor: 'pointer', display: 'block', marginTop: 4 }}>
-                Choose different video
+
+                <StaticText text={"Choose different video"} />
               </button>
             </div>
           </div>
@@ -821,16 +825,18 @@ export default function Viral2ViralMode({
             <div style={{ width: 26, height: 26, borderRadius: '50%', background: analysis ? '#10b981' : 'var(--accent)', color: '#fff', fontSize: 12, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               {analysis ? '✓' : '2'}
             </div>
-            <div style={{ fontSize: 14, fontWeight: 600 }}>AI Video Analysis (Gemini 2.5 Flash)</div>
+            <div style={{ fontSize: 14, fontWeight: 600 }}><StaticText text={"AI Video Analysis (Gemini 2.5 Flash)"} /></div>
           </div>
 
           {!analysis && !analyzing && (
             <>
               <p style={{ fontSize: 13, color: 'var(--text-muted)', margin: '0 0 16px', lineHeight: 1.6 }}>
-                Gemini will analyze the full video — scenes, pacing, hooks, emotional arc, spoken content — and build a scene-by-scene breakdown that Claude will use as a template.
+
+                <StaticText text={"Gemini will analyze the full video — scenes, pacing, hooks, emotional arc, spoken content — and build a scene-by-scene breakdown that Claude will use as a template."} />
               </p>
               <Btn onClick={analyzeVideo} loading={analyzing}>
-                🔍 Analyze with Gemini 2.5 Flash
+
+                <StaticText text={"🔍 Analyze with Gemini 2.5 Flash"} />
               </Btn>
             </>
           )}
@@ -838,8 +844,9 @@ export default function Viral2ViralMode({
           {analyzing && (
             <div style={{ fontSize: 13, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 8 }}>
               <Spinner />
-              Downloading video → uploading to Google File API → analyzing with Gemini…
-              <br />This takes 30–90 seconds for a typical ad.
+
+              <StaticText text={"Downloading video → uploading to Google File API → analyzing with Gemini…"} />
+              <br /><StaticText text={"This takes 30–90 seconds for a typical ad."} />
             </div>
           )}
 
@@ -861,7 +868,7 @@ export default function Viral2ViralMode({
                   ['Creator Type', analysis.creatorType],
                 ].map(([label, value]) => (
                   <div key={label}>
-                    <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 2 }}>{label}</div>
+                    <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 2 }}>{tx(label)}</div>
                     <div style={{ fontSize: 12, lineHeight: 1.5 }}>{value}</div>
                   </div>
                 ))}
@@ -869,7 +876,8 @@ export default function Viral2ViralMode({
 
               <div style={{ marginBottom: 14 }}>
                 <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 6 }}>
-                  Scenes ({analysis.scenes.length} scenes · {analysis.totalDuration}s)
+
+                  <StaticText text={"Scenes ("} />{analysis.scenes.length}  <StaticText text={"scenes ·"} /> {analysis.totalDuration}s)
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                   {analysis.scenes.map((s, i) => (
@@ -887,7 +895,7 @@ export default function Viral2ViralMode({
               </div>
 
               <div style={{ marginBottom: 16 }}>
-                <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 6 }}>Key Insights</div>
+                <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 6 }}><StaticText text={"Key Insights"} /></div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
                   {analysis.keyInsights.map((insight, i) => (
                     <div key={i} style={{ fontSize: 12, display: 'flex', gap: 8 }}>
@@ -900,7 +908,8 @@ export default function Viral2ViralMode({
 
               <details style={{ marginBottom: 8 }}>
                 <summary style={{ fontSize: 11, color: 'var(--text-muted)', cursor: 'pointer', userSelect: 'none' }}>
-                  Edit scene breakdown JSON (advanced)
+
+                  <StaticText text={"Edit scene breakdown JSON (advanced)"} />
                 </summary>
                 <textarea
                   value={analysisJson}
@@ -911,7 +920,7 @@ export default function Viral2ViralMode({
               </details>
 
               <div style={{ display: 'flex', gap: 10 }}>
-                <Btn onClick={analyzeVideo} loading={analyzing} variant="secondary">Re-analyze</Btn>
+                <Btn onClick={analyzeVideo} loading={analyzing} variant="secondary"><StaticText text={"Re-analyze"} /></Btn>
               </div>
             </>
           )}
@@ -923,20 +932,20 @@ export default function Viral2ViralMode({
         <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, padding: 20 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
             <div style={{ width: 26, height: 26, borderRadius: '50%', background: 'var(--accent)', color: '#fff', fontSize: 12, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>3</div>
-            <div style={{ fontSize: 14, fontWeight: 600 }}>Settings</div>
+            <div style={{ fontSize: 14, fontWeight: 600 }}><StaticText text={"Settings"} /></div>
           </div>
 
           {/* Country + Duration */}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 16 }}>
             <div>
-              <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 6 }}>Target Country</label>
+              <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 6 }}><StaticText text={"Target Country"} /></label>
               <select value={country} onChange={e => setCountry(e.target.value)}
                 style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--text)', fontSize: 13 }}>
-                {COUNTRIES.map(c => <option key={c.code} value={c.code}>{c.label}</option>)}
+                {COUNTRIES.map(c => <option key={c.code} value={c.code}>{tx(c.label)}</option>)}
               </select>
             </div>
             <div>
-              <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 6 }}>Duration</label>
+              <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 6 }}><StaticText text={"Duration"} /></label>
               <div style={{ display: 'flex', gap: 8 }}>
                 {[15, 30, 45].map(d => (
                   <button key={d} onClick={() => setTargetDuration(d)}
@@ -953,7 +962,7 @@ export default function Viral2ViralMode({
 
           {/* Aspect ratio */}
           <div style={{ marginBottom: 16 }}>
-            <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 6 }}>Aspect Ratio</label>
+            <label style={{ fontSize: 12, fontWeight: 600, display: 'block', marginBottom: 6 }}><StaticText text={"Aspect Ratio"} /></label>
             <div style={{ display: 'flex', gap: 8 }}>
               {[
                 { value: '9:16' as const, label: '9:16 Vertical', hint: 'TikTok · Reels · Shorts' },
@@ -963,8 +972,8 @@ export default function Viral2ViralMode({
                   style={{ flex: 1, padding: '10px 12px', borderRadius: 8, cursor: 'pointer', textAlign: 'left',
                     border: `1.5px solid ${aspectRatio === opt.value ? 'var(--accent)' : 'var(--border)'}`,
                     background: aspectRatio === opt.value ? 'rgba(140,180,61,0.08)' : 'transparent' }}>
-                  <div style={{ fontSize: 12, fontWeight: 700, color: aspectRatio === opt.value ? 'var(--accent)' : 'var(--text)' }}>{opt.label}</div>
-                  <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 2 }}>{opt.hint}</div>
+                  <div style={{ fontSize: 12, fontWeight: 700, color: aspectRatio === opt.value ? 'var(--accent)' : 'var(--text)' }}>{tx(opt.label)}</div>
+                  <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 2 }}>{tx(opt.hint)}</div>
                 </button>
               ))}
             </div>
@@ -973,8 +982,8 @@ export default function Viral2ViralMode({
           {/* Text overlays toggle */}
           <div style={{ padding: '10px 14px', borderRadius: 8, border: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 16 }}>
             <div>
-              <div style={{ fontSize: 13, fontWeight: 600 }}>Text overlays</div>
-              <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>Hook caption + CTA burned into video</div>
+              <div style={{ fontSize: 13, fontWeight: 600 }}><StaticText text={"Text overlays"} /></div>
+              <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}><StaticText text={"Hook caption + CTA burned into video"} /></div>
             </div>
             <button onClick={() => setShowOverlays(v => !v)}
               style={{ width: 46, height: 26, borderRadius: 13, border: 'none', cursor: 'pointer', flexShrink: 0,
@@ -986,7 +995,7 @@ export default function Viral2ViralMode({
 
           {/* Video model selector */}
           <div style={{ marginBottom: 16 }}>
-            <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 8 }}>Video Model</div>
+            <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 8 }}><StaticText text={"Video Model"} /></div>
             <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 4 }}>
               {VIDEO_MODELS.map(m => {
                 const active = videoModel === m.id;
@@ -1002,10 +1011,10 @@ export default function Viral2ViralMode({
                     <div style={{ fontSize: 12, fontWeight: 700, color: active ? 'var(--accent)' : 'var(--text)', marginBottom: 4 }}>{m.label}</div>
                     <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginBottom: 5 }}>
                       <span style={{ fontSize: 9, fontWeight: 700, padding: '2px 5px', borderRadius: 4, background: 'rgba(99,102,241,0.12)', color: 'var(--accent)' }}>{m.provider}</span>
-                      <span style={{ fontSize: 9, fontWeight: 700, padding: '2px 5px', borderRadius: 4, background: `${m.badgeColor}22`, color: m.badgeColor }}>{m.badge}</span>
+                      <span style={{ fontSize: 9, fontWeight: 700, padding: '2px 5px', borderRadius: 4, background: `${m.badgeColor}22`, color: m.badgeColor }}>{tx(m.badge)}</span>
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                      <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>{m.quality}</span>
+                      <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>{tx(m.quality)}</span>
                       <span style={{ fontSize: 10, fontWeight: 700, color: m.costColor }}>{m.cost}</span>
                     </div>
                   </button>
@@ -1016,13 +1025,13 @@ export default function Viral2ViralMode({
 
           {/* Image model selector */}
           <div style={{ marginBottom: 16 }}>
-            <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 8 }}>Image Generation Model</div>
+            <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 8 }}><StaticText text={"Image Generation Model"} /></div>
             <div style={{ display: 'flex', gap: 8 }}>
               {IMAGE_MODELS.map(m => {
                 const active = imageModel === m.id;
                 return (
                   <button key={m.id} onClick={() => setImageModel(m.id)}
-                    title={m.note}
+                    title={tx(m.note)}
                     style={{
                       flexShrink: 0, padding: '8px 12px', borderRadius: 10, textAlign: 'left',
                       border: `1.5px solid ${active ? 'var(--accent)' : 'var(--border)'}`,
@@ -1039,18 +1048,18 @@ export default function Viral2ViralMode({
               })}
             </div>
             <div style={{ marginTop: 5, fontSize: 11, color: 'var(--text-muted)' }}>
-              {IMAGE_MODELS.find(m => m.id === imageModel)?.note}
-              {imageModel === 'imagen-4-ultra' && <span style={{ color: '#f59e0b' }}> — requires Replicate API key in Settings.</span>}
+              {tx(IMAGE_MODELS.find(m => m.id === imageModel)?.note ?? '')}
+              {imageModel === 'imagen-4-ultra' && <span style={{ color: '#f59e0b' }}>  <StaticText text={"— requires Replicate API key in Settings."} /></span>}
             </div>
           </div>
 
           {/* Product picker */}
           <div style={{ marginBottom: 16 }}>
-            <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 8 }}>Product</div>
+            <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 8 }}><StaticText text={"Product"} /></div>
             {productsLoading ? (
-              <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>Loading products…</div>
+              <div style={{ fontSize: 13, color: 'var(--text-muted)' }}><StaticText text={"Loading products…"} /></div>
             ) : products.length === 0 ? (
-              <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>No products — connect a Shopify store first.</div>
+              <div style={{ fontSize: 13, color: 'var(--text-muted)' }}><StaticText text={"No products — connect a Shopify store first."} /></div>
             ) : (
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(110px, 1fr))', gap: 8 }}>
                 {products.map(p => (
@@ -1069,8 +1078,9 @@ export default function Viral2ViralMode({
           {/* ── Avatar picker (3 tabs) ─────────────────────────────────── */}
           <div style={{ marginBottom: 20 }}>
             <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 8 }}>
-              Avatar
-              {activeAvatar && <span style={{ marginLeft: 8, fontSize: 10, color: '#10b981', fontWeight: 700 }}>✓ Selected</span>}
+
+              <StaticText text={"Avatar"} />
+              {activeAvatar && <span style={{ marginLeft: 8, fontSize: 10, color: '#10b981', fontWeight: 700 }}><StaticText text={"✓ Selected"} /></span>}
             </div>
 
             {/* Tab buttons */}
@@ -1084,7 +1094,7 @@ export default function Viral2ViralMode({
                     background: avatarTab === tab ? 'var(--accent)' : 'transparent',
                     color: avatarTab === tab ? '#fff' : 'var(--text-muted)',
                   }}>
-                  {tab === 'library' ? '📚 Library' : tab === 'generate' ? '✨ Generate AI' : '⬆ Upload'}
+                  {tx(tab === 'library' ? '📚 Library' : tab === 'generate' ? '✨ Generate AI' : '⬆ Upload')}
                 </button>
               ))}
             </div>
@@ -1094,11 +1104,12 @@ export default function Viral2ViralMode({
               <>
                 {libraryLoading ? (
                   <div style={{ fontSize: 13, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <Spinner /> Loading avatars…
+                    <Spinner />  <StaticText text={"Loading avatars…"} />
                   </div>
                 ) : libraryAvatars.length === 0 ? (
                   <div style={{ fontSize: 13, color: 'var(--text-muted)', padding: '16px 0' }}>
-                    No saved avatars — use Generate AI tab to create one.
+
+                    <StaticText text={"No saved avatars — use Generate AI tab to create one."} />
                   </div>
                 ) : (
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(90px, 1fr))', gap: 8 }}>
@@ -1126,42 +1137,46 @@ export default function Viral2ViralMode({
             {avatarTab === 'generate' && (
               <div>
                 <p style={{ fontSize: 12, color: 'var(--text-muted)', margin: '0 0 12px', lineHeight: 1.5 }}>
-                  Generate 4 AI avatar options for {country}. Claude picks the look, {imageModel === 'imagen-4-ultra' ? 'Imagen 4 Ultra' : 'GPT Image 2'} renders them.
+
+                  <StaticText text={"Generate 4 AI avatar options for"} /> {country}<StaticText text={". Claude picks the look,"} /> {imageModel === 'imagen-4-ultra' ? 'Imagen 4 Ultra' : 'GPT Image 2'}  <StaticText text={"renders them."} />
                 </p>
                 <Btn onClick={handleGenerateAvatars} loading={generatingAvatars} disabled={generatingAvatars}>
-                  ✨ Generate 4 Avatar Options
+
+                  <StaticText text={"✨ Generate 4 Avatar Options"} />
                 </Btn>
 
                 {generatedAvatars.length > 0 && (
                   <div style={{ marginTop: 12 }}>
-                    <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 8, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em' }}>Pick one</div>
+                    <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 8, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em' }}><StaticText text={"Pick one"} /></div>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8, marginBottom: 12 }}>
                       {generatedAvatars.map((av, i) => (
                         <button key={i} onClick={() => setSelectedGenAvatar(av)}
                           style={{ padding: 6, borderRadius: 10, cursor: 'pointer', textAlign: 'center',
                             border: `2px solid ${selectedGenAvatar === av ? 'var(--accent)' : 'var(--border)'}`,
                             background: selectedGenAvatar === av ? 'rgba(99,102,241,0.06)' : 'var(--surface)' }}>
-                          <img src={av.imageUrl} alt="Generated avatar" style={{ width: '100%', aspectRatio: '1/1', objectFit: 'cover', borderRadius: 6 }} />
+                          <img src={av.imageUrl} alt={tx("Generated avatar")} style={{ width: '100%', aspectRatio: '1/1', objectFit: 'cover', borderRadius: 6 }} />
                         </button>
                       ))}
                     </div>
 
                     {selectedGenAvatar && (
                       <div style={{ background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 8, padding: '10px 12px' }}>
-                        <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 8 }}>Save to library (optional but recommended)</div>
+                        <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 8 }}><StaticText text={"Save to library (optional but recommended)"} /></div>
                         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                           <input
-                            placeholder="Label (e.g. Sarah – US)"
+                            placeholder={tx("Label (e.g. Sarah – US)")}
                             value={genSaveLabel}
                             onChange={e => setGenSaveLabel(e.target.value)}
                             style={{ flex: 1, padding: '7px 10px', borderRadius: 6, border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--text)', fontSize: 12, outline: 'none' }}
                           />
                           <Btn onClick={handleSaveGenAvatar} loading={savingGenAvatar} disabled={!genSaveLabel.trim()} variant="secondary">
-                            Save
+
+                            <StaticText text={"Save"} />
                           </Btn>
                         </div>
                         <div style={{ marginTop: 8, fontSize: 11, color: '#10b981' }}>
-                          ✓ This avatar will be used — save it later if you want to reuse it
+
+                          <StaticText text={"✓ This avatar will be used — save it later if you want to reuse it"} />
                         </div>
                       </div>
                     )}
@@ -1183,32 +1198,34 @@ export default function Viral2ViralMode({
                     onMouseLeave={e => (e.currentTarget.style.borderColor = 'var(--border)')}
                   >
                     <div style={{ fontSize: 28, marginBottom: 6 }}>🖼</div>
-                    <div style={{ fontWeight: 600, marginBottom: 4 }}>Click to upload avatar photo</div>
-                    <div style={{ fontSize: 11 }}>PNG, JPG, WebP · square crop recommended</div>
+                    <div style={{ fontWeight: 600, marginBottom: 4 }}><StaticText text={"Click to upload avatar photo"} /></div>
+                    <div style={{ fontSize: 11 }}><StaticText text={"PNG, JPG, WebP · square crop recommended"} /></div>
                   </div>
                 ) : (
                   <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start', flexWrap: 'wrap' }}>
-                    <img src={uploadPreview} alt="Avatar preview" style={{ width: 80, height: 80, objectFit: 'cover', borderRadius: 8, border: '1px solid var(--border)', flexShrink: 0 }} />
+                    <img src={uploadPreview} alt={tx("Avatar preview")} style={{ width: 80, height: 80, objectFit: 'cover', borderRadius: 8, border: '1px solid var(--border)', flexShrink: 0 }} />
                     <div style={{ flex: 1, minWidth: 160 }}>
                       <input
-                        placeholder="Label (e.g. My Avatar)"
+                        placeholder={tx("Label (e.g. My Avatar)")}
                         value={uploadLabel}
                         onChange={e => setUploadLabel(e.target.value)}
                         style={{ width: '100%', padding: '7px 10px', marginBottom: 6, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--text)', fontSize: 12, outline: 'none', boxSizing: 'border-box' }}
                       />
                       <input
-                        placeholder="Description (appearance, style…)"
+                        placeholder={tx("Description (appearance, style…)")}
                         value={uploadDesc}
                         onChange={e => setUploadDesc(e.target.value)}
                         style={{ width: '100%', padding: '7px 10px', marginBottom: 8, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--text)', fontSize: 12, outline: 'none', boxSizing: 'border-box' }}
                       />
                       <div style={{ display: 'flex', gap: 8 }}>
                         <Btn onClick={handleSaveUpload} loading={savingUpload} disabled={!uploadLabel.trim()} variant="secondary">
-                          Save & Use
+
+                          <StaticText text={"Save & Use"} />
                         </Btn>
                         <button onClick={() => { setUploadPreview(null); setUploadLabel(''); setUploadDesc(''); if (avatarFileInputRef.current) avatarFileInputRef.current.value = ''; }}
                           style={{ fontSize: 11, color: 'var(--text-muted)', background: 'none', border: 'none', cursor: 'pointer' }}>
-                          Remove
+
+                          <StaticText text={"Remove"} />
                         </button>
                       </div>
                     </div>
@@ -1230,12 +1247,13 @@ export default function Viral2ViralMode({
             loading={generatingPrompt}
             disabled={!selectedProduct || !activeAvatar || generatingPrompt}
           >
-            ✨ Generate Scene Plan
+
+            <StaticText text={"✨ Generate Scene Plan"} />
           </Btn>
           {(!selectedProduct || !activeAvatar) && (
             <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 6 }}>
-              {!selectedProduct && !activeAvatar ? 'Select a product and avatar to continue.' :
-               !selectedProduct ? 'Select a product to continue.' : 'Select an avatar to continue.'}
+              {tx(!selectedProduct && !activeAvatar ? 'Select a product and avatar to continue.' :
+               !selectedProduct ? 'Select a product to continue.' : 'Select an avatar to continue.')}
             </div>
           )}
 
@@ -1253,14 +1271,14 @@ export default function Viral2ViralMode({
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 14 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <div style={{ width: 26, height: 26, borderRadius: '50%', background: 'var(--accent)', color: '#fff', fontSize: 12, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>4</div>
-              <div style={{ fontSize: 14, fontWeight: 600 }}>Review Scene Plan</div>
+              <div style={{ fontSize: 14, fontWeight: 600 }}><StaticText text={"Review Scene Plan"} /></div>
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
               <button onClick={() => setPromptEditMode(v => !v)}
                 style={{ padding: '5px 12px', borderRadius: 6, fontSize: 11, fontWeight: 600, cursor: 'pointer', border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-muted)' }}>
                 {promptEditMode ? 'Preview' : 'Edit JSON'}
               </button>
-              <Btn onClick={generatePrompt} loading={generatingPrompt} variant="secondary">Regenerate</Btn>
+              <Btn onClick={generatePrompt} loading={generatingPrompt} variant="secondary"><StaticText text={"Regenerate"} /></Btn>
             </div>
           </div>
 
@@ -1268,12 +1286,12 @@ export default function Viral2ViralMode({
             <>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 14 }}>
                 <div style={{ background: 'rgba(245,158,11,0.08)', border: '1px solid rgba(245,158,11,0.2)', borderRadius: 8, padding: '10px 12px' }}>
-                  <div style={{ fontSize: 10, fontWeight: 700, color: '#f59e0b', marginBottom: 3, textTransform: 'uppercase', letterSpacing: '0.07em' }}>Hook Overlay</div>
-                  <div style={{ fontSize: 13, fontWeight: 600 }}>{multiSceneResult.hookOverlayText || <em style={{ color: 'var(--text-muted)' }}>none</em>}</div>
+                  <div style={{ fontSize: 10, fontWeight: 700, color: '#f59e0b', marginBottom: 3, textTransform: 'uppercase', letterSpacing: '0.07em' }}><StaticText text={"Hook Overlay"} /></div>
+                  <div style={{ fontSize: 13, fontWeight: 600 }}>{multiSceneResult.hookOverlayText || <em style={{ color: 'var(--text-muted)' }}><StaticText text={"none"} /></em>}</div>
                 </div>
                 <div style={{ background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.2)', borderRadius: 8, padding: '10px 12px' }}>
-                  <div style={{ fontSize: 10, fontWeight: 700, color: '#10b981', marginBottom: 3, textTransform: 'uppercase', letterSpacing: '0.07em' }}>CTA Overlay</div>
-                  <div style={{ fontSize: 13, fontWeight: 600 }}>{multiSceneResult.ctaOverlayText || <em style={{ color: 'var(--text-muted)' }}>none</em>}</div>
+                  <div style={{ fontSize: 10, fontWeight: 700, color: '#10b981', marginBottom: 3, textTransform: 'uppercase', letterSpacing: '0.07em' }}><StaticText text={"CTA Overlay"} /></div>
+                  <div style={{ fontSize: 13, fontWeight: 600 }}>{multiSceneResult.ctaOverlayText || <em style={{ color: 'var(--text-muted)' }}><StaticText text={"none"} /></em>}</div>
                 </div>
               </div>
 
@@ -1283,7 +1301,7 @@ export default function Viral2ViralMode({
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
                       <span style={{ fontSize: 12, fontWeight: 700, color: SCENE_TYPE_COLORS[scene.type] ?? 'var(--accent)' }}>{scene.type}</span>
                       <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 20, background: 'var(--surface)', border: '1px solid var(--border)', color: 'var(--text-muted)' }}>{scene.duration}s</span>
-                      <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)' }}>Scene {i + 1}: {scene.label}</span>
+                      <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)' }}><StaticText text={"Scene"} /> {i + 1}: {scene.label}</span>
                     </div>
                     <div style={{ fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.6, marginBottom: scene.spokenLine ? 6 : 0 }}>
                       {scene.visualPrompt.slice(0, 200)}{scene.visualPrompt.length > 200 ? '…' : ''}
@@ -1314,17 +1332,19 @@ export default function Viral2ViralMode({
           {costEstimate && (
             <div style={{ marginTop: 16, padding: '12px 14px', borderRadius: 8, border: `1px solid ${costEstimate.total <= 2 ? 'rgba(16,185,129,0.3)' : 'rgba(239,68,68,0.3)'}`, background: costEstimate.total <= 2 ? 'rgba(16,185,129,0.06)' : 'rgba(239,68,68,0.06)' }}>
               <div style={{ fontSize: 11, fontWeight: 700, color: costEstimate.total <= 2 ? '#10b981' : '#ef4444', textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 6 }}>
-                Estimated Cost {costEstimate.total <= 2 ? '— Under $2 ✓' : '— Over $2 budget'}
+
+                <StaticText text={"Estimated Cost"} /> {tx(costEstimate.total <= 2 ? '— Under $2 ✓' : '— Over $2 budget')}
               </div>
               <div style={{ display: 'flex', gap: 20, fontSize: 12 }}>
-                <span>Video clips: <strong>${costEstimate.clips.toFixed(2)}</strong></span>
-                <span>Composite: <strong>${costEstimate.composite.toFixed(2)}</strong></span>
+                <span><StaticText text={"Video clips:"} /> <strong>${costEstimate.clips.toFixed(2)}</strong></span>
+                <span><StaticText text={"Composite:"} /> <strong>${costEstimate.composite.toFixed(2)}</strong></span>
                 <span style={{ fontWeight: 700, color: costEstimate.total <= 2 ? '#10b981' : '#ef4444' }}>
-                  Total: ${costEstimate.total.toFixed(2)}
+
+                  <StaticText text={"Total: $"} />{costEstimate.total.toFixed(2)}
                 </span>
               </div>
               <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>
-                {multiSceneResult.scenes.length} scenes · {multiSceneResult.totalDuration}s · {videoModel}
+                {multiSceneResult.scenes.length}  <StaticText text={"scenes ·"} /> {multiSceneResult.totalDuration}s · {videoModel}
               </div>
             </div>
           )}
@@ -1333,7 +1353,8 @@ export default function Viral2ViralMode({
           {!isRunning && !finalVideoBase64 && (
             <div style={{ marginTop: 16 }}>
               <Btn onClick={generateVideo} disabled={isRunning}>
-                🚀 Generate Video
+
+                <StaticText text={"🚀 Generate Video"} />
               </Btn>
             </div>
           )}
@@ -1349,11 +1370,11 @@ export default function Viral2ViralMode({
                 </div>
                 <div>
                   <span style={{ color: compositeStatus === 'done' ? 'var(--text)' : compositeStatus === 'compositing' ? 'var(--accent)' : compositeStatus === 'failed' ? '#ef4444' : 'var(--text-muted)' }}>
-                    {compositeStatus === 'compositing' ? 'Creating product reference image (GPT Image 2)…' :
+                    {tx(compositeStatus === 'compositing' ? 'Creating product reference image (GPT Image 2)…' :
                      compositeStatus === 'done' ? 'Product reference image ready' :
                      compositeStatus === 'failed' ? 'Composite failed — using avatar only' :
                      compositeStatus === 'skipped' ? 'No product image — using avatar only' :
-                     'Product reference image'}
+                     'Product reference image')}
                   </span>
                   {compositeStatus === 'failed' && compositeError && (
                     <div style={{ fontSize: 11, color: '#ef4444', marginTop: 2 }}>{compositeError}</div>
@@ -1373,7 +1394,8 @@ export default function Viral2ViralMode({
                   </div>
                   <div style={{ flex: 1 }}>
                     <span style={{ color: generatingClips ? 'var(--accent)' : 'var(--text-muted)' }}>
-                      Video clips ({VIDEO_MODELS.find(m => m.id === videoModel)?.label ?? videoModel})
+
+                      <StaticText text={"Video clips ("} />{VIDEO_MODELS.find(m => m.id === videoModel)?.label ?? videoModel})
                     </span>
                     <div style={{ marginTop: 4, display: 'flex', flexDirection: 'column', gap: 3 }}>
                       {sceneProgress.map((sp, i) => {
@@ -1383,9 +1405,9 @@ export default function Viral2ViralMode({
                             <SceneStatusDot status={sp.status} />
                             <span style={{ color: SCENE_TYPE_COLORS[scene?.type ?? ''] ?? 'var(--accent)', fontWeight: 600, minWidth: 16 }}>{i + 1}</span>
                             <span style={{ color: 'var(--text-muted)' }}>{scene?.label ?? `Scene ${i + 1}`} ({scene?.duration}s)</span>
-                            {sp.status === 'completed' && <span style={{ fontSize: 10, color: '#10b981' }}>done</span>}
+                            {sp.status === 'completed' && <span style={{ fontSize: 10, color: '#10b981' }}><StaticText text={"done"} /></span>}
                             {sp.status === 'failed' && <span style={{ fontSize: 10, color: '#ef4444' }}>{sp.error ?? 'failed'}</span>}
-                            {sp.status === 'in_progress' && <span style={{ fontSize: 10, color: 'var(--accent)' }}>generating…</span>}
+                            {sp.status === 'in_progress' && <span style={{ fontSize: 10, color: 'var(--accent)' }}><StaticText text={"generating…"} /></span>}
                           </div>
                         );
                       })}
@@ -1400,7 +1422,7 @@ export default function Viral2ViralMode({
                   background: finalVideoBase64 ? '#10b981' : mergingVideo ? 'var(--accent)' : 'var(--border)' }}>
                   {finalVideoBase64 ? '✓' : mergingVideo ? <Spinner /> : ''}
                 </div>
-                <span style={{ color: finalVideoBase64 ? 'var(--text)' : mergingVideo ? 'var(--accent)' : 'var(--text-muted)' }}>Stitch & overlays (ffmpeg)</span>
+                <span style={{ color: finalVideoBase64 ? 'var(--text)' : mergingVideo ? 'var(--accent)' : 'var(--text-muted)' }}><StaticText text={"Stitch & overlays (ffmpeg)"} /></span>
               </div>
             </div>
           )}
@@ -1409,13 +1431,14 @@ export default function Viral2ViralMode({
           {sceneProgress.some(s => s.status === 'completed' && s.videoUrl) && (
             <div style={{ marginTop: 16, padding: '12px 14px', background: 'rgba(140,180,61,0.05)', borderRadius: 10, border: '1px solid rgba(140,180,61,0.2)' }}>
               <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent)', textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 10 }}>
-                Individual Clips
+
+                <StaticText text={"Individual Clips"} />
               </div>
               <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
                 {sceneProgress.map((sp, i) =>
                   sp.status === 'completed' && sp.videoUrl ? (
                     <div key={i} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
-                      <div style={{ fontSize: 10, color: 'var(--text-muted)', fontWeight: 700 }}>Scene {i + 1}</div>
+                      <div style={{ fontSize: 10, color: 'var(--text-muted)', fontWeight: 700 }}><StaticText text={"Scene"} /> {i + 1}</div>
                       <video src={sp.videoUrl} controls muted style={{ height: 140, borderRadius: 8, border: '1px solid var(--border)' }} />
                     </div>
                   ) : null
@@ -1436,18 +1459,20 @@ export default function Viral2ViralMode({
       {finalVideoBase64 && (
         <div style={{ background: 'var(--surface)', border: '2px solid #10b981', borderRadius: 12, padding: 20 }}>
           <div style={{ fontSize: 14, fontWeight: 700, color: '#10b981', marginBottom: 14 }}>
-            ✓ Video Ready — Viral2Viral Clone
+
+            <StaticText text={"✓ Video Ready — Viral2Viral Clone"} />
           </div>
           <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap', alignItems: 'flex-start' }}>
             <video src={finalVideoBase64} controls style={{ maxHeight: 480, borderRadius: 10, border: '1px solid var(--border)', display: 'block' }} />
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <a href={finalVideoBase64} download={`viral2viral-${Date.now()}.mp4`}>
-                <Btn>⬇ Download .mp4</Btn>
+                <Btn><StaticText text={"⬇ Download .mp4"} /></Btn>
               </a>
               <Btn onClick={() => { setFinalVideoBase64(null); setSceneProgress([]); setMultiSceneResult(null); setPromptJson(''); setCompositeStatus('idle'); setCompositeError(''); setCompositeImagePreview(null); }} variant="secondary">
-                Generate Another Variation
+
+                <StaticText text={"Generate Another Variation"} />
               </Btn>
-              <Btn onClick={reset} variant="secondary">Start New</Btn>
+              <Btn onClick={reset} variant="secondary"><StaticText text={"Start New"} /></Btn>
             </div>
           </div>
         </div>
@@ -1465,10 +1490,10 @@ export default function Viral2ViralMode({
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <div style={{ fontSize: 14 }}>🎬</div>
-            <div style={{ fontSize: 13, fontWeight: 600 }}>Cloudinary Video Library</div>
+            <div style={{ fontSize: 13, fontWeight: 600 }}><StaticText text={"Cloudinary Video Library"} /></div>
             {cloudVideos.length > 0 && (
               <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 10, background: 'rgba(99,102,241,0.12)', color: 'var(--accent)', fontWeight: 600 }}>
-                {cloudVideos.length} videos
+                {cloudVideos.length}  <StaticText text={"videos"} />
               </span>
             )}
           </div>
@@ -1478,12 +1503,14 @@ export default function Viral2ViralMode({
         {showCloudLib && (
           <div style={{ padding: '0 20px 20px' }}>
             <p style={{ fontSize: 12, color: 'var(--text-muted)', margin: '0 0 12px', lineHeight: 1.5 }}>
-              Uploaded reference videos stored in your Cloudinary <code>viral2viral/</code> folder. Click a video to use it as reference, or delete to free up storage.
+
+              <StaticText text={"Uploaded reference videos stored in your Cloudinary"} /> <code><StaticText text={"viral2viral/"} /></code>  <StaticText text={"folder. Click a video to use it as reference, or delete to free up storage."} />
             </p>
 
             <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
               <Btn onClick={loadCloudVideos} loading={cloudLoading} variant="secondary">
-                🔄 Refresh
+
+                <StaticText text={"🔄 Refresh"} />
               </Btn>
             </div>
 
@@ -1495,13 +1522,14 @@ export default function Viral2ViralMode({
 
             {cloudLoading && (
               <div style={{ fontSize: 13, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 8 }}>
-                <Spinner /> Loading library…
+                <Spinner />  <StaticText text={"Loading library…"} />
               </div>
             )}
 
             {!cloudLoading && cloudVideos.length === 0 && !cloudError && (
               <div style={{ fontSize: 13, color: 'var(--text-muted)', padding: '12px 0' }}>
-                No videos found in the viral2viral folder. Upload a reference video above.
+
+                <StaticText text={"No videos found in the viral2viral folder. Upload a reference video above."} />
               </div>
             )}
 
@@ -1530,11 +1558,13 @@ export default function Viral2ViralMode({
                       <div style={{ display: 'flex', gap: 4 }}>
                         <button onClick={() => useCloudVideo(v)}
                           style={{ flex: 1, padding: '4px 6px', fontSize: 10, fontWeight: 600, borderRadius: 5, border: '1px solid var(--accent)', background: 'transparent', color: 'var(--accent)', cursor: 'pointer' }}>
-                          Use
+
+                          <StaticText text={"Use"} />
                         </button>
                         <button onClick={() => deleteCloudVideo(v.publicId)}
                           style={{ flex: 1, padding: '4px 6px', fontSize: 10, fontWeight: 600, borderRadius: 5, border: '1px solid #ef4444', background: 'transparent', color: '#ef4444', cursor: 'pointer' }}>
-                          Delete
+
+                          <StaticText text={"Delete"} />
                         </button>
                       </div>
                     </div>

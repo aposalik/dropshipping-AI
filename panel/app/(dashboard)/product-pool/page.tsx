@@ -342,25 +342,25 @@ export default function ProductPoolPage() {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
     } catch (e) {
       setRows(prev => prev.map(r => (r.id === row.id ? { ...r, status: previous } : r)));
-      setError(`Could not update "${row.product_name}": ${(e as Error).message}`);
+      setError(`${tx("Could not update")} "${row.product_name}": ${(e as Error).message}`);
     } finally {
       setBusy(b => ({ ...b, [row.id]: false }));
     }
-  }, []);
+  }, [tx]);
 
   const remove = useCallback(async (row: PoolRow) => {
-    if (!confirm(`Remove "${row.product_name}" from the pool? The research snapshot is deleted with it.`)) return;
+    if (!confirm(`${tx("Remove")} "${row.product_name}" ${tx("from the pool? The research snapshot is deleted with it.")}`)) return;
     setBusy(b => ({ ...b, [row.id]: true }));
     try {
       const res = await fetch(`/api/niche-scraper/pool?id=${row.id}`, { method: 'DELETE' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       setRows(prev => prev.filter(r => r.id !== row.id));
     } catch (e) {
-      setError(`Could not remove "${row.product_name}": ${(e as Error).message}`);
+      setError(`${tx("Could not remove")} "${row.product_name}": ${(e as Error).message}`);
     } finally {
       setBusy(b => ({ ...b, [row.id]: false }));
     }
-  }, []);
+  }, [tx]);
 
   return (
     <div>

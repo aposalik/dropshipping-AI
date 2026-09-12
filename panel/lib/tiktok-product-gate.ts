@@ -56,6 +56,12 @@ const PRODUCT_PHRASES = [
   'fruit washing machine', 'ear cleaner', 'shower head',
   'pressure cooker', 'pasta maker', 'portable blender', 'lint remover',
   'hair remover', 'pet feeder', 'car air freshener', 'car sunshade',
+  'flying insect fan trap', 'insect fan trap', 'mosquito trap', 'bug trap',
+  'electric scrubber', 'power scrubber', 'scrubber',
+  'floral nightgown', 'red floral nightgown', 'nightgown', 'sleep dress',
+  'curly wig', 'front wig', 'short wig', 'wig',
+  'razor cartridge', 'razor cartridges', 'phone case', 'pendant lamp',
+  'jellyfish lamp', 'lung health device', 'texture powder', 'hair clay',
 ].sort((a, b) => b.length - a.length);
 
 const CONCRETE_NOUNS = new Set([
@@ -63,7 +69,9 @@ const CONCRETE_NOUNS = new Set([
   'pot', 'grater', 'mincer', 'press', 'backpack', 'carrier', 'toy', 'comb',
   'fountain', 'sealer', 'cleaner', 'blender', 'remover', 'feeder', 'sunshade',
   'dispenser', 'collar', 'cooker', 'processor', 'slicer', 'roller', 'vacuum',
-  'lamp', 'rack', 'organizer', 'mop', 'squeegee', 'showerhead',
+  'lamp', 'rack', 'organizer', 'mop', 'squeegee', 'showerhead', 'trap',
+  'nightgown', 'dress', 'wig', 'cartridge', 'case', 'pendant', 'powder',
+  'clay', 'deodorant', 'blush',
 ]);
 
 const BROAD_PRODUCT_WORDS = /\b(product|gadget|tool|device|amazon\s+find|tiktok\s*shop|shop\s+now)\b/i;
@@ -87,14 +95,21 @@ function titleCase(value: string): string {
   return value.replace(/\b\w/g, c => c.toUpperCase());
 }
 
+function hasTokenPhrase(text: string, words: string[], phrase: string): boolean {
+  return phrase.includes(' ') ? text.includes(phrase) : words.includes(phrase);
+}
+
 function concretePhrase(text: string): string {
-  const known = PRODUCT_PHRASES.find(phrase => text.includes(phrase));
+  const compact = text.replace(/\s+/g, '');
+  const words = text.split(' ');
+  const known = PRODUCT_PHRASES.find(phrase => phrase.includes(' ')
+    ? text.includes(phrase) || compact.includes(phrase.replace(/\s+/g, ''))
+    : words.includes(phrase));
   if (known) {
-    const modifiers = MODIFIERS.filter(m => text.includes(m) && !known.includes(m)).slice(0, 2);
+    const modifiers = MODIFIERS.filter(m => hasTokenPhrase(text, words, m) && !known.includes(m)).slice(0, 2);
     return titleCase([...modifiers, known].join(' '));
   }
 
-  const words = text.split(' ');
   for (let i = 0; i < words.length; i++) {
     if (!CONCRETE_NOUNS.has(words[i])) continue;
     const start = Math.max(0, i - 2);
@@ -108,7 +123,7 @@ function hasProductHashtag(hashtags: string[]): boolean {
   return hashtags.some(tag => {
     const clean = normalise(tag.replace(/^#/, ''));
     return PRODUCT_PHRASES.some(p => clean.includes(p.replace(/\s/g, ''))) ||
-      [...CONCRETE_NOUNS].some(noun => clean.includes(noun));
+      [...CONCRETE_NOUNS].some(noun => clean.includes(noun.replace(/\s/g, '')));
   });
 }
 
@@ -200,6 +215,30 @@ export function combineProductEvidence(
     signals: text.signals,
     rejectionReason: qualified ? null : text.rejectionReason ?? 'Vision confirmation required',
   };
+}
+
+export interface TikTokQualificationSummaryInput {
+  totalVideosScraped: number;
+  productQualifiedVideos: number;
+  productsFound: number;
+  rejected: {
+    notPhysicalProduct: number;
+    multipleProducts: number;
+    lowProductConfidence: number;
+    visionUnavailable: number;
+  };
+}
+
+export function formatTikTokQualificationSummary(stats: TikTokQualificationSummaryInput): string {
+  const r = stats.rejected;
+  return [
+    `TikTok scraped ${stats.totalVideosScraped} videos but found no qualifying product clusters.`,
+    `${stats.productQualifiedVideos} videos passed the product gate.`,
+    `${r.notPhysicalProduct} were not single physical products,`,
+    `${r.multipleProducts} were lists or multi-product videos,`,
+    `${r.lowProductConfidence} below product confidence,`,
+    `${r.visionUnavailable} could not be visually verified.`,
+  ].join(' ');
 }
 
 export function selectVisionCandidates<T extends ProductGateVideo>(videos: T[], limit: number): T[] {

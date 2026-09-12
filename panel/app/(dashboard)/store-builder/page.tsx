@@ -77,7 +77,7 @@ function ThemesTab() {
   async function upload(file: File) {
     if (!file.name.endsWith('.zip')) { setUploadMsg(tx('Must be a .zip file')); return; }
     setUploading(true);
-    setUploadMsg('Analyzing…');
+    setUploadMsg(tx('Analyzing…'));
     const fd = new FormData();
     fd.append('file', file);
     fd.append('name', file.name.replace('.zip', ''));
@@ -310,9 +310,9 @@ function BuildsTab() {
     if (!brandName) setBrandName(p.vendor || '');
     // Product Readiness check
     const issues: string[] = [];
-    if (p.status !== 'active') issues.push(`Product is ${p.status} — must be active`);
-    if (!p.image) issues.push('No product images — the theme is image-led');
-    if (p.variantCount === 0) issues.push('No available variants');
+    if (p.status !== 'active') issues.push(`${tx("Product is")} ${tx(p.status)} — ${tx("must be active")}`);
+    if (!p.image) issues.push(tx('No product images — the theme is image-led'));
+    if (p.variantCount === 0) issues.push(tx('No available variants'));
     setReadiness({ ok: issues.length === 0, issues });
   }
 
@@ -354,7 +354,7 @@ function BuildsTab() {
       }),
     });
     if (!createRes.ok) {
-      setBuildError(await responseError(createRes, 'Build record could not be created'));
+      setBuildError(await responseError(createRes, tx('Build record could not be created')));
       setBuilding(false);
       return;
     }
@@ -423,7 +423,7 @@ function BuildsTab() {
 
         {/* Step 1: Product */}
         {step === 1 && (
-          <Card title={`2. Pick a Product — ${selectedStore?.name}`}>
+          <Card title={`2. ${tx("Pick a Product")} — ${selectedStore?.name}`}>
             <input
               placeholder={tx("Search products…")}
               value={productSearch}

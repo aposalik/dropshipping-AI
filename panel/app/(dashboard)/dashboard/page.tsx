@@ -128,13 +128,13 @@ export default function DashboardPage() {
               <StatCard
                 label={t('dashboard.totalProducts')}
                 value={fmt(stats.totalRevenue)}
-                sub={`Last ${days} days revenue`}
+                sub={`${tx("Last")} ${days} ${tx("days revenue")}`}
                 icon={<DollarSign size={18} />}
               />
               <StatCard
                 label={tx("Total Orders")}
                 value={stats.totalOrders.toString()}
-                sub={`Last ${days} days`}
+                sub={`${tx("Last")} ${days} ${tx("days")}`}
                 icon={<ShoppingCart size={18} />}
               />
               <StatCard
@@ -146,7 +146,7 @@ export default function DashboardPage() {
               <StatCard
                 label={tx("Total API Spend")}
                 value={fmtShort(usage?.allTimeTotal || 0)}
-                sub={`${usage?.allTimeCalls || 0} total calls`}
+                sub={`${usage?.allTimeCalls || 0} ${tx("total calls")}`}
                 icon={<Zap size={18} />}
               />
             </div>

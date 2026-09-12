@@ -659,6 +659,11 @@ export default function PreplargeVideoGeneratorPage() {
     <div>
       <TopBar title={t('preplarge.title')} subtitle={t('preplarge.subtitle')} />
       <div style={{ padding: 24, maxWidth: 900, margin: '0 auto' }}>
+        <div style={{ marginBottom: 16, textAlign: 'right' }}>
+          <a href="/preplarge/smart-video" style={{ fontSize: 12, color: 'var(--accent)', fontWeight: 600, textDecoration: 'none' }}>
+            ⚡ Smart Mod (Stok Öncelikli, Düşük Maliyet) →
+          </a>
+        </div>
 
         {error && (
           <div className="rounded-xl p-4 mb-6 text-sm flex items-center" style={{ background: 'var(--danger-light)', border: '1px solid rgba(239,68,68,0.3)', color: 'var(--danger)' }}>
@@ -1301,7 +1306,7 @@ export default function PreplargeVideoGeneratorPage() {
               <div className="flex gap-3 justify-center flex-wrap" style={{ marginTop: 16 }}>
                 {Object.entries(sceneImages).map(([idx, url]) => (
                   <div key={idx} style={{ width: 64, height: format === '9:16' ? 114 : 36, borderRadius: 6, overflow: 'hidden', border: '1px solid var(--border)' }}>
-                    <img src={url} alt={`Scene ${Number(idx) + 1}`} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    <img src={url} alt={`${tx("Scene")} ${Number(idx) + 1}`} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                   </div>
                 ))}
               </div>

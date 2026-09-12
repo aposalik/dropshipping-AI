@@ -1,0 +1,63 @@
+{
+  "task": "Implement TrendTrack winning-product research and wire secure Admin API Connections key management",
+  "completedSteps": [
+    "Inspected the existing /niche-scraper Ad Library page, auth/RBAC, DB bootstrap, API Connections routes/UI, localization, tests, and Next.js 16.3 route-handler documentation",
+    "Added persisted TrendTrack runs, finalist candidates/evidence, 24-hour request cache, and atomic actual-credit ledger schema",
+    "Added typed injectable TrendTrack client with before/after /v1/usage reconciliation",
+    "Implemented the resumable winning-product state machine, scoring, caching, leases, protected user-scoped route, and responsive results UI",
+    "Renamed the existing Winning Products option to TrendTrack beside Explore Ads without creating a third niche-scraper experience or changing Meta/TikTok exploration",
+    "Added TrendTrack to Admin → API Connections → Add Key and a fixed server-side provider allowlist",
+    "Added server-only AES-256-GCM enc:v1 storage for new TrendTrack api_connections rows, production fail-closed key derivation, authenticated decryption, and server-side masking",
+    "Added a shared latest-saved-key resolver with saved-connection precedence and TRENDTRACK_API_KEY environment fallback; each winning-products request resolves once",
+    "Updated winning-products config/create/advance behavior to use the shared resolver and report configured state accurately",
+    "Added unmetered TrendTrack GET /v1/usage balance refresh and credits display without returning the key to the browser",
+    "Updated EN/TR localization and documented encryption setup, local-development fallback, and the separate existing plaintext-provider migration debt",
+    "Added focused encryption, tamper, provider validation, resolver precedence/fallback, missing-key, production fail-closed, and usage normalization tests"
+  ],
+  "nextStep": "Set production encryption configuration, save the TrendTrack key through Admin → API Connections, then run a deliberate capped live job only when ready to spend credits.",
+  "outputFiles": [
+    "app/(dashboard)/admin/api-connections/page.tsx",
+    "app/(dashboard)/niche-scraper/page.tsx",
+    "app/api/admin/api-connections/route.ts",
+    "app/api/admin/api-connections/[id]/refresh/route.ts",
+    "app/api/niche-scraper/winning-products/route.ts",
+    "components/niche-scraper/WinningProductsPanel.tsx",
+    "lib/api-connections/providers.ts",
+    "lib/api-connections/secrets.ts",
+    "lib/trendtrack/api-key.ts",
+    "lib/trendtrack/client.ts",
+    "locales/en.json",
+    "locales/tr.json",
+    "README.md",
+    "package.json",
+    "tests/trendtrack-api-connections.test.ts",
+    "tests/trendtrack-client.test.ts",
+    "_progress/trendtrack-winning-products.json"
+  ],
+  "verification": {
+    "trendtrackTests": "24/24 passed",
+    "existingNicheTests": "26/26 passed",
+    "typescript": "passed",
+    "targetedLint": "passed with zero errors; the integrated legacy niche page retains two pre-existing no-img-element warnings",
+    "localeJson": "EN/TR JSON parsed successfully",
+    "diffCheck": "passed",
+    "productionBuild": "Next.js 16.3.0 production build passed; Admin API Connections, /niche-scraper, refresh, and winning-products routes emitted successfully"
+  },
+  "setupRemaining": [
+    "Set API_CONNECTIONS_ENCRYPTION_KEY in production (JWT_SECRET is accepted as a fallback); production TrendTrack key save/decrypt fails closed if neither exists",
+    "Add the TrendTrack key in Admin → API Connections, or retain TRENDTRACK_API_KEY as the server-side fallback",
+    "Run a deliberate capped live research job only when ready to spend credits"
+  ],
+  "technicalDebt": [
+    "Existing non-TrendTrack api_connections rows remain plaintext at rest; migrate them in a separate reviewed change"
+  ],
+  "safety": {
+    "liveTrendTrackCallsDuringImplementationOrTests": false,
+    "trendTrackPlaintextStoredOrReturned": false,
+    "unrelatedDirtyChangesResetOrDiscarded": false,
+    "committed": false,
+    "pushed": false,
+    "deployed": false
+  },
+  "updatedAt": "2026-09-10T01:02:10+03:00"
+}
