@@ -3,6 +3,14 @@ import { useState, useCallback, useEffect, useRef } from 'react';
 import { useTranslation } from '@/lib/i18n';
 import TopBar from '@/components/TopBar';
 
+interface VoiceOption {
+  id: string;
+  name: string;
+  gender: 'male' | 'female';
+  accent: string;
+  description: string;
+}
+
 // ── Types ────────────────────────────────────────────────────────────────────
 
 interface SceneV2 {
@@ -82,6 +90,12 @@ export default function SmartVideoPage() {
   const [ttsProvider, setTtsProvider] = useState('google-tts');
   const [voiceGender, setVoiceGender] = useState<'male' | 'female'>('male');
 
+  // Voice state
+  const [selectedVoice, setSelectedVoice] = useState('');
+  const [voices, setVoices] = useState<VoiceOption[]>([]);
+  const [previewingVoice, setPreviewingVoice] = useState('');
+  const previewAudioRef = useRef<HTMLAudioElement | null>(null);
+
   // Avatar state
   const [avatars, setAvatars] = useState<Array<{ url: string; publicId: string; name: string }>>([]);
   const [selectedAvatar, setSelectedAvatar] = useState('');
@@ -95,6 +109,34 @@ export default function SmartVideoPage() {
   const [estimate, setEstimate] = useState<EstimateResponse | null>(null);
   const [jobStatus, setJobStatus] = useState<JobStatus | null>(null);
   const [error, setError] = useState('');
+
+  // Load ElevenLabs voices
+  useEffect(() => {
+    if (ttsProvider !== 'elevenlabs') { setVoices([]); return; }
+    fetch('/api/preplarge/voice-preview')
+      .then(r => r.json())
+      .then(d => {
+        if (d.voices) setVoices(d.voices);
+      })
+      .catch(() => {});
+  }, [ttsProvider]);
+
+  const handleVoicePreview = useCallback(async (voiceId: string) => {
+    if (previewAudioRef.current) {
+      previewAudioRef.current.pause();
+      previewAudioRef.current = null;
+    }
+    if (previewingVoice === voiceId) {
+      setPreviewingVoice('');
+      return;
+    }
+    setPreviewingVoice(voiceId);
+    const audio = new Audio(`/api/preplarge/voice-preview?voice_id=${voiceId}`);
+    previewAudioRef.current = audio;
+    audio.onended = () => setPreviewingVoice('');
+    audio.onerror = () => setPreviewingVoice('');
+    audio.play().catch(() => setPreviewingVoice(''));
+  }, [previewingVoice]);
 
   // Load saved avatars when avatar mode is toggled on
   useEffect(() => {
@@ -174,6 +216,7 @@ export default function SmartVideoPage() {
           avatarUrl: useAvatar ? selectedAvatar : undefined,
           ttsProvider,
           voiceGender,
+          voiceId: selectedVoice || undefined,
         }),
       });
 
@@ -187,7 +230,7 @@ export default function SmartVideoPage() {
     } finally {
       setLoading(false);
     }
-  }, [prompt, format, duration, language, useAvatar, selectedAvatar, ttsProvider, voiceGender]);
+  }, [prompt, format, duration, language, useAvatar, selectedAvatar, ttsProvider, voiceGender, selectedVoice]);
 
   // ── Step 2: Start generation ───────────────────────────────────────────────
 
@@ -209,6 +252,7 @@ export default function SmartVideoPage() {
           avatarUrl: useAvatar ? selectedAvatar : undefined,
           ttsProvider,
           voiceGender,
+          voiceId: selectedVoice || undefined,
         }),
       });
 
@@ -223,7 +267,7 @@ export default function SmartVideoPage() {
     } finally {
       setLoading(false);
     }
-  }, [estimate, format, language, useAvatar, selectedAvatar, ttsProvider, voiceGender]);
+  }, [estimate, format, language, useAvatar, selectedAvatar, ttsProvider, voiceGender, selectedVoice]);
 
   // ── Poll job ───────────────────────────────────────────────────────────────
 
@@ -382,7 +426,7 @@ export default function SmartVideoPage() {
                   {([['female', 'Kadın'], ['male', 'Erkek']] as const).map(([g, label]) => (
                     <button
                       key={g}
-                      onClick={() => setVoiceGender(g)}
+                      onClick={() => { setVoiceGender(g); setSelectedVoice(''); }}
                       className={voiceGender === g ? 's-btn-primary' : 's-btn-ghost'}
                       style={{ flex: 1, fontSize: 12, padding: '8px 0' }}
                     >
@@ -392,6 +436,50 @@ export default function SmartVideoPage() {
                 </div>
               </div>
             </div>
+
+            {/* ElevenLabs voice picker with preview */}
+            {ttsProvider === 'elevenlabs' && voices.length > 0 && (
+              <div style={{ marginTop: 12, padding: 16, borderRadius: 8, background: 'var(--bg-alt)', border: '1px solid var(--border)' }}>
+                <label style={{ fontSize: 13, fontWeight: 600, marginBottom: 10, display: 'block' }}>
+                  Ses Seç (ElevenLabs)
+                </label>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  {voices
+                    .filter(v => v.gender === voiceGender)
+                    .map(v => (
+                    <div
+                      key={v.id}
+                      onClick={() => setSelectedVoice(v.id)}
+                      style={{
+                        display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px',
+                        borderRadius: 8, cursor: 'pointer',
+                        background: selectedVoice === v.id ? 'rgba(140,180,61,0.12)' : 'transparent',
+                        border: selectedVoice === v.id ? '1px solid var(--accent)' : '1px solid transparent',
+                      }}
+                    >
+                      <div style={{ flex: 1 }}>
+                        <span style={{ fontSize: 13, fontWeight: 600 }}>{v.name}</span>
+                        <span style={{ fontSize: 11, color: 'var(--text-muted)', marginLeft: 8 }}>
+                          {v.accent} · {v.description}
+                        </span>
+                      </div>
+                      <button
+                        onClick={e => { e.stopPropagation(); handleVoicePreview(v.id); }}
+                        className="s-btn-ghost"
+                        style={{ fontSize: 11, padding: '4px 10px', minWidth: 60 }}
+                      >
+                        {previewingVoice === v.id ? '⏹ Durdur' : '▶ Dinle'}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                {!voices.some(v => v.gender === voiceGender) && (
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)', textAlign: 'center', padding: 8 }}>
+                    Bu cinsiyet için ses bulunamadı.
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Avatar toggle */}
             <div style={{ marginTop: 16, display: 'flex', alignItems: 'center', gap: 12, padding: 12, borderRadius: 8, background: 'var(--bg-alt)' }}>

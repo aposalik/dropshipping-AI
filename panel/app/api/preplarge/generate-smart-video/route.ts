@@ -157,6 +157,7 @@ async function handleGenerate(body: any) {
     avatarUrl,
     ttsProvider = 'google-tts',
     voiceGender = 'male',
+    voiceId,
   } = body;
 
   if (!scenesInput?.length) {
@@ -176,7 +177,7 @@ async function handleGenerate(body: any) {
 
   after(async () => {
     try {
-      await runPipeline(job, scenesInput, settings, { format, language, useAvatar, avatarUrl, ttsProvider, voiceGender });
+      await runPipeline(job, scenesInput, settings, { format, language, useAvatar, avatarUrl, ttsProvider, voiceGender, voiceId });
     } catch (err: any) {
       job.status = 'failed';
       job.error = err.message;
@@ -221,7 +222,7 @@ async function runPipeline(
   job: SmartVideoJob,
   scenes: SceneData[],
   settings: Record<string, string>,
-  opts: { format: string; language: string; useAvatar: boolean; avatarUrl?: string; ttsProvider: string; voiceGender: string }
+  opts: { format: string; language: string; useAvatar: boolean; avatarUrl?: string; ttsProvider: string; voiceGender: string; voiceId?: string }
 ) {
   // Step 1: Resolve stock assets
   job.status = 'resolving_assets';
@@ -281,6 +282,7 @@ async function runPipeline(
         const result = await provider.generateSpeech(fullText, {
           language: opts.language,
           voiceGender: opts.voiceGender as 'male' | 'female',
+          voice: opts.voiceId,
         });
 
         ttsResult = {
@@ -331,6 +333,7 @@ async function runPipeline(
           const sceneTts = await ttsProvider.generateSpeech(scene.narration, {
             language: opts.language,
             voiceGender: opts.voiceGender as 'male' | 'female',
+            voice: opts.voiceId,
           });
 
           const audioUrl = await uploadAudioToCloudinary(settings, sceneTts.audio);
@@ -425,6 +428,8 @@ async function runPipeline(
     const workDir = await mkdtemp(join(tmpdir(), 'smart-video-'));
     const clipPaths: string[] = [];
 
+    const hasAvatarAudio = opts.useAvatar && scenes.some(s => s.type === 'avatar');
+
     for (let i = 0; i < scenes.length; i++) {
       const scene = scenes[i];
       if (!scene.mediaUrl) continue;
@@ -440,22 +445,38 @@ async function runPipeline(
         const clipPath = join(workDir, `clip-${i}.mp4`);
         const isImage = /^(jpg|jpeg|png|webp)$/i.test(ext);
         const scaleFilter = `scale=${vWidth}:${vHeight}:force_original_aspect_ratio=increase,crop=${vWidth}:${vHeight},setsar=1`;
+        const isAvatarClip = scene.type === 'avatar' && hasAvatarAudio;
 
         if (isImage) {
           execFileSync(ffmpegBin, [
             '-y', '-loop', '1', '-i', rawPath,
+            '-f', 'lavfi', '-i', `anullsrc=r=44100:cl=mono`,
             '-t', String(scene.duration),
             '-vf', scaleFilter,
             '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
-            '-r', '30', clipPath,
+            '-c:a', 'aac', '-b:a', '64k',
+            '-r', '30', '-shortest', clipPath,
           ], { timeout: 30_000 });
-        } else {
+        } else if (isAvatarClip) {
+          // Avatar clip: KEEP HeyGen's baked-in audio (lip-synced)
           execFileSync(ffmpegBin, [
             '-y', '-i', rawPath,
             '-t', String(scene.duration),
             '-vf', scaleFilter,
-            '-c:v', 'libx264', '-preset', 'ultrafast', '-an', '-pix_fmt', 'yuv420p',
+            '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
+            '-c:a', 'aac', '-b:a', '128k',
             '-r', '30', clipPath,
+          ], { timeout: 30_000 });
+        } else {
+          // Stock clip: add silent audio track for consistent concat
+          execFileSync(ffmpegBin, [
+            '-y', '-i', rawPath,
+            '-f', 'lavfi', '-i', `anullsrc=r=44100:cl=mono`,
+            '-t', String(scene.duration),
+            '-vf', scaleFilter,
+            '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
+            '-c:a', 'aac', '-b:a', '64k',
+            '-r', '30', '-shortest', clipPath,
           ], { timeout: 30_000 });
         }
 
@@ -478,11 +499,21 @@ async function runPipeline(
     execFileSync(ffmpegBin, [
       '-y', '-f', 'concat', '-safe', '0', '-i', concatFile,
       '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23',
-      '-pix_fmt', 'yuv420p', concatPath,
+      '-pix_fmt', 'yuv420p',
+      '-c:a', 'aac', '-b:a', '128k',
+      concatPath,
     ], { timeout: 120_000 });
 
     let outputPath = concatPath;
-    if (ttsResult) {
+
+    if (hasAvatarAudio) {
+      // Avatar mode: clips already carry their own audio (HeyGen lip-synced + silent B-roll).
+      // No full narration overlay — avatar audio IS the narration.
+      job.steps[job.steps.length - 1].detail = 'Avatar ses birleştiriliyor...';
+      job.progress = 85;
+      await saveJob(job);
+    } else if (ttsResult) {
+      // Stock-only mode: overlay full narration TTS on the video.
       job.steps[job.steps.length - 1].detail = 'Seslendirme ekleniyor...';
       job.progress = 85;
       await saveJob(job);
@@ -591,6 +622,14 @@ async function planScenes(
   const formatLabel = opts.format === '9:16' ? 'Dikey (9:16)' : 'Yatay (16:9)';
   const targetDuration = Math.min(Math.max(opts.duration, 10), 60);
 
+  const avatarInstruction = opts.useAvatar
+    ? `4. "avatar" — Sunucu konuşma (~$0.0165/sn). KULLAN.
+   - İLK sahne MUTLAKA "avatar" olmalı (sunucu kendini tanıtır, konuya giriş yapar).
+   - Toplam sahnelerin ~%40'ı "avatar" olmalı.
+   - Avatar sahneleri arasında stock sahneler koy (izleyici sıkılmasın).
+   - Avatar sahnelerinde narration KISA ve NET olmalı (sahne süresi × 1.5 kelime).`
+    : `4. "avatar" — KULLANMA.`;
+
   const systemPrompt = `Sen profesyonel bir video yapımcısısın. Maliyet-verimli videolar planlıyorsun.
 Tüm metin ${langLabel} olmalı.
 
@@ -599,19 +638,26 @@ VİDEO FORMATI: ${formatLabel}
 HEDEF SÜRE: ${targetDuration} saniye
 
 Sahne tipleri (maliyet sırasıyla):
-1. "stock" — Stok video (ÜCRETSİZ, TERCİH ET). 3-4 İngilizce arama sorgusu üret.
+1. "stock" — Stok video (ÜCRETSİZ, TERCİH ET).
 2. "graphic" — Metin/istatistik animasyonu (ÜCRETSİZ)
 3. "image" — AI görsel (~$0.003). Sadece stokta bulunamazsa.
-4. "avatar" — Sunucu konuşma (~$0.0165/sn). ${opts.useAvatar ? 'KULLAN, ~%40 sahne.' : 'KULLANMA.'}
+${avatarInstruction}
 5. "video" — AI video (~$0.08/sn). SON ÇARE, en fazla 1 sahne.
 
-Sahnelerin en az %60'ı "stock" veya "graphic" olmalı.
-Her sahne için ${langLabel} seslendirme metni ZORUNLU.
-Sahne süresi × 2 = maksimum kelime sayısı.
+ÖNEMLİ KURALLAR:
+- Sahnelerin en az %60'ı "stock" veya "graphic" olmalı.
+- Her sahne için ${langLabel} seslendirme metni ZORUNLU.
+- Sahne süresi × 2 = maksimum kelime sayısı.
+- stockQueries İngilizce olmalı ve DOĞRUDAN seslendirme konusuyla ilgili olmalı.
+  YANLIŞLAR: "beautiful temple", "warehouse worker", "city skyline" (genel, alakasız)
+  DOĞRULAR: Eğer konu sınav hazırlığıysa → "student studying exam", "online learning platform", "test preparation books"
+  Eğer konu yazılımsa → "software developer coding", "programming on laptop"
+  Her stockQuery, o sahnenin narration metnindeki KONUYLA BİREBİR eşleşmeli.
+- stockQueries dizisinde 3-4 farklı sorgu ver (ilki en spesifik, sonuncusu en genel).
 
 SADECE JSON döndür:
 {
-  "scenes": [{"label":"","type":"stock","duration":5,"description":"","visualDescription":"","stockQueries":[""],"imagePrompt":"","videoPrompt":"","narration":"","transition":"crossDissolve"}],
+  "scenes": [{"label":"","type":"stock","duration":5,"description":"","visualDescription":"","stockQueries":["specific query","medium query","general query"],"imagePrompt":"","videoPrompt":"","narration":"","transition":"crossDissolve"}],
   "totalDuration": ${targetDuration},
   "musicSuggestion": ""
 }

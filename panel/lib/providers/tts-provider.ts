@@ -97,6 +97,21 @@ export class GoogleTTSProvider implements TTSProvider {
 const DEFAULT_ELEVEN_VOICE_MALE = 'pNInz6obpgDQGcFmaJgB';
 const DEFAULT_ELEVEN_VOICE_FEMALE = '21m00Tcm4TlvDq8ikWAM';
 
+export const ELEVENLABS_VOICES = [
+  { id: '21m00Tcm4TlvDq8ikWAM', name: 'Rachel', gender: 'female' as const, accent: 'American', description: 'Calm, warm' },
+  { id: 'EXAVITQu4vr4xnSDxMaL', name: 'Bella', gender: 'female' as const, accent: 'American', description: 'Soft, gentle' },
+  { id: 'MF3mGyEYCl7XYWbV9V6O', name: 'Elli', gender: 'female' as const, accent: 'American', description: 'Young, clear' },
+  { id: 'jBpfuIE2acCO8z3wKNLl', name: 'Gigi', gender: 'female' as const, accent: 'American', description: 'Childlike, animated' },
+  { id: 'pNInz6obpgDQGcFmaJgB', name: 'Adam', gender: 'male' as const, accent: 'American', description: 'Deep, authoritative' },
+  { id: 'VR6AewLTigWG4xSOukaG', name: 'Arnold', gender: 'male' as const, accent: 'American', description: 'Strong, crisp' },
+  { id: 'ErXwobaYiN019PkySvjV', name: 'Antoni', gender: 'male' as const, accent: 'American', description: 'Well-rounded, friendly' },
+  { id: 'yoZ06aMxZJJ28mfd3POQ', name: 'Sam', gender: 'male' as const, accent: 'American', description: 'Raspy, dynamic' },
+  { id: 'onwK4e9ZLuTAKqWW03F9', name: 'Daniel', gender: 'male' as const, accent: 'British', description: 'Deep, authoritative British' },
+  { id: 'TX3LPaxmHKxFdv7VOQHJ', name: 'Liam', gender: 'male' as const, accent: 'American', description: 'Young, articulate' },
+  { id: 'XB0fDUnXU5powFXDhCwa', name: 'Charlotte', gender: 'female' as const, accent: 'European', description: 'Mature, Swedish' },
+  { id: 'pFZP5JQG7iQjIQuC4Bku', name: 'Lily', gender: 'female' as const, accent: 'British', description: 'Warm, British' },
+] as const;
+
 export class ElevenLabsTTSProvider implements TTSProvider {
   id = 'elevenlabs';
   name = 'ElevenLabs';
