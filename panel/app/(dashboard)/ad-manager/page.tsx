@@ -8,6 +8,21 @@ import SafeActionModal, { type ConfirmedSafeActionRequest, type SafeActionTarget
 import SafeActionCenter from '@/components/ad-manager/SafeActionCenter';
 import AutoOptimizerCenter from '@/components/ad-manager/AutoOptimizerCenter';
 import SetupHelpModal, { useSetupHelpAutoOpen } from '@/components/ad-manager/SetupHelpModal';
+import AccountSwitcher from '@/components/ad-manager/AccountSwitcher';
+
+type PageTab = 'overview' | 'map' | 'campaigns' | 'creative' | 'funnel' | 'optimizer' | 'recommendations' | 'alerts' | 'tracking';
+
+const TAB_ORDER: { id: PageTab; label: string; emoji: string }[] = [
+  { id: 'overview',        label: 'Overview',        emoji: '🏠' },
+  { id: 'map',             label: 'Map',             emoji: '🗺️' },
+  { id: 'campaigns',       label: 'Campaigns',       emoji: '📊' },
+  { id: 'creative',        label: 'Creative Matrix', emoji: '🎨' },
+  { id: 'funnel',          label: 'Funnel',          emoji: '🔄' },
+  { id: 'optimizer',       label: 'Auto Optimizer',  emoji: '🤖' },
+  { id: 'recommendations', label: 'Recommendations', emoji: '💡' },
+  { id: 'alerts',          label: 'Alerts',          emoji: '🚨' },
+  { id: 'tracking',        label: 'Tracking Health', emoji: '🩺' },
+];
 
 type DatePreset = 'today' | 'last_7d' | 'last_30d';
 
@@ -240,6 +255,8 @@ export default function AdManagerPage() {
   const [safeActionTarget, setSafeActionTarget] = useState<SafeActionTarget | null>(null);
   const [safeActionLogRefresh, setSafeActionLogRefresh] = useState(0);
   const [setupHelpOpen, openSetupHelp, closeSetupHelp] = useSetupHelpAutoOpen();
+  const [pageTab, setPageTab] = useState<PageTab>('overview');
+  const [activeAccountId, setActiveAccountId] = useState<string | null>(null);
 
   // Ad sets
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -497,9 +514,10 @@ export default function AdManagerPage() {
     <div>
       <TopBar title={t('adManager.title')} subtitle={t('adManager.subtitle')} />
       <div style={{ padding: 24 }}>
-      {/* Header */}
-      <div className="flex justify-end items-start mb-7">
-        <div className="flex gap-1.5 items-center">
+      {/* Sticky top bar: account switcher (left) + actions (right) */}
+      <div className="flex justify-between items-center mb-4 flex-wrap gap-3">
+        <AccountSwitcher activeAccountId={activeAccountId} onChange={setActiveAccountId} />
+        <div className="flex gap-1.5 items-center flex-wrap">
           <button
             onClick={openSetupHelp}
             className="s-btn s-btn-secondary s-btn-sm"
@@ -524,37 +542,99 @@ export default function AdManagerPage() {
         </div>
       </div>
 
-      {/* Stat tiles */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16, marginBottom: 24 }}>
-        <StatTile label={tx("Total Spend")} value={`$${totalSpend.toFixed(2)}`} sub={tx(DATE_LABELS[datePreset])} color="var(--accent)" />
-        <StatTile label={tx("Active Campaigns")} value={String(activeCount)} sub={`of ${campaigns.length} total`} color="var(--success)" />
-        <StatTile
-          label={tx("Avg ROAS")}
-          value={avgROAS === 0 ? '—' : `${avgROAS.toFixed(2)}x`}
-          sub="Return on ad spend"
-          color={avgROAS >= 2 ? 'var(--success)' : avgROAS >= 1 ? 'var(--warning)' : avgROAS === 0 ? 'var(--text-muted)' : 'var(--danger)'}
-        />
-        <StatTile
-          label={tx("Purchases")}
-          value={String(totalPurchases)}
-          sub={tx(DATE_LABELS[datePreset])}
-          color={totalPurchases > 0 ? 'var(--success)' : 'var(--text-muted)'}
-        />
+      {/* Tab strip */}
+      <div className="flex gap-1.5 mb-6 flex-wrap" role="tablist" aria-label="Ad Manager sections">
+        {TAB_ORDER.map(t => {
+          const active = pageTab === t.id;
+          const badge = t.id === 'alerts' && alerts.length > 0 ? alerts.length : null;
+          return (
+            <button
+              key={t.id}
+              role="tab"
+              aria-selected={active}
+              onClick={() => setPageTab(t.id)}
+              className="s-pill"
+              data-active={active}
+              style={active ? { background: 'var(--accent)', color: 'var(--accent-text)', borderColor: 'var(--accent)' } : {}}
+            >
+              <span style={{ marginRight: 6 }}>{t.emoji}</span>
+              {tx(t.label)}
+              {badge && (
+                <span style={{
+                  marginLeft: 6, padding: '0 6px', borderRadius: 20,
+                  background: active ? 'rgba(255,255,255,0.25)' : 'var(--danger)',
+                  color: '#fff', fontSize: 10, fontWeight: 700,
+                }}>{badge}</span>
+              )}
+            </button>
+          );
+        })}
       </div>
 
-      <AutoOptimizerCenter datePreset={datePreset} />
-      <RecommendationCenter datePreset={datePreset} onActionRecorded={() => setSafeActionLogRefresh(value => value + 1)} onMetaActionConfirmed={applyConfirmedSafeAction} />
-      <SafeActionCenter refreshKey={safeActionLogRefresh} />
-      <TrackingHealthCard snapshot={trackingHealth} syncing={syncing} onSync={() => void syncInsights()} />
-      <FunnelDiagnosisCard
-        diagnosis={accountDiagnosis}
-        evaluating={diagnosisEvaluating}
-        error={diagnosisError}
-        onEvaluate={() => void evaluateFunnel()}
-      />
-      <CreativeMatrixCard matrix={creativeMatrix} evaluating={matrixEvaluating} error={matrixError} onEvaluate={() => void evaluateCreativeMatrix()} />
+      {/* ═══ OVERVIEW tab ═══ */}
+      {pageTab === 'overview' && (
+        <>
+          {/* Stat tiles */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16, marginBottom: 24 }}>
+            <StatTile label={tx("Total Spend")} value={`$${totalSpend.toFixed(2)}`} sub={tx(DATE_LABELS[datePreset])} color="var(--accent)" />
+            <StatTile label={tx("Active Campaigns")} value={String(activeCount)} sub={`of ${campaigns.length} total`} color="var(--success)" />
+            <StatTile
+              label={tx("Avg ROAS")}
+              value={avgROAS === 0 ? '—' : `${avgROAS.toFixed(2)}x`}
+              sub="Return on ad spend"
+              color={avgROAS >= 2 ? 'var(--success)' : avgROAS >= 1 ? 'var(--warning)' : avgROAS === 0 ? 'var(--text-muted)' : 'var(--danger)'}
+            />
+            <StatTile
+              label={tx("Purchases")}
+              value={String(totalPurchases)}
+              sub={tx(DATE_LABELS[datePreset])}
+              color={totalPurchases > 0 ? 'var(--success)' : 'var(--text-muted)'}
+            />
+          </div>
+          <div style={{ padding: '20px', borderRadius: 12, background: 'var(--surface)', border: '1px dashed var(--border)', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13, marginBottom: 16 }}>
+            📈 <StaticText text={"Performance chart + Ad → Site → Order funnel land here in PR 2."} />
+          </div>
+        </>
+      )}
 
-      {/* AI Insights card */}
+      {/* ═══ MAP tab ═══ */}
+      {pageTab === 'map' && (
+        <div style={{ padding: '40px 20px', borderRadius: 12, background: 'var(--surface)', border: '1px dashed var(--border)', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
+          🗺️ <StaticText text={"Interactive country + city performance map lands here in PR 3 (react-simple-maps + Meta insights breakdown)."} />
+        </div>
+      )}
+
+      {/* ═══ OPTIMIZER tab ═══ */}
+      {pageTab === 'optimizer' && <AutoOptimizerCenter datePreset={datePreset} />}
+
+      {/* ═══ RECOMMENDATIONS tab ═══ */}
+      {pageTab === 'recommendations' && (
+        <>
+          <RecommendationCenter datePreset={datePreset} onActionRecorded={() => setSafeActionLogRefresh(value => value + 1)} onMetaActionConfirmed={applyConfirmedSafeAction} />
+          <SafeActionCenter refreshKey={safeActionLogRefresh} />
+        </>
+      )}
+
+      {/* ═══ TRACKING HEALTH tab ═══ */}
+      {pageTab === 'tracking' && <TrackingHealthCard snapshot={trackingHealth} syncing={syncing} onSync={() => void syncInsights()} />}
+
+      {/* ═══ FUNNEL tab ═══ */}
+      {pageTab === 'funnel' && (
+        <FunnelDiagnosisCard
+          diagnosis={accountDiagnosis}
+          evaluating={diagnosisEvaluating}
+          error={diagnosisError}
+          onEvaluate={() => void evaluateFunnel()}
+        />
+      )}
+
+      {/* ═══ CREATIVE MATRIX tab ═══ */}
+      {pageTab === 'creative' && (
+        <CreativeMatrixCard matrix={creativeMatrix} evaluating={matrixEvaluating} error={matrixError} onEvaluate={() => void evaluateCreativeMatrix()} />
+      )}
+
+      {/* AI Insights — shown on Overview tab */}
+      {pageTab === 'overview' && (
       <div style={{
         marginBottom: 20, background: 'var(--surface)', border: '1px solid var(--border)',
         borderRadius: 12, overflow: 'hidden',
@@ -620,7 +700,9 @@ export default function AdManagerPage() {
         )}
       </div>
 
-      {/* Alerts panel */}
+      )}
+      {/* Alerts panel — shown on Alerts tab */}
+      {pageTab === 'alerts' && (
       <div style={{
         marginBottom: 24, background: 'var(--surface)', border: '1px solid var(--border)',
         borderRadius: 12, overflow: 'hidden',
@@ -669,6 +751,10 @@ export default function AdManagerPage() {
         )}
       </div>
 
+      )}
+
+      {/* ═══ CAMPAIGNS tab ═══ */}
+      {pageTab === 'campaigns' && (<>
       {/* Not configured */}
       {isNotConfigured && (
         <div className="s-empty">
@@ -733,6 +819,7 @@ export default function AdManagerPage() {
           ))}
         </div>
       )}
+      </>)}
       </div>
       {safeActionTarget && <SafeActionModal
         target={safeActionTarget}

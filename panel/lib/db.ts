@@ -683,6 +683,10 @@ const COLUMN_MIGRATIONS: { table: string; column: string; ddl: string }[] = [
      writing to process.cwd()/user-themes (which EROFS on write and ENOENT on
      read across invocations). ~1MB ZIP → ~1.4MB base64, well within libsql. */
   { table: 'store_builder_templates', column: 'zip_base64', ddl: 'TEXT' },
+  /* Multi-account switcher. Each Meta ad account gets a last_used_at bump
+     when picked from the switcher; default sort is DESC so the most recent
+     account is preselected on the next visit. */
+  { table: 'meta_accounts', column: 'last_used_at', ddl: 'TEXT' },
 ];
 
 async function migrate() {
