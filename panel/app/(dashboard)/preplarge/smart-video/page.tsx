@@ -1,5 +1,5 @@
 'use client';
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { useTranslation } from '@/lib/i18n';
 import TopBar from '@/components/TopBar';
 
@@ -81,12 +81,76 @@ export default function SmartVideoPage() {
   const [useAvatar, setUseAvatar] = useState(false);
   const [ttsProvider, setTtsProvider] = useState('google-tts');
 
+  // Avatar state
+  const [avatars, setAvatars] = useState<Array<{ url: string; publicId: string; name: string }>>([]);
+  const [selectedAvatar, setSelectedAvatar] = useState('');
+  const [avatarLoading, setAvatarLoading] = useState(false);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
+
   // Pipeline state
   const [step, setStep] = useState<Step>('input');
   const [loading, setLoading] = useState(false);
   const [estimate, setEstimate] = useState<EstimateResponse | null>(null);
   const [jobStatus, setJobStatus] = useState<JobStatus | null>(null);
   const [error, setError] = useState('');
+
+  // Load saved avatars when avatar mode is toggled on
+  useEffect(() => {
+    if (!useAvatar) return;
+    setAvatarLoading(true);
+    fetch('/api/preplarge/avatars')
+      .then(r => r.json())
+      .then(d => {
+        setAvatars(d.items || []);
+        if (d.items?.length && !selectedAvatar) setSelectedAvatar(d.items[0].url);
+      })
+      .catch(() => {})
+      .finally(() => setAvatarLoading(false));
+  }, [useAvatar]);
+
+  // Upload avatar photo
+  const handleAvatarUpload = useCallback(async (file: File) => {
+    setUploadingAvatar(true);
+    try {
+      const signRes = await fetch('/api/preplarge/avatars', { method: 'POST' });
+      const signData = await signRes.json();
+      if (!signRes.ok) throw new Error(signData.error || 'Sign failed');
+
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('api_key', signData.apiKey);
+      fd.append('timestamp', String(signData.timestamp));
+      fd.append('signature', signData.signature);
+      fd.append('folder', signData.folder);
+
+      const upRes = await fetch(`https://api.cloudinary.com/v1_1/${signData.cloudName}/image/upload`, {
+        method: 'POST',
+        body: fd,
+      });
+      const upData = await upRes.json();
+      if (!upData.secure_url) throw new Error('Upload failed');
+
+      const newAvatar = { url: upData.secure_url, publicId: upData.public_id, name: file.name };
+      setAvatars(prev => [newAvatar, ...prev]);
+      setSelectedAvatar(upData.secure_url);
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setUploadingAvatar(false);
+    }
+  }, []);
+
+  const handleDeleteAvatar = useCallback(async (publicId: string) => {
+    try {
+      await fetch(`/api/preplarge/avatars?publicId=${encodeURIComponent(publicId)}`, { method: 'DELETE' });
+      setAvatars(prev => prev.filter(a => a.publicId !== publicId));
+      if (avatars.find(a => a.publicId === publicId)?.url === selectedAvatar) {
+        const remaining = avatars.filter(a => a.publicId !== publicId);
+        setSelectedAvatar(remaining[0]?.url || '');
+      }
+    } catch {}
+  }, [avatars, selectedAvatar]);
 
   // ── Step 1: Get cost estimate ──────────────────────────────────────────────
 
@@ -106,6 +170,7 @@ export default function SmartVideoPage() {
           duration,
           language,
           useAvatar,
+          avatarUrl: useAvatar ? selectedAvatar : undefined,
           ttsProvider,
         }),
       });
@@ -120,7 +185,7 @@ export default function SmartVideoPage() {
     } finally {
       setLoading(false);
     }
-  }, [prompt, format, duration, language, useAvatar, ttsProvider]);
+  }, [prompt, format, duration, language, useAvatar, selectedAvatar, ttsProvider]);
 
   // ── Step 2: Start generation ───────────────────────────────────────────────
 
@@ -139,6 +204,7 @@ export default function SmartVideoPage() {
           format,
           language,
           useAvatar,
+          avatarUrl: useAvatar ? selectedAvatar : undefined,
           ttsProvider,
         }),
       });
@@ -154,7 +220,7 @@ export default function SmartVideoPage() {
     } finally {
       setLoading(false);
     }
-  }, [estimate, format, language, useAvatar, ttsProvider]);
+  }, [estimate, format, language, useAvatar, selectedAvatar, ttsProvider]);
 
   // ── Poll job ───────────────────────────────────────────────────────────────
 
@@ -334,10 +400,81 @@ export default function SmartVideoPage() {
               )}
             </div>
 
+            {/* Avatar picker (shown when avatar mode is on) */}
+            {useAvatar && (
+              <div style={{ marginTop: 12, padding: 16, borderRadius: 8, background: 'var(--bg-alt)', border: '1px solid var(--border)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                  <span style={{ fontSize: 13, fontWeight: 600 }}>Avatar Seç</span>
+                  <button
+                    onClick={() => avatarInputRef.current?.click()}
+                    disabled={uploadingAvatar}
+                    className="s-btn-ghost"
+                    style={{ fontSize: 11, padding: '4px 12px' }}
+                  >
+                    {uploadingAvatar ? 'Yükleniyor...' : '+ Yeni Yükle'}
+                  </button>
+                  <input
+                    ref={avatarInputRef}
+                    type="file"
+                    accept="image/*"
+                    style={{ display: 'none' }}
+                    onChange={e => {
+                      const f = e.target.files?.[0];
+                      if (f) handleAvatarUpload(f);
+                      e.target.value = '';
+                    }}
+                  />
+                </div>
+
+                {avatarLoading ? (
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)', textAlign: 'center', padding: 16 }}>Yükleniyor...</div>
+                ) : avatars.length === 0 ? (
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)', textAlign: 'center', padding: 16 }}>
+                    Henüz avatar yok. Fotoğraf yükleyin.
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                    {avatars.map(a => (
+                      <div
+                        key={a.publicId}
+                        onClick={() => setSelectedAvatar(a.url)}
+                        style={{
+                          position: 'relative', cursor: 'pointer', borderRadius: 8, overflow: 'hidden',
+                          border: selectedAvatar === a.url ? '2px solid var(--accent)' : '2px solid transparent',
+                          width: 72, height: 72,
+                        }}
+                      >
+                        <img src={a.url} alt={a.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                        {selectedAvatar === a.url && (
+                          <div style={{
+                            position: 'absolute', top: 2, right: 2, width: 18, height: 18, borderRadius: '50%',
+                            background: 'var(--accent)', color: '#fff', fontSize: 11, display: 'flex',
+                            alignItems: 'center', justifyContent: 'center',
+                          }}>✓</div>
+                        )}
+                        <button
+                          onClick={e => { e.stopPropagation(); handleDeleteAvatar(a.publicId); }}
+                          style={{
+                            position: 'absolute', bottom: 2, right: 2, width: 18, height: 18, borderRadius: '50%',
+                            background: 'rgba(0,0,0,0.6)', color: '#fff', fontSize: 10, border: 'none',
+                            cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                          }}
+                        >✕</button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {!selectedAvatar && useAvatar && avatars.length > 0 && (
+                  <div style={{ fontSize: 11, color: '#ff9500', marginTop: 8 }}>Lütfen bir avatar seçin.</div>
+                )}
+              </div>
+            )}
+
             {/* Generate button */}
             <button
               onClick={handleEstimate}
-              disabled={loading || !prompt.trim()}
+              disabled={loading || !prompt.trim() || (useAvatar && !selectedAvatar)}
               className="s-btn-primary"
               style={{ width: '100%', marginTop: 20, padding: '14px 0', fontSize: 15, fontWeight: 700 }}
             >
