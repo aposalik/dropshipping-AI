@@ -48,6 +48,7 @@ export interface VideoProjectData {
   musicVolume?: number; // 0-1, auto-duck during speech
   brandColor?: string;
   brandLogoUrl?: string;
+  [key: string]: unknown;
 }
 
 export interface RenderOptions {

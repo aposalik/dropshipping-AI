@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { execute, getSettings } from '@/lib/db';
-import { logUsage } from '@/lib/usage';
+import { logTTSUsage } from '@/lib/usage';
 
 const DEFAULT_VOICE_ID = 'pNInz6obpgDQGcFmaJgB'; // Adam — ElevenLabs default
 
@@ -46,7 +46,7 @@ export async function POST(req: NextRequest) {
     const arrayBuffer = await res.arrayBuffer();
     const b64 = Buffer.from(arrayBuffer).toString('base64');
 
-    await logUsage('elevenlabs', 'tts-generated', { chars: script.length });
+    await logTTSUsage(script.length, 'elevenlabs');
     return NextResponse.json({ audioBase64: `data:audio/mpeg;base64,${b64}` });
   } catch (e: unknown) {
     return NextResponse.json(

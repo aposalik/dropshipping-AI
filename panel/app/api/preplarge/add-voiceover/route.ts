@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { execute, getSettings } from '@/lib/db';
-import { logUsage } from '@/lib/usage';
+import { logTTSUsage } from '@/lib/usage';
 import { writeFile, unlink, mkdtemp, readFile, rmdir, access } from 'fs/promises';
 import { join } from 'path';
 import { tmpdir } from 'os';
@@ -152,7 +152,7 @@ export async function POST(req: NextRequest) {
     const upData = await upRes.json();
     if (!upData.secure_url) throw new Error('Cloudinary upload failed');
 
-    await logUsage('elevenlabs', 'preplarge-voiceover', { chars: narrationTR.length });
+    await logTTSUsage(narrationTR.length, 'elevenlabs');
 
     return NextResponse.json({ url: upData.secure_url });
   } catch (e: any) {

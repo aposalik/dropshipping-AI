@@ -46,7 +46,7 @@ export function falVideoCost(videoModel: string, durationSec: number, resolution
 }
 
 export async function logUsage(
-  provider: 'claude' | 'openai' | 'google',
+  provider: 'claude' | 'openai' | 'google' | 'elevenlabs',
   feature: string,
   opts: { tokensIn?: number; tokensOut?: number; images?: number }
 ) {
