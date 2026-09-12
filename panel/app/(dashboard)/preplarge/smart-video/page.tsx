@@ -616,27 +616,54 @@ export default function SmartVideoPage() {
         {/* ── Step: Preview ───────────────────────────────────────────── */}
         {step === 'preview' && jobStatus && (
           <div className="s-card" style={{ padding: 24, textAlign: 'center' }}>
-            <h3 style={{ fontSize: 16, fontWeight: 700, marginBottom: 16 }}>✅ Video Hazır!</h3>
-
             {jobStatus.videoUrl ? (
-              <video
-                src={jobStatus.videoUrl}
-                controls
-                style={{ maxWidth: '100%', maxHeight: 500, borderRadius: 12 }}
-              />
+              <>
+                <h3 style={{ fontSize: 16, fontWeight: 700, marginBottom: 16 }}>Video Hazır!</h3>
+                <video
+                  src={jobStatus.videoUrl}
+                  controls
+                  style={{ maxWidth: '100%', maxHeight: 500, borderRadius: 12 }}
+                />
+                <div style={{ display: 'flex', gap: 12, justifyContent: 'center', marginTop: 20 }}>
+                  <a
+                    href={jobStatus.videoUrl}
+                    download
+                    className="s-btn-ghost"
+                    style={{ padding: '12px 24px' }}
+                  >
+                    Videoyu İndir
+                  </a>
+                  <button
+                    onClick={() => { setStep('input'); setEstimate(null); setJobStatus(null); }}
+                    className="s-btn-primary"
+                    style={{ padding: '12px 24px' }}
+                  >
+                    + Yeni Video
+                  </button>
+                </div>
+              </>
             ) : (
-              <div style={{ fontSize: 13, color: 'var(--text-muted)', padding: 40 }}>
-                Video proje verileri hazırlandı. Remotion render entegrasyonu tamamlandığında burada video görüntülenecek.
-              </div>
+              <>
+                <h3 style={{ fontSize: 16, fontWeight: 700, marginBottom: 16, color: '#ff3b30' }}>Video Oluşturulamadı</h3>
+                <div style={{ fontSize: 13, color: 'var(--text-muted)', padding: '16px 0' }}>
+                  {jobStatus.error || 'Sahneler işlenirken bir hata oluştu. Tekrar deneyin.'}
+                </div>
+                {(jobStatus.steps || []).some(s => s.status === 'failed') && (
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 16 }}>
+                    {(jobStatus.steps || []).filter(s => s.status === 'failed').map((s, i) => (
+                      <div key={i}>{formatStepName(s.step)}: {s.detail}</div>
+                    ))}
+                  </div>
+                )}
+                <button
+                  onClick={() => { setStep('estimate'); setJobStatus(null); setError(''); }}
+                  className="s-btn-primary"
+                  style={{ padding: '12px 32px' }}
+                >
+                  Tekrar Dene
+                </button>
+              </>
             )}
-
-            <button
-              onClick={() => { setStep('input'); setEstimate(null); setJobStatus(null); }}
-              className="s-btn-primary"
-              style={{ marginTop: 20, padding: '12px 32px' }}
-            >
-              + Yeni Video
-            </button>
           </div>
         )}
       </div>
