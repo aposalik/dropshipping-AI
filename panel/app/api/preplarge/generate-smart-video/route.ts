@@ -7,7 +7,7 @@ import { createAvatarProvider } from '@/lib/providers/avatar-provider';
 import { resolveSceneAssets, estimatePipelineCost, type StockAttribution } from '@/lib/pipeline/asset-resolver';
 import type { SceneData } from '@/lib/remotion/types';
 
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 // ── DB-backed job store ──────────────────────────────────────────────────────
 
