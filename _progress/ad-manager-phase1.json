@@ -1,0 +1,41 @@
+{
+  "task": "Sellora Ad Manager v2 Phase 1 — Meta Insights Foundation",
+  "status": "complete-local",
+  "completedSteps": [
+    "Verified repaired live Meta account and campaign read access",
+    "Added normalized campaign/ad set/ad metrics including CPM, link/outbound clicks, LPV, ATC, checkout, purchase value, CPA, ROAS, and AOV",
+    "Added ad retrieval with creative metadata",
+    "Added campaign to ad set to ad dashboard drill-down",
+    "Added daily historical insight snapshot schema and persistence",
+    "Added authenticated history endpoint",
+    "Added authenticated bounded-concurrency deep-sync endpoint",
+    "Added Sync All Insights dashboard control",
+    "Added Meta metric/query regression tests",
+    "Verified live campaign, sync, and history routes"
+  ],
+  "nextStep": "Review the local Ad Manager UI, then begin Phase 2 Shopify reconciliation and economics after approval.",
+  "outputFiles": [
+    "PLAN.md",
+    "panel/lib/meta-ads.ts",
+    "panel/lib/meta-snapshots.ts",
+    "panel/lib/db.ts",
+    "panel/app/api/meta/campaigns/[id]/ads/route.ts",
+    "panel/app/api/meta/insights/sync/route.ts",
+    "panel/app/api/meta/insights/history/route.ts",
+    "panel/app/(dashboard)/ad-manager/page.tsx",
+    "panel/tests/meta-ads.test.ts"
+  ],
+  "verification": {
+    "nextBuild": "pass — 101 routes/pages",
+    "typescript": "pass",
+    "nicheTests": "13/13 pass",
+    "metaTests": "5/5 pass",
+    "targetedLintErrors": 0,
+    "liveCampaignRoute": 200,
+    "liveSyncRoute": 200,
+    "liveHistoryRoute": 200,
+    "liveCampaignCount": 0,
+    "deployment": "not pushed or deployed"
+  },
+  "updatedAt": "2026-09-09T20:15:00+03:00"
+}

@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
-import { execute, getSetting, getSettings } from '@/lib/db';
-import { getAdSets, enrichAdSet, type DatePreset } from '@/lib/meta-ads';
+import { resolveMetaCreds } from "@/lib/meta-creds";
+import { getSetting } from '@/lib/db';
+import { enrichAdSet, getAdSets, parseDatePreset } from '@/lib/meta-ads';
+import { saveAdSetSnapshots } from '@/lib/meta-snapshots';
 
 export async function GET(
   req: NextRequest,
@@ -10,8 +12,8 @@ export async function GET(
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const token = ((await getSetting('meta_system_user_token')) ?? '').trim();
-  if (!token) {
+  const { accountId: rawAccountId, token } = await resolveMetaCreds(req);
+  if (!rawAccountId || !token) {
     return NextResponse.json(
       { error: 'Meta Ads not configured' },
       { status: 400 },
@@ -19,12 +21,19 @@ export async function GET(
   }
 
   const { id } = await params;
-  const datePreset = (req.nextUrl.searchParams.get('date_preset') ?? 'last_7d') as DatePreset;
+  const datePreset = parseDatePreset(req.nextUrl.searchParams.get('date_preset'));
 
   try {
     const raw = await getAdSets(id, token, datePreset);
     const adsets = raw.map(enrichAdSet);
-    return NextResponse.json({ adsets, date_preset: datePreset });
+    let snapshotSaved = true;
+    try {
+      await saveAdSetSnapshots(rawAccountId, datePreset, adsets);
+    } catch (snapshotError) {
+      snapshotSaved = false;
+      console.error('[meta] ad set snapshot failed:', snapshotError);
+    }
+    return NextResponse.json({ adsets, date_preset: datePreset, snapshot_saved: snapshotSaved });
   } catch (e: unknown) {
     return NextResponse.json(
       { error: e instanceof Error ? e.message : 'Failed to fetch ad sets' },

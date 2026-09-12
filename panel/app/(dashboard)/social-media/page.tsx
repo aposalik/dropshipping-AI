@@ -1,7 +1,7 @@
 'use client';
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { useTranslation } from '@/lib/i18n';
+import { useTranslation, StaticText } from '@/lib/i18n';
 import TopBar from '@/components/TopBar';
 import { Plus, Trash2, ExternalLink, X } from 'lucide-react';
 
@@ -12,8 +12,8 @@ interface BufferAccount {
 }
 
 export default function SocialMediaPage() {
+  const { locale, t, tx } = useTranslation();
   const router = useRouter();
-  const { t } = useTranslation();
   const [accounts, setAccounts] = useState<BufferAccount[]>([]);
   const [loading, setLoading] = useState(true);
   const [adding, setAdding] = useState(false);
@@ -75,8 +75,7 @@ export default function SocialMediaPage() {
         <div className="flex justify-end mb-6">
           <button onClick={() => { setShowForm(true); setError(''); }} className="s-btn s-btn-primary">
             <Plus size={18} />
-            Add Buffer Account
-          </button>
+            <StaticText text={"Add Buffer Account"} /></button>
         </div>
 
         {/* Add account form */}
@@ -84,8 +83,7 @@ export default function SocialMediaPage() {
           <div className="s-card mb-6">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-base font-semibold m-0" style={{ color: 'var(--text)' }}>
-                Add Buffer Account
-              </h3>
+                <StaticText text={"Add Buffer Account"} /></h3>
               <button onClick={() => { setShowForm(false); setError(''); }} className="s-btn s-btn-ghost s-btn-xs">
                 <X size={16} />
               </button>
@@ -93,26 +91,25 @@ export default function SocialMediaPage() {
 
             <div className="space-y-4">
               <div>
-                <label className="s-label">Account Name</label>
+                <label className="s-label"><StaticText text={"Account Name"} /></label>
                 <input
                   value={name}
                   onChange={e => setName(e.target.value)}
-                  placeholder="e.g. PawsyMarket Brand"
+                  placeholder={tx("e.g. PawsyMarket Brand")}
                   className="s-input"
                 />
               </div>
               <div>
-                <label className="s-label">Buffer API Key</label>
+                <label className="s-label"><StaticText text={"Buffer API Key"} /></label>
                 <input
                   value={apiKey}
                   onChange={e => setApiKey(e.target.value)}
-                  placeholder="Paste your Buffer API key..."
+                  placeholder={tx("Paste your Buffer API key...")}
                   type="password"
                   className="s-input"
                 />
                 <p className="text-xs mt-1.5" style={{ color: 'var(--text-muted)' }}>
-                  Get your key at publish.buffer.com/settings/api — select all permissions.
-                </p>
+                  <StaticText text={"Get your key at publish.buffer.com/settings/api — select all permissions."} /></p>
               </div>
 
               {error && (
@@ -127,11 +124,10 @@ export default function SocialMediaPage() {
                   disabled={adding || !name.trim() || !apiKey.trim()}
                   className="s-btn s-btn-primary"
                 >
-                  {adding ? 'Verifying...' : 'Add Account'}
+                  {adding ? tx("Verifying...") : tx("Add Account")}
                 </button>
                 <button onClick={() => { setShowForm(false); setError(''); }} className="s-btn s-btn-secondary">
-                  Cancel
-                </button>
+                  <StaticText text={"Cancel"} /></button>
               </div>
             </div>
           </div>
@@ -141,13 +137,12 @@ export default function SocialMediaPage() {
         {loading ? (
           <div className="flex items-center gap-3 py-12 justify-center" style={{ color: 'var(--text-muted)' }}>
             <div className="s-spinner" />
-            Loading...
-          </div>
+            <StaticText text={"Loading..."} /></div>
         ) : accounts.length === 0 ? (
           <div className="s-empty">
             <div className="s-empty-icon">◑</div>
-            <div className="s-empty-title">No Buffer accounts yet</div>
-            <div className="s-empty-desc">Add your first Buffer account to start managing social media.</div>
+            <div className="s-empty-title"><StaticText text={"No Buffer accounts yet"} /></div>
+            <div className="s-empty-desc"><StaticText text={"Add your first Buffer account to start managing social media."} /></div>
           </div>
         ) : (
           <div className="space-y-3">
@@ -163,7 +158,7 @@ export default function SocialMediaPage() {
                   <div>
                     <div className="font-semibold text-[15px]" style={{ color: 'var(--text)' }}>{acc.name}</div>
                     <div className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                      Added {new Date(acc.created_at).toLocaleDateString()}
+                      <StaticText text={"Added"} />{' '}{new Date(acc.created_at).toLocaleDateString(locale === 'tr' ? 'tr-TR' : 'en-US')}
                     </div>
                   </div>
                 </div>
@@ -173,16 +168,14 @@ export default function SocialMediaPage() {
                     className="s-btn s-btn-primary s-btn-sm"
                   >
                     <ExternalLink size={14} />
-                    Open Dashboard
-                  </button>
+                    <StaticText text={"Open Dashboard"} /></button>
                   <button
                     onClick={() => deleteAccount(acc.id)}
                     disabled={deleting === acc.id}
                     className="s-btn s-btn-danger s-btn-sm"
                   >
                     <Trash2 size={14} />
-                    Remove
-                  </button>
+                    <StaticText text={"Remove"} /></button>
                 </div>
               </div>
             ))}

@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { useTranslation } from '@/lib/i18n';
+import { useTranslation, StaticText } from '@/lib/i18n';
 import TopBar from '@/components/TopBar';
 import { Grid3X3, List, RefreshCw, X, ExternalLink } from 'lucide-react';
 
@@ -20,15 +20,15 @@ const STATUS_BADGE: Record<string, string> = {
   archived: 's-badge s-badge-muted',
 };
 
-function fmtDate(iso: string) {
-  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+function fmtDate(iso: string, locale: 'en' | 'tr') {
+  return new Date(iso).toLocaleDateString(locale === 'tr' ? 'tr-TR' : 'en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 }
-function fmtTime(iso: string) {
-  return new Date(iso).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+function fmtTime(iso: string, locale: 'en' | 'tr') {
+  return new Date(iso).toLocaleTimeString(locale === 'tr' ? 'tr-TR' : 'en-US', { hour: '2-digit', minute: '2-digit' });
 }
 
 export default function ShopifyProductsPage() {
-  const { t } = useTranslation();
+  const { locale, t, tx } = useTranslation();
   const [products, setProducts] = useState<Product[]>([]);
   const [stores, setStores] = useState<Store[]>([]);
   const [total, setTotal] = useState(0);
@@ -54,7 +54,7 @@ export default function ShopifyProductsPage() {
       setStores(data.stores || []);
       setTotal(data.total || 0);
     } catch {
-      setError('Failed to load products. Make sure a Shopify store is connected in Settings.');
+      setError(tx('Failed to load products. Make sure a Shopify store is connected in Settings.'));
     } finally {
       setLoading(false);
     }
@@ -74,12 +74,12 @@ export default function ShopifyProductsPage() {
         {/* Header bar */}
         <div className="flex items-center justify-between mb-5">
           <p className="text-sm m-0" style={{ color: 'var(--text-muted)' }}>
-            {loading ? 'Loading...' : `${total} products across ${stores.length} store${stores.length !== 1 ? 's' : ''}`}
+            {loading ? tx("Loading...") : `${total} ${tx('products across')} ${stores.length} ${tx(stores.length === 1 ? 'store' : 'stores')}`} 
           </p>
           <div className="flex gap-1.5">
             {(['grid', 'table'] as const).map(v => (
               <button key={v} onClick={() => setView(v)} className="s-pill" data-active={view === v}>
-                {v === 'grid' ? <><Grid3X3 size={14} className="inline -mt-0.5 mr-1" />Grid</> : <><List size={14} className="inline -mt-0.5 mr-1" />Table</>}
+                {v === 'grid' ? <><Grid3X3 size={14} className="inline -mt-0.5 mr-1" /><StaticText text={"Grid"} /></> : <><List size={14} className="inline -mt-0.5 mr-1" /><StaticText text={"Table"} /></>}
               </button>
             ))}
           </div>
@@ -88,32 +88,30 @@ export default function ShopifyProductsPage() {
         {/* Filters */}
         <div className="flex gap-2.5 mb-5 flex-wrap">
           <input
-            placeholder="Search products, vendors, types..."
+            placeholder={tx("Search products, vendors, types...")}
             value={search} onChange={e => setSearch(e.target.value)}
             className="s-input" style={{ flex: 1, minWidth: 220 }}
           />
           <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} className="s-input" style={{ width: 'auto' }}>
-            <option value="any">All statuses</option>
-            <option value="active">Active</option>
-            <option value="draft">Draft</option>
-            <option value="archived">Archived</option>
+            <option value="any"><StaticText text={"All statuses"} /></option>
+            <option value="active"><StaticText text={"Active"} /></option>
+            <option value="draft"><StaticText text={"Draft"} /></option>
+            <option value="archived"><StaticText text={"Archived"} /></option>
           </select>
           <select value={storeFilter} onChange={e => setStoreFilter(e.target.value)} className="s-input" style={{ width: 'auto' }}>
-            <option value="any">All stores</option>
+            <option value="any"><StaticText text={"All stores"} /></option>
             {stores.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
           <button onClick={load} className="s-btn s-btn-accent-outline s-btn-sm">
             <RefreshCw size={14} />
-            Refresh
-          </button>
+            <StaticText text={"Refresh"} /></button>
         </div>
 
         {/* States */}
         {loading && (
           <div className="flex flex-col items-center justify-center py-20 gap-3" style={{ color: 'var(--text-muted)' }}>
             <div className="s-spinner" />
-            Loading products from Shopify...
-          </div>
+            <StaticText text={"Loading products from Shopify..."} /></div>
         )}
         {!loading && error && (
           <div className="rounded-xl p-5 text-center text-sm" style={{ background: 'var(--danger-light)', border: '1px solid rgba(239,68,68,0.3)', color: 'var(--danger)' }}>
@@ -123,8 +121,8 @@ export default function ShopifyProductsPage() {
         {!loading && !error && filtered.length === 0 && (
           <div className="s-empty">
             <div className="s-empty-icon">□</div>
-            <div className="s-empty-title">No products found</div>
-            <div className="s-empty-desc">{search ? 'Try a different search.' : 'Connect a store in Settings.'}</div>
+            <div className="s-empty-title"><StaticText text={"No products found"} /></div>
+            <div className="s-empty-desc">{search ? tx("Try a different search.") : tx("Connect a store in Settings.")}</div>
           </div>
         )}
 
@@ -160,11 +158,11 @@ export default function ShopifyProductsPage() {
                       )}
                     </div>
                     <span className="text-xs" style={{ color: p.inventory > 0 ? 'var(--text-muted)' : 'var(--danger)' }}>
-                      {p.inventory > 0 ? `${p.inventory} in stock` : 'Out of stock'}
+                      {p.inventory > 0 ? `${p.inventory} ${tx('in stock')}` : tx("Out of stock")}
                     </span>
                   </div>
                   <div className="text-xs mt-2 pt-2" style={{ borderTop: '1px solid var(--border)', color: 'var(--text-muted)' }}>
-                    Added {fmtDate(p.createdAt)}
+                    <StaticText text={"Added"} />{' '}{fmtDate(p.createdAt, locale)}
                   </div>
                 </div>
               </div>
@@ -179,7 +177,7 @@ export default function ShopifyProductsPage() {
               <table className="s-table">
                 <thead>
                   <tr>
-                    {['Product', 'Status', 'Price', 'Inventory', 'Variants', 'Store', 'Added', 'Updated'].map(h => (
+                    {[tx("Product"), tx("Status"), tx("Price"), tx("Inventory"), tx("Variants"), tx("Store"), tx("Added"), tx("Updated")].map(h => (
                       <th key={h}>{h}</th>
                     ))}
                   </tr>
@@ -206,12 +204,12 @@ export default function ShopifyProductsPage() {
                         )}
                       </td>
                       <td className="text-[13px] whitespace-nowrap" style={{ color: p.inventory > 0 ? 'var(--text)' : 'var(--danger)' }}>
-                        {p.inventory > 0 ? p.inventory : 'Out of stock'}
+                        {p.inventory > 0 ? p.inventory : tx("Out of stock")}
                       </td>
                       <td className="text-[13px]" style={{ color: 'var(--text-muted)' }}>{p.variantCount}</td>
                       <td className="text-xs whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>{p.storeName}</td>
-                      <td className="text-xs whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>{fmtDate(p.createdAt)}</td>
-                      <td className="text-xs whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>{fmtDate(p.updatedAt)}</td>
+                      <td className="text-xs whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>{fmtDate(p.createdAt, locale)}</td>
+                      <td className="text-xs whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>{fmtDate(p.updatedAt, locale)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -259,13 +257,13 @@ export default function ShopifyProductsPage() {
                   { label: 'Domain', value: selected.storeDomain },
                   { label: 'Inventory', value: selected.inventory > 0 ? `${selected.inventory} units` : 'Out of stock' },
                   { label: 'Variants', value: `${selected.variantCount} variant${selected.variantCount !== 1 ? 's' : ''}` },
-                  { label: 'Added', value: `${fmtDate(selected.createdAt)} at ${fmtTime(selected.createdAt)}` },
-                  { label: 'Last updated', value: `${fmtDate(selected.updatedAt)} at ${fmtTime(selected.updatedAt)}` },
-                  { label: 'Published', value: selected.publishedAt ? `${fmtDate(selected.publishedAt)} at ${fmtTime(selected.publishedAt)}` : 'Not published' },
+                  { label: 'Added', value: `${fmtDate(selected.createdAt, locale)} ${tx('at')} ${fmtTime(selected.createdAt, locale)}` },
+                  { label: 'Last updated', value: `${fmtDate(selected.updatedAt, locale)} ${tx('at')} ${fmtTime(selected.updatedAt, locale)}` },
+                  { label: 'Published', value: selected.publishedAt ? `${fmtDate(selected.publishedAt, locale)} ${tx('at')} ${fmtTime(selected.publishedAt, locale)}` : tx('Not published') },
                   { label: 'Shopify ID', value: `#${selected.shopifyId}` },
                 ].map(({ label, value }) => (
                   <div key={label} className="rounded-lg p-3" style={{ background: 'var(--surface-2)' }}>
-                    <div className="s-label mb-1" style={{ textTransform: 'none', letterSpacing: 'normal' }}>{label}</div>
+                    <div className="s-label mb-1" style={{ textTransform: 'none', letterSpacing: 'normal' }}>{tx(label)}</div>
                     <div className="text-[13px] font-medium" style={{ color: 'var(--text)' }}>{value}</div>
                   </div>
                 ))}
@@ -273,7 +271,7 @@ export default function ShopifyProductsPage() {
 
               {selected.tags.length > 0 && (
                 <div className="mb-5">
-                  <div className="s-label mb-2">Tags</div>
+                  <div className="s-label mb-2"><StaticText text={"Tags"} /></div>
                   <div className="flex flex-wrap gap-1.5">
                     {selected.tags.map(tag => (
                       <span key={tag} className="s-badge s-badge-accent">{tag}</span>
@@ -288,8 +286,7 @@ export default function ShopifyProductsPage() {
                 className="s-btn s-btn-accent-outline w-full justify-center"
               >
                 <ExternalLink size={16} />
-                View in Shopify Admin
-              </a>
+                <StaticText text={"View in Shopify Admin"} /></a>
             </div>
           </div>
         </div>

@@ -18,14 +18,12 @@ const ThemeContext = createContext<ThemeCtx>({
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = useState<Theme>('dark');
-  const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
     const stored = localStorage.getItem('sellora-theme') as Theme | null;
     const initial = stored || 'dark';
-    setThemeState(initial);
     document.documentElement.setAttribute('data-theme', initial);
-    setMounted(true);
+    queueMicrotask(() => setThemeState(initial));
   }, []);
 
   const setTheme = useCallback((t: Theme) => {
@@ -37,10 +35,6 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const toggleTheme = useCallback(() => {
     setTheme(theme === 'dark' ? 'light' : 'dark');
   }, [theme, setTheme]);
-
-  if (!mounted) {
-    return <div style={{ visibility: 'hidden' }}>{children}</div>;
-  }
 
   return (
     <ThemeContext.Provider value={{ theme, setTheme, toggleTheme }}>

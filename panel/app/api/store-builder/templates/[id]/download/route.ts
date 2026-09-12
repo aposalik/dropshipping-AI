@@ -1,29 +1,25 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { execute } from '@/lib/db';
-import { readFile } from 'fs/promises';
-import { join } from 'path';
+import { readTemplateZipBytes } from '@/lib/store-builder/theme-storage';
 
-const THEMES_DIR = join(process.cwd(), 'user-themes');
-
-interface TemplateRow { id: number; zip_filename: string; name: string }
+export const runtime = 'nodejs';
 
 // No auth — Shopify's servers must be able to fetch this URL during theme import
-export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const template = (await execute('SELECT id, zip_filename, name FROM store_builder_templates WHERE id = ?', [id])).rows[0] as unknown as TemplateRow | undefined;
-  if (!template) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-
   try {
-    const buf = await readFile(join(THEMES_DIR, template.zip_filename));
-    return new NextResponse(buf, {
+    const { filename, bytes } = await readTemplateZipBytes(Number(id));
+    return new NextResponse(new Uint8Array(bytes), {
       headers: {
         'Content-Type': 'application/zip',
-        'Content-Disposition': `attachment; filename="${template.zip_filename}"`,
-        'Content-Length': String(buf.length),
+        'Content-Disposition': `attachment; filename="${filename}"`,
+        'Content-Length': String(bytes.length),
         'Cache-Control': 'no-store',
       },
     });
-  } catch {
-    return NextResponse.json({ error: 'File not found on disk' }, { status: 404 });
+  } catch (e) {
+    return NextResponse.json(
+      { error: e instanceof Error ? e.message : 'Theme ZIP not available' },
+      { status: 404 },
+    );
   }
 }

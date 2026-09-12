@@ -1,6 +1,6 @@
 'use client';
 import { useState, useRef, useEffect, useCallback } from 'react';
-import { useTranslation } from '@/lib/i18n';
+import { useTranslation, StaticText } from '@/lib/i18n';
 import TopBar from '@/components/TopBar';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -106,7 +106,13 @@ const VIDEO_MODELS: ModelOption[] = [
   { id: 'runway-act-two-muapi', name: 'Runway Act Two', provider: 'MuApi', costLabel: '$0.07/clip', costPerUnit: 0.014, unit: 'second', quality: 'İyi', badge: 'Yüz transfer' },
 ];
 
-function estimateCost(sceneCount: number, totalDuration: number, imgModel: ModelOption, vidModel: ModelOption): CostEstimate {
+function estimateCost(
+  sceneCount: number,
+  totalDuration: number,
+  imgModel: ModelOption,
+  vidModel: ModelOption,
+  tx: (source: string) => string,
+): CostEstimate {
   const images = sceneCount * imgModel.costPerUnit;
   const video = totalDuration * vidModel.costPerUnit;
   const analysis = ANALYSIS_COST;
@@ -117,9 +123,9 @@ function estimateCost(sceneCount: number, totalDuration: number, imgModel: Model
     analysis,
     total,
     breakdown: [
-      `${sceneCount} görsel × ${imgModel.costLabel} (${imgModel.name}) = $${images.toFixed(3)}`,
-      `${totalDuration}s video × ${vidModel.costLabel} (${vidModel.name}) = $${video.toFixed(2)}`,
-      `Analiz: $${analysis.toFixed(3)}`,
+      `${sceneCount} ${tx('görsel')} × ${imgModel.costLabel} (${imgModel.name}) = $${images.toFixed(3)}`,
+      `${totalDuration}${tx('sn')} ${tx('video')} × ${vidModel.costLabel} (${vidModel.name}) = $${video.toFixed(2)}`,
+      `${tx('Analiz')}: $${analysis.toFixed(3)}`,
     ],
   };
 }
@@ -190,6 +196,7 @@ function Section({ title, subtitle, open, onToggle, badge, headerRight, children
 // ─── Component ───────────────────────────────────────────────────────────────
 
 export default function PreplargeVideoGeneratorPage() {
+  const { tx } = useTranslation();
   const { t } = useTranslation();
 
   // Input state
@@ -372,7 +379,7 @@ export default function PreplargeVideoGeneratorPage() {
       setPrompt('');
     } else {
       setSelectedTemplate(key);
-      setPrompt(TEMPLATE_PROMPTS[key]);
+      setPrompt(tx(TEMPLATE_PROMPTS[key]));
     }
   }
 
@@ -435,7 +442,7 @@ export default function PreplargeVideoGeneratorPage() {
       if (!res.ok) throw new Error(data.error || 'Analysis failed');
 
       setScenePlan(data.scenePlan);
-      const est = estimateCost(data.scenePlan.scenes.length, data.scenePlan.totalDuration, selectedImageModel, selectedVideoModel);
+      const est = estimateCost(data.scenePlan.scenes.length, data.scenePlan.totalDuration, selectedImageModel, selectedVideoModel, tx);
       setCostEstimate(est);
       setStep('estimate');
     } catch (e: any) {
@@ -595,7 +602,7 @@ export default function PreplargeVideoGeneratorPage() {
     const newDuration = newScenes.reduce((sum, s) => sum + s.duration, 0);
     const updated = { ...scenePlan, scenes: newScenes, totalDuration: newDuration };
     setScenePlan(updated);
-    setCostEstimate(estimateCost(newScenes.length, newDuration, selectedImageModel, selectedVideoModel));
+    setCostEstimate(estimateCost(newScenes.length, newDuration, selectedImageModel, selectedVideoModel, tx));
   }
 
   function deleteScene(idx: number) {
@@ -765,7 +772,7 @@ export default function PreplargeVideoGeneratorPage() {
                     disabled={avatarUploading}
                     className="s-btn s-btn-accent-outline s-btn-sm"
                   >
-                    {avatarUploading ? 'Yükleniyor...' : '+ Yükle'}
+                    {avatarUploading ? tx("Yükleniyor...") : tx('+ Yükle')}
                   </button>
                 </>
               }
@@ -776,8 +783,7 @@ export default function PreplargeVideoGeneratorPage() {
 
               {avatarLoading ? (
                 <div style={{ padding: '16px 0', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
-                  Yükleniyor...
-                </div>
+                  <StaticText text="Yükleniyor..." /></div>
               ) : avatars.length === 0 ? (
                 <div
                   onClick={() => avatarInputRef.current?.click()}
@@ -829,7 +835,7 @@ export default function PreplargeVideoGeneratorPage() {
                           border: 'none', cursor: 'pointer', fontSize: 10,
                           display: 'flex', alignItems: 'center', justifyContent: 'center',
                         }}
-                        title="Sil"
+                        title={tx("Sil")}
                       >
                         ×
                       </button>
@@ -935,15 +941,14 @@ export default function PreplargeVideoGeneratorPage() {
                     disabled={libraryUploading}
                     className="s-btn s-btn-accent-outline s-btn-sm"
                   >
-                    {libraryUploading ? 'Yükleniyor...' : '+ Yükle'}
+                    {libraryUploading ? tx("Yükleniyor...") : tx('+ Yükle')}
                   </button>
                 </>
               }
             >
               {libraryLoading ? (
                 <div style={{ padding: '20px 0', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
-                  Yükleniyor...
-                </div>
+                  <StaticText text="Yükleniyor..." /></div>
               ) : libraryItems.length === 0 ? (
                 <div
                   onClick={() => libraryInputRef.current?.click()}
@@ -957,7 +962,7 @@ export default function PreplargeVideoGeneratorPage() {
                 >
                   <div style={{ fontSize: 28, marginBottom: 6 }}>📁</div>
                   {t('preplarge.noLibrary')}
-                  <div style={{ fontSize: 11, marginTop: 4 }}>Logo, banner ve marka materyallerini buraya yükleyin</div>
+                  <div style={{ fontSize: 11, marginTop: 4 }}><StaticText text={"Logo, banner ve marka materyallerini buraya yükleyin"} /></div>
                 </div>
               ) : (
                 <div className="flex gap-3 flex-wrap">
@@ -998,7 +1003,7 @@ export default function PreplargeVideoGeneratorPage() {
                           border: 'none', cursor: 'pointer', fontSize: 10,
                           display: 'flex', alignItems: 'center', justifyContent: 'center',
                         }}
-                        title="Sil"
+                        title={tx("Sil")}
                       >
                         ×
                       </button>
@@ -1041,7 +1046,7 @@ export default function PreplargeVideoGeneratorPage() {
             <div className="s-card" style={{ padding: 24, marginBottom: 16 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
                 <div>
-                  <div style={{ fontSize: 16, fontWeight: 700 }}>Sahne Planı</div>
+                  <div style={{ fontSize: 16, fontWeight: 700 }}><StaticText text={"Sahne Planı"} /></div>
                   <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
                     {scenePlan.scenes.length} {t('preplarge.scenes')} · {scenePlan.totalDuration}s {t('preplarge.duration')}
                   </div>
@@ -1071,7 +1076,7 @@ export default function PreplargeVideoGeneratorPage() {
                               color: i === 0 ? 'var(--border)' : 'var(--text-muted)', fontSize: 10, padding: 0,
                               display: 'flex', alignItems: 'center', justifyContent: 'center',
                             }}
-                            title="Yukarı taşı"
+                            title={tx("Yukarı taşı")}
                           >▲</button>
                           <button
                             onClick={() => moveScene(i, 1)}
@@ -1082,11 +1087,11 @@ export default function PreplargeVideoGeneratorPage() {
                               color: i === scenePlan.scenes.length - 1 ? 'var(--border)' : 'var(--text-muted)', fontSize: 10, padding: 0,
                               display: 'flex', alignItems: 'center', justifyContent: 'center',
                             }}
-                            title="Aşağı taşı"
+                            title={tx("Aşağı taşı")}
                           >▼</button>
                         </div>
 
-                        <span style={{ fontWeight: 700, fontSize: 13 }}>Sahne {i + 1}</span>
+                        <span style={{ fontWeight: 700, fontSize: 13 }}><StaticText text="Sahne" />{' '}{i + 1}</span>
 
                         {/* Editable duration */}
                         {editingDuration === i ? (
@@ -1107,7 +1112,7 @@ export default function PreplargeVideoGeneratorPage() {
                         ) : (
                           <button
                             onClick={() => setEditingDuration(i)}
-                            title="Süreyi düzenle"
+                            title={tx("Süreyi düzenle")}
                             style={{
                               fontSize: 11, color: 'var(--text-muted)', background: 'var(--surface)', padding: '2px 8px',
                               borderRadius: 20, border: '1px solid var(--border)', cursor: 'pointer',
@@ -1123,7 +1128,7 @@ export default function PreplargeVideoGeneratorPage() {
                         {scenePlan.scenes.length > 1 && (
                           <button
                             onClick={() => deleteScene(i)}
-                            title="Sahneyi sil"
+                            title={tx("Sahneyi sil")}
                             style={{
                               width: 24, height: 24, borderRadius: 6, border: 'none', cursor: 'pointer',
                               background: 'transparent', color: 'var(--text-muted)', fontSize: 14,
@@ -1150,7 +1155,7 @@ export default function PreplargeVideoGeneratorPage() {
                       <div style={{ display: 'flex', justifyContent: 'center', padding: '2px 0' }}>
                         <button
                           onClick={() => mergeScenes(i)}
-                          title={`Sahne ${i + 1} ve ${i + 2}'yi birleştir`}
+                          title={`${tx('Sahne')} ${i + 1} ${tx('ve')} ${i + 2} ${tx('birleştir')}`}
                           style={{
                             fontSize: 10, color: 'var(--text-muted)', background: 'transparent', border: '1px dashed var(--border)',
                             borderRadius: 6, padding: '2px 10px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4,
@@ -1158,8 +1163,7 @@ export default function PreplargeVideoGeneratorPage() {
                           onMouseEnter={e => { e.currentTarget.style.borderColor = 'var(--accent)'; e.currentTarget.style.color = 'var(--accent)'; }}
                           onMouseLeave={e => { e.currentTarget.style.borderColor = 'var(--border)'; e.currentTarget.style.color = 'var(--text-muted)'; }}
                         >
-                          ⟷ Birleştir
-                        </button>
+                          <StaticText text={"⟷ Birleştir"} /></button>
                       </div>
                     )}
                   </div>
@@ -1168,17 +1172,17 @@ export default function PreplargeVideoGeneratorPage() {
 
               {scenePlan.musicSuggestion && (
                 <div style={{ marginTop: 12, fontSize: 12, color: 'var(--text-muted)', padding: '8px 12px', background: 'var(--bg)', borderRadius: 8, border: '1px solid var(--border)' }}>
-                  🎵 <strong>Müzik:</strong> {scenePlan.musicSuggestion}
+                  🎵 <strong><StaticText text={"Müzik:"} /></strong> {scenePlan.musicSuggestion}
                 </div>
               )}
             </div>
 
             {/* ─── Model Selection (compact) ─── */}
             <div className="s-card" style={{ padding: 24, marginBottom: 16 }}>
-              <div style={{ fontSize: 16, fontWeight: 700, marginBottom: 14 }}>Model Seçimi</div>
+              <div style={{ fontSize: 16, fontWeight: 700, marginBottom: 14 }}><StaticText text={"Model Seçimi"} /></div>
 
               <div style={{ marginBottom: 14 }}>
-                <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6, color: 'var(--text-muted)' }}>Görsel</div>
+                <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6, color: 'var(--text-muted)' }}><StaticText text={"Görsel"} /></div>
                 <div className="flex gap-2 flex-wrap">
                   {IMAGE_MODELS.map(m => {
                     const sel = selectedImageModel.id === m.id;
@@ -1187,9 +1191,9 @@ export default function PreplargeVideoGeneratorPage() {
                         key={m.id}
                         onClick={() => {
                           setSelectedImageModel(m);
-                          if (scenePlan) setCostEstimate(estimateCost(scenePlan.scenes.length, scenePlan.totalDuration, m, selectedVideoModel));
+                          if (scenePlan) setCostEstimate(estimateCost(scenePlan.scenes.length, scenePlan.totalDuration, m, selectedVideoModel, tx));
                         }}
-                        title={`${m.provider} · ${m.quality}`}
+                        title={`${m.provider} · ${tx(m.quality)}`}
                         style={{
                           padding: '6px 12px', borderRadius: 8, cursor: 'pointer', fontSize: 12,
                           border: sel ? '2px solid var(--accent)' : '1px solid var(--border)',
@@ -1207,7 +1211,7 @@ export default function PreplargeVideoGeneratorPage() {
               </div>
 
               <div>
-                <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6, color: 'var(--text-muted)' }}>Video</div>
+                <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6, color: 'var(--text-muted)' }}><StaticText text={"Video"} /></div>
                 <div className="flex gap-2 flex-wrap">
                   {VIDEO_MODELS.map(m => {
                     const sel = selectedVideoModel.id === m.id;
@@ -1216,9 +1220,9 @@ export default function PreplargeVideoGeneratorPage() {
                         key={m.id}
                         onClick={() => {
                           setSelectedVideoModel(m);
-                          if (scenePlan) setCostEstimate(estimateCost(scenePlan.scenes.length, scenePlan.totalDuration, selectedImageModel, m));
+                          if (scenePlan) setCostEstimate(estimateCost(scenePlan.scenes.length, scenePlan.totalDuration, selectedImageModel, m, tx));
                         }}
-                        title={`${m.provider} · ${m.quality}`}
+                        title={`${m.provider} · ${tx(m.quality)}`}
                         style={{
                           padding: '6px 12px', borderRadius: 8, cursor: 'pointer', fontSize: 12,
                           border: sel ? '2px solid var(--accent)' : '1px solid var(--border)',
@@ -1228,7 +1232,7 @@ export default function PreplargeVideoGeneratorPage() {
                         }}
                       >
                         <span>{m.name}</span>
-                        {m.badge && <span style={{ fontSize: 9, padding: '1px 5px', borderRadius: 6, background: 'rgba(16,185,129,0.15)', color: '#10b981', fontWeight: 600 }}>{m.badge}</span>}
+                        {m.badge && <span style={{ fontSize: 9, padding: '1px 5px', borderRadius: 6, background: 'rgba(16,185,129,0.15)', color: '#10b981', fontWeight: 600 }}>{tx(m.badge)}</span>}
                         <span style={{ fontSize: 10, color: sel ? 'var(--accent)' : 'var(--text-muted)', fontWeight: 600 }}>{m.costLabel}</span>
                       </button>
                     );
@@ -1236,7 +1240,7 @@ export default function PreplargeVideoGeneratorPage() {
                 </div>
                 {selectedVideoModel.id === 'grok-muapi' && (
                   <div style={{ marginTop: 8, display: 'flex', gap: 6, alignItems: 'center' }}>
-                    <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)' }}>Çözünürlük:</span>
+                    <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)' }}><StaticText text={"Çözünürlük:"} /></span>
                     {[{ v: '480p', cost: '$0.025/s' }, { v: '720p', cost: '$0.05/s' }].map(r => (
                       <button
                         key={r.v}
@@ -1267,7 +1271,7 @@ export default function PreplargeVideoGeneratorPage() {
                 ))}
               </div>
               <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontSize: 14, fontWeight: 600 }}>Toplam</span>
+                <span style={{ fontSize: 14, fontWeight: 600 }}><StaticText text={"Toplam"} /></span>
                 <span style={{ fontSize: 20, fontWeight: 700, color: 'var(--accent)' }}>
                   ${costEstimate.total.toFixed(2)}
                 </span>
@@ -1331,7 +1335,7 @@ export default function PreplargeVideoGeneratorPage() {
 
             {scenePlan && (
               <div className="s-card" style={{ padding: 24, marginBottom: 16 }}>
-                <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 12 }}>Sahne Detayları</div>
+                <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 12 }}><StaticText text={"Sahne Detayları"} /></div>
                 <div className="flex gap-3 flex-wrap">
                   {scenePlan.scenes.map((scene, i) => (
                     <div key={i} style={{ width: format === '9:16' ? 80 : 120, textAlign: 'center' }}>

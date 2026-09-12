@@ -49,12 +49,20 @@ interface MuApiModelSpec {
   buildBody(p: BuildBodyParams & { resolution?: string }): Record<string, unknown>;
 }
 
+interface GoogleModelSpec {
+  provider: 'google';
+  googleModel: string;      // e.g. veo-3.1-fast-generate-preview
+  hasAudio: boolean;
+  defaultResolution: string;
+  buildBody(p: BuildBodyParams & { imageBase64?: string; imageMimeType?: string }): Record<string, unknown>;
+}
+
 interface StubModelSpec {
   provider: 'stub';
   errorMsg: string;
 }
 
-type ModelSpec = FalModelSpec | ReplicateModelSpec | MuApiModelSpec | StubModelSpec;
+type ModelSpec = FalModelSpec | ReplicateModelSpec | MuApiModelSpec | GoogleModelSpec | StubModelSpec;
 
 const MODEL_CATALOG: Record<string, ModelSpec> = {
   'seedance-2': {
@@ -204,6 +212,34 @@ const MODEL_CATALOG: Record<string, ModelSpec> = {
         prompt,
         ...(imageUrl ? { image_url: imageUrl } : {}),
         duration: Math.min(Math.max(Math.round(durationSec), 3), 10),
+      };
+    },
+  },
+  'veo-3.1-fast': {
+    provider: 'google',
+    googleModel: 'veo-3.1-fast-generate-preview',
+    hasAudio: true,
+    defaultResolution: '720p',
+    buildBody({ prompt, durationSec, aspectRatio, imageBase64, imageMimeType }) {
+      const duration = [4, 6, 8].includes(Math.round(durationSec))
+        ? Math.round(durationSec)
+        : (durationSec >= 7 ? 8 : durationSec >= 5 ? 6 : 4);
+      const instance: Record<string, unknown> = { prompt };
+      if (imageBase64) {
+        // Gemini API renamed `imageBytes` → `bytesBase64Encoded`.
+        instance.image = {
+          bytesBase64Encoded: imageBase64,
+          mimeType: imageMimeType ?? 'image/jpeg',
+        };
+      }
+      // Veo 3.1 fast: audio is baked automatically, no toggle. `personGeneration`
+      // and `sampleCount` also removed — Google rejects them in the current API.
+      return {
+        instances: [instance],
+        parameters: {
+          aspectRatio: aspectRatio === '9:16' ? '9:16' : '16:9',
+          durationSeconds: duration,
+        },
       };
     },
   },
@@ -369,6 +405,77 @@ export async function POST(req: NextRequest) {
     });
   }
 
+  // ── Google Veo provider ───────────────────────────────────────────────────
+  if (spec.provider === 'google') {
+    const googleKey = settings['gemini_api_key'] || settings['google_api_key'];
+    if (!googleKey) {
+      return NextResponse.json({
+        error: 'Gemini API key not set. Go to Settings → AI API Keys → Gemini API Key (get one at aistudio.google.com/apikey).',
+      }, { status: 400 });
+    }
+
+    // Fetch composite image and convert to base64 for Veo's image-to-video
+    let imageBase64: string | undefined;
+    let imageMimeType: string | undefined;
+    if (compositeImageUrl) {
+      try {
+        const imgRes = await fetch(compositeImageUrl);
+        if (!imgRes.ok) throw new Error(`HTTP ${imgRes.status}`);
+        const buf = await imgRes.arrayBuffer();
+        imageBase64 = Buffer.from(buf).toString('base64');
+        imageMimeType = imgRes.headers.get('content-type') || 'image/jpeg';
+      } catch (e: any) {
+        return NextResponse.json({
+          error: `Failed to fetch composite image for Veo: ${e.message}`,
+        }, { status: 500 });
+      }
+    }
+
+    const body = spec.buildBody({
+      prompt: videoPrompt,
+      durationSec,
+      aspectRatio: aspectRatio ?? '9:16',
+      generateAudio: generateAudio !== false,
+      imageBase64,
+      imageMimeType,
+    });
+
+    const submitRaw = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${spec.googleModel}:predictLongRunning`,
+      {
+        method: 'POST',
+        headers: {
+          'x-goog-api-key': googleKey,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      }
+    ).catch(e => { throw new Error(`Google Veo submit network error: ${e.message}`); });
+
+    const submit = await readResponse(submitRaw);
+    if (!submit.ok || !submit.data) {
+      return NextResponse.json({
+        error: `Google Veo submit failed (HTTP ${submit.status}): ${submit.text.slice(0, 300)}`,
+      }, { status: 500 });
+    }
+
+    const operationName = submit.data['name'] as string | undefined;
+    if (!operationName) {
+      return NextResponse.json({
+        error: `No operation name from Google Veo: ${submit.text.slice(0, 300)}`,
+      }, { status: 500 });
+    }
+
+    return NextResponse.json({
+      requestId: operationName,
+      provider: 'google',
+      model: spec.googleModel,
+      videoModel,
+      resolution: spec.defaultResolution,
+      status: 'IN_QUEUE',
+    });
+  }
+
   // ── fal.ai provider ───────────────────────────────────────────────────────
   const apiKey = settings['fal_api_key'];
   if (!apiKey) {
@@ -403,6 +510,44 @@ export async function POST(req: NextRequest) {
   }).catch(e => { throw new Error(`fal.ai submit network error: ${e.message}`); });
 
   const submit = await readResponse(submitRaw);
+
+  // Content-policy fallback: Seedance 2.0 rejects images of real human faces.
+  // Retry with Kling 1.6 Standard (image-to-video, no face restriction) using the same image.
+  if (submit.status === 422 && hasImage && submit.text.includes('content_policy_violation')) {
+    const fallbackSpec = MODEL_CATALOG['kling-1.6-std'] as FalModelSpec;
+    const fallbackBody = fallbackSpec.buildBody({
+      prompt: videoPrompt,
+      imageUrl: compositeImageUrl,
+      durationSec,
+      generateAudio: generateAudio !== false,
+      aspectRatio: aspectRatio ?? '9:16',
+    });
+    const retryRaw = await fetch(`${FAL_QUEUE}/${fallbackSpec.falImageId}`, {
+      method: 'POST',
+      headers: falHeaders,
+      body: JSON.stringify(fallbackBody),
+    }).catch(e => { throw new Error(`fal.ai fallback network error: ${e.message}`); });
+    const retry = await readResponse(retryRaw);
+    if (retry.ok && retry.data) {
+      const retryId = retry.data['request_id'] as string | undefined;
+      if (retryId) {
+        return NextResponse.json({
+          requestId: retryId,
+          statusUrl: retry.data['status_url'],
+          responseUrl: retry.data['response_url'],
+          model: fallbackSpec.falImageId,
+          videoModel: 'kling-1.6-std',
+          resolution: fallbackSpec.defaultResolution,
+          status: 'IN_QUEUE',
+          warning: 'Seedance 2.0 rejected avatar face — switched to Kling 1.6 Standard (image-to-video)',
+        });
+      }
+    }
+    return NextResponse.json({
+      error: `Avatar image rejected by Seedance 2.0 content policy. Kling fallback also failed: ${retry.text?.slice(0, 200) ?? 'unknown'}`,
+    }, { status: 422 });
+  }
+
   if (!submit.ok || !submit.data) {
     return NextResponse.json({
       error: `fal.ai submit failed (HTTP ${submit.status}): ${submit.text.slice(0, 300)}`,
@@ -526,6 +671,98 @@ export async function GET(req: NextRequest) {
     }
 
     return NextResponse.json({ status: muStatus === 'processing' ? 'IN_PROGRESS' : 'IN_QUEUE' });
+  }
+
+  // ── Google Veo polling ────────────────────────────────────────────────────
+  if (provider === 'google') {
+    const googleKey = settings['gemini_api_key'] || settings['google_api_key'];
+    if (!googleKey) return NextResponse.json({ error: 'Gemini API key not set' }, { status: 400 });
+
+    // requestId here is the full operation name (e.g. "models/veo-.../operations/abc")
+    const opRaw = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/${requestId}`,
+      { headers: { 'x-goog-api-key': googleKey } }
+    ).catch(e => { throw new Error(`Google Veo poll network error: ${e.message}`); });
+
+    const op = await readResponse(opRaw);
+    if (!op.ok || !op.data) {
+      return NextResponse.json({
+        status: 'FAILED',
+        error: `Google Veo poll failed (HTTP ${op.status}): ${op.text.slice(0, 300)}`,
+      });
+    }
+
+    const opError = op.data['error'] as Record<string, unknown> | undefined;
+    if (opError) {
+      const msg = (opError['message'] as string) ?? JSON.stringify(opError);
+      return NextResponse.json({ status: 'FAILED', error: `Google Veo error: ${msg}` });
+    }
+
+    const done = op.data['done'] === true;
+    if (!done) return NextResponse.json({ status: 'IN_PROGRESS' });
+
+    // Done — dig out the video URI
+    const opResponse = op.data['response'] as Record<string, unknown> | undefined;
+    const generateVideoResponse = opResponse?.['generateVideoResponse'] as Record<string, unknown> | undefined;
+    const samples = generateVideoResponse?.['generatedSamples'] as Array<Record<string, unknown>> | undefined;
+    const firstVideo = samples?.[0]?.['video'] as Record<string, unknown> | undefined;
+    const videoUri = (firstVideo?.['uri'] as string | undefined)
+                  ?? (firstVideo?.['url'] as string | undefined);
+
+    if (!videoUri) {
+      return NextResponse.json({
+        status: 'FAILED',
+        error: `No video URI in Veo response: ${op.text.slice(0, 400)}`,
+      });
+    }
+
+    // Veo's URI requires the API key to download. Download server-side, upload
+    // to Cloudinary so the browser can play it without exposing the API key.
+    const cloudName = settings['cloudinary_cloud_name'];
+    const cldApiKey = settings['cloudinary_api_key'];
+    const cldApiSecret = settings['cloudinary_api_secret'];
+
+    if (!cloudName || !cldApiKey || !cldApiSecret) {
+      return NextResponse.json({
+        status: 'FAILED',
+        error: 'Veo generated a video but Cloudinary is not configured. Add Cloudinary credentials in Settings so we can rehost the video.',
+      });
+    }
+
+    try {
+      const dlUrl = videoUri.includes('?') ? `${videoUri}&key=${googleKey}` : `${videoUri}?key=${googleKey}`;
+      const dl = await fetch(dlUrl);
+      if (!dl.ok) throw new Error(`download HTTP ${dl.status}`);
+      const videoBuf = Buffer.from(await dl.arrayBuffer());
+
+      const timestamp = Math.round(Date.now() / 1000);
+      const folder = 'veo-generations';
+      const paramsToSign = `folder=${folder}&timestamp=${timestamp}`;
+      const signature = (await import('crypto')).createHash('sha1').update(paramsToSign + cldApiSecret).digest('hex');
+
+      const form = new FormData();
+      form.append('file', new Blob([new Uint8Array(videoBuf)], { type: 'video/mp4' }), 'veo.mp4');
+      form.append('api_key', cldApiKey);
+      form.append('timestamp', String(timestamp));
+      form.append('signature', signature);
+      form.append('folder', folder);
+
+      const cldRaw = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/video/upload`, {
+        method: 'POST',
+        body: form,
+      });
+      const cld = await readResponse(cldRaw);
+      const secureUrl = cld.data?.['secure_url'] as string | undefined;
+      if (!secureUrl) throw new Error(`Cloudinary upload failed: ${cld.text.slice(0, 200)}`);
+
+      await logFalUsage(videoModel, durationSec, resolution);
+      return NextResponse.json({ status: 'COMPLETED', videoUrl: secureUrl });
+    } catch (e: any) {
+      return NextResponse.json({
+        status: 'FAILED',
+        error: `Failed to rehost Veo video to Cloudinary: ${e.message}`,
+      });
+    }
   }
 
   // ── fal.ai polling ────────────────────────────────────────────────────────

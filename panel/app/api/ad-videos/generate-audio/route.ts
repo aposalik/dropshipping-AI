@@ -46,7 +46,7 @@ export async function POST(req: NextRequest) {
     const arrayBuffer = await res.arrayBuffer();
     const b64 = Buffer.from(arrayBuffer).toString('base64');
 
-    await logUsage('openai', 'tts-generated', { tokensIn: script.length, tokensOut: 0 });
+    await logUsage('elevenlabs', 'tts-generated', { chars: script.length });
     return NextResponse.json({ audioBase64: `data:audio/mpeg;base64,${b64}` });
   } catch (e: unknown) {
     return NextResponse.json(

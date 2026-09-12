@@ -5,17 +5,19 @@ import { logUsage } from '@/lib/usage';
 
 const ANALYZE_PROMPT = (
   url: string,
-  productData?: { title: string; image: string | null; price: string; storeDomain: string; description?: string | null } | null,
+  productData?: { title: string; image: string | null; price: string; storeDomain: string; description?: string | null; productType?: string | null; tags?: string | null } | null,
 ) => `You are a performance marketing expert and creative director for dropshipping ad videos.
 
 ${productData
   ? `Analyze this Shopify product:
 Title: ${productData.title}
+${productData.productType ? `Product Type / Category: ${productData.productType}` : ''}
+${productData.tags ? `Tags: ${productData.tags}` : ''}
 Price: $${productData.price}
 Store: ${productData.storeDomain}
 Product URL: ${url}
-${productData.image ? `Main Image: ${productData.image}` : ''}
-${productData.description ? `Product Description:\n${productData.description}` : ''}`
+${productData.description ? `Product Description:\n${productData.description}` : ''}
+${productData.image ? `(The product's real image is attached below — look at it to determine what the product physically is and where/how it is applied.)` : ''}`
   : `Analyze this product URL: ${url}`
 }
 
@@ -30,7 +32,11 @@ Your job:
    - Solve a specific real pain point tied to actual usage
    - Feel native to social media and realistic to scale
 
-CRITICAL RULE: Every angle must show the product being used exactly as it is designed to be used. If it is a grooming brush for pets — show it being used ON the pet. If it is a skincare serum — show it applied to skin. Never drift to adjacent pain points that misrepresent how the product works.
+CRITICAL GROUNDING RULES — these prevent the #1 failure of this system (describing the wrong application area):
+- Determine the application area (body part, surface, target) ONLY from the attached image, Product Type/Category, Tags, and Description. NEVER guess it from the title alone.
+- If the product is for the BODY, do not say hair/face; if for hair, do not say skin; etc. Match the exact area stated or clearly visible.
+- If the correct application area is genuinely unclear from the provided data, keep the language GENERIC ("apply as directed", "use on the target area") and DO NOT invent a specific body part or surface. Inventing a wrong area is far worse than staying generic.
+- Every angle must show the product being used exactly as it is designed to be used. If it is a grooming brush for pets — show it being used ON the pet. If it is a skincare serum — show it applied to skin. Never drift to adjacent pain points that misrepresent how the product works.
 
 For each angle, provide ALL 8 fields listed in the JSON structure below.
 
@@ -67,6 +73,29 @@ function extractText(content: ClaudeBlock[] | undefined): string {
   return block.text;
 }
 
+// Fetch the product image and return a Claude vision block so the model can
+// actually SEE what the product is and where it is applied. Grounding the
+// application area in the image is the main defense against the wrong-body-area
+// hallucination. Returns null on any failure so analysis still proceeds text-only.
+async function imageBlock(imageUrl: string | null | undefined): Promise<Record<string, unknown> | null> {
+  if (!imageUrl || !/^https?:\/\//.test(imageUrl)) return null;
+  try {
+    const res = await fetch(imageUrl, { signal: AbortSignal.timeout(8000) });
+    if (!res.ok) return null;
+    const contentType = (res.headers.get('content-type') || '').split(';')[0].trim();
+    const allowed = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+    const mediaType = allowed.includes(contentType) ? contentType : 'image/jpeg';
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length === 0 || buf.length > 4_500_000) return null; // Claude ~5MB base64 limit
+    return {
+      type: 'image',
+      source: { type: 'base64', media_type: mediaType, data: buf.toString('base64') },
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function POST(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -85,7 +114,7 @@ export async function POST(req: NextRequest) {
       const jsonUrl = url.replace(/\?.*$/, '') + '.json';
       const shopRes = await fetch(jsonUrl, { headers: { 'Accept': 'application/json' }, signal: AbortSignal.timeout(5000) });
       if (shopRes.ok) {
-        const shopData = await shopRes.json() as { product?: { title?: string; body_html?: string; images?: { src: string }[]; variants?: { price: string }[] } };
+        const shopData = await shopRes.json() as { product?: { title?: string; body_html?: string; product_type?: string; tags?: string; images?: { src: string }[]; variants?: { price: string }[] } };
         if (shopData.product) {
           const p = shopData.product;
           productData = {
@@ -94,6 +123,8 @@ export async function POST(req: NextRequest) {
             price: p.variants?.[0]?.price ?? '0',
             storeDomain: new URL(url).hostname,
             description: p.body_html ?? null,
+            productType: p.product_type ?? null,
+            tags: p.tags ?? null,
           };
         }
       }
@@ -103,6 +134,14 @@ export async function POST(req: NextRequest) {
   }
 
   try {
+    // Build a multimodal message: the grounding text plus the product image
+    // (when available) so Claude can see the actual product and application area.
+    const promptText = ANALYZE_PROMPT(url, productData ?? null);
+    const img = await imageBlock(productData?.image ?? null);
+    const content: Array<Record<string, unknown>> = img
+      ? [{ type: 'text', text: promptText }, img]
+      : [{ type: 'text', text: promptText }];
+
     const res = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: {
@@ -114,7 +153,7 @@ export async function POST(req: NextRequest) {
         model: 'claude-sonnet-5',
         max_tokens: 2048,
         temperature: 1,
-        messages: [{ role: 'user', content: ANALYZE_PROMPT(url, productData ?? null) }],
+        messages: [{ role: 'user', content }],
       }),
     });
 

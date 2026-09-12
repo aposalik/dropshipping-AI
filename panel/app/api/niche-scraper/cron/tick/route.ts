@@ -5,8 +5,13 @@ import { startRun, checkRun, readDataset } from '@/lib/ad-sources/apify';
 import { buildAdLibraryUrl, type CountryCode } from '@/lib/ad-sources/types';
 import {
   analyzeAds, MAX_ADS_PASS1, DATASET_READ_LIMIT,
-  META_AD_SEARCH_TERMS, type MetaProduct,
+  META_AD_SEARCH_TERMS, hookQueries, dayIndex, type MetaProduct,
 } from '@/lib/niche-analyze';
+import {
+  TIKTOK_DEFAULT_ITEMS, splitTikTokBudget, tiktokHookQueries, startTikTokPass,
+  checkTikTokRun, readTikTokDataset, qualifyTikTokVideos, analyzeTikTokVideos, crossrefPlatforms,
+  type MergedProduct,
+} from '@/lib/tiktok-analyze';
 import { localizeQueries, type LocalizedTerms } from '@/lib/localize';
 import {
   scanCountry, buildScan, TARGET_COUNTRIES,
@@ -49,10 +54,17 @@ const DISCOVER_TIMEOUT_MS = 12 * 60 * 1000;
    discards a country we already paid for. */
 const STEP_BUDGET_MS = 42_000;
 
+/* The nightly job runs TikTok SINGLE-pass (hooks only — there is no
+   seed-mining step in the state machine), so the whole default budget
+   goes to Pass 1. Derived from the same splitter the manual flow uses so
+   the two can never drift apart. */
+const CRON_TIKTOK_ITEMS = splitTikTokBudget(TIKTOK_DEFAULT_ITEMS, false).pass1;
+
 interface JobPayload {
-  /* Trimmed products. The full MetaProduct is persisted so the morning
-     review and the pool handoff have every field the manual flow has. */
-  products?: MetaProduct[];
+  /* Trimmed products. The full MergedProduct is persisted so the morning
+     review and the pool handoff have every field the manual flow has —
+     including `platform`, which says which list the row belongs to. */
+  products?: MergedProduct[];
   terms?: LocalizedTerms;
   /* Verdicts accumulate here, keyed by product index. */
   verdicts?: Record<string, CountryVerdict[]>;
@@ -62,6 +74,26 @@ interface JobPayload {
   startedAt?: number;
   skippedSeen?: number;
   note?: string;
+  /* ── TikTok leg ──────────────────────────────────────────────
+     Kept in the payload rather than in AutoJob columns because the row
+     already carries exactly one apify_run_id/dataset_id pair and that
+     pair belongs to the Meta run the watchdog and timeout logic key
+     off. A second set of columns for a leg that is allowed to fail
+     would be schema churn for no gain. */
+  ttRunId?: string;
+  ttDatasetId?: string;
+  ttStartedAt?: number;
+  ttNote?: string;
+  ttProductGate?: {
+    qualified: number;
+    rejected: Record<string, number>;
+  };
+  /* Meta products parked between discover_analyze and tiktok_crossref.
+     `products` stays the FINAL (cross-referenced, deduped, sliced) list
+     every later step reads; each row carries `platform`, so finalize can
+     split the night back into a Facebook list and a TikTok list without
+     any later step needing to know how they were selected. */
+  fbProducts?: MetaProduct[];
 }
 
 function readPayload(job: AutoJob): JobPayload {
@@ -77,7 +109,13 @@ async function savePayload(id: number, p: JobPayload, patch: Partial<AutoJob> = 
 
 async function stepDiscoverStart(job: AutoJob, p: JobPayload) {
   const nicheKey = job.niche.toLowerCase();
-  const terms = (META_AD_SEARCH_TERMS[nicheKey] ?? META_AD_SEARCH_TERMS.all).slice(0, 6);
+  /* Rotate which phrase represents each hook category. run_date is the
+     rotation index, so consecutive nights sweep all phrases per category
+     instead of re-buying one night's searches forever. Derived through
+     the shared dayIndex() so the Ad Library and TikTok legs of this job
+     rotate on exactly the same integer. */
+  const rotation = dayIndex(job.run_date);
+  const terms = (META_AD_SEARCH_TERMS[nicheKey] ?? hookQueries(rotation)).slice(0, 6);
   const urls = terms.map(t => buildAdLibraryUrl(t, job.source_country));
 
   /* MAX_ADS_PASS1 is the brief's "max 1000 ads". It is passed through
@@ -85,6 +123,20 @@ async function stepDiscoverStart(job: AutoJob, p: JobPayload) {
      the actor has no max_ads field and an unfenced run bills until the
      account balance is gone. */
   const run = await startRun(urls, MAX_ADS_PASS1);
+
+  /* TikTok starts here so both actors run against the wall clock in
+     parallel; by the time the Meta dataset is analysed the TikTok one is
+     usually finished too. A start failure is recorded and the night
+     continues Meta-only — the second source is an enrichment, never a
+     precondition. */
+  try {
+    const tt = await startTikTokPass(tiktokHookQueries(rotation, job.niche), CRON_TIKTOK_ITEMS);
+    p.ttRunId = tt.jobId;
+    p.ttDatasetId = tt.datasetId;
+    p.ttStartedAt = Date.now();
+  } catch (e) {
+    p.ttNote = `TikTok start failed: ${(e as Error).message}`;
+  }
 
   p.startedAt = Date.now();
   await savePayload(job.id, p, {
@@ -137,13 +189,86 @@ async function stepDiscoverAnalyze(job: AutoJob, p: JobPayload) {
      treats it as optional and the collationDelta simply reads null. */
   const { products } = await analyzeAds(ads, job.source_country);
 
-  /* Rank by the scraper's own score, then drop anything already
-     reviewed. Dedup runs AFTER ranking so a night that finds ten
-     repeats still surfaces the eleventh-best fresh product rather than
-     returning an empty page. */
-  const ranked = [...products].sort((a, b) => b.score - a.score);
-  const { fresh, skipped } = await filterSeen(ranked);
-  const picked = fresh.slice(0, PRODUCTS_PER_JOB);
+  /* Parked, not picked. Selection waits until the TikTok leg is in,
+     because the night's quota is split between the two platforms — a
+     Meta-only pick made now would spend the whole quota on Facebook. */
+  p.fbProducts = products;
+  await savePayload(job.id, p, { step: 'tiktok_crossref', status: 'running', attempts: 0 });
+}
+
+/* Waits out the TikTok run, cross-references both lists, then does the
+   selection, dedup and budget gate for whatever came back. Reached on
+   every night, including ones where TikTok never started — with no
+   TikTok products `crossrefPlatforms` returns the Meta list tagged
+   [FB only] and an empty TikTok list. */
+async function stepTikTokCrossref(job: AutoJob, p: JobPayload) {
+  const fb = p.fbProducts ?? [];
+  let tt: ReturnType<typeof analyzeTikTokVideos>['products'] = [];
+
+  if (p.ttRunId) {
+    const status = await checkTikTokRun(p.ttRunId);
+    const expired = p.ttStartedAt !== undefined
+      && Date.now() - p.ttStartedAt > DISCOVER_TIMEOUT_MS;
+
+    if (!status.done && !status.failed && !expired) {
+      /* Still running. Touch and come back — never block the 55s cap on
+         a second actor. */
+      await advance(job.id, { status: 'running' });
+      return;
+    }
+
+    if (status.failed || expired) {
+      p.ttNote = `TikTok run ${p.ttRunId} ${expired ? 'timed out' : `ended as ${status.raw}`}`;
+    } else {
+      try {
+        const videos = await readTikTokDataset(
+          status.datasetId || p.ttDatasetId || '', CRON_TIKTOK_ITEMS,
+        );
+        const qualification = await qualifyTikTokVideos(videos);
+        const analyzed = analyzeTikTokVideos(qualification.videos);
+        tt = analyzed.products;
+        p.ttProductGate = {
+          qualified: qualification.videos.length,
+          rejected: qualification.rejected,
+        };
+        p.apifyAds = (p.apifyAds ?? 0) + videos.length;
+      } catch (e) {
+        /* Includes ActorHealthError. A broken TikTok actor degrades the
+           night to Meta-only; it does not fail the job. */
+        p.ttNote = `TikTok analysis skipped: ${(e as Error).message}`;
+      }
+    }
+  }
+
+  const { facebook, tiktok } = crossrefPlatforms(fb, tt);
+  delete p.fbProducts;   // consumed; keeps the payload row small
+
+  /* Both lists arrive ranked by their own table. Dedup runs AFTER that
+     ranking, so a night that finds ten repeats still surfaces the
+     eleventh-best fresh product rather than returning an empty page —
+     and it runs per list, because one shared pass would let Facebook's
+     repeats eat TikTok's share of the night. */
+  const [fbSeen, ttSeen] = await Promise.all([filterSeen(facebook), filterSeen(tiktok)]);
+  const skipped = fbSeen.skipped + ttSeen.skipped;
+
+  /* Half the quota to each platform, with anything the other side
+     cannot fill handed over. A fixed half would turn a failed TikTok
+     run into a five-product night; a shared top-10 would rank an ad
+     score against a plays score, which is the comparison this whole
+     change exists to stop making. */
+  const half = Math.floor(PRODUCTS_PER_JOB / 2);
+  const fbPick = fbSeen.fresh.slice(0, Math.max(half, PRODUCTS_PER_JOB - ttSeen.fresh.length));
+  const ttPick = ttSeen.fresh.slice(0, PRODUCTS_PER_JOB - fbPick.length);
+
+  /* One market scan per PRODUCT, not per row. A cross-validated product
+     belongs in both lists, but scanning it twice buys the same five
+     Apify runs twice — and the Facebook row already carries the
+     [FB+TT ✓] badge and the TikTok metrics behind it. */
+  const fbIds = new Set(fbPick.map(x => x.id));
+  const picked = [
+    ...fbPick,
+    ...ttPick.filter(x => !x.pairId || !fbIds.has(x.pairId)),
+  ];
 
   p.products = picked;
   p.skippedSeen = skipped;
@@ -283,24 +408,42 @@ async function stepFinalize(job: AutoJob, p: JobPayload) {
     await markSeen(product.name, product.imageHash, 'shown');
   }
 
+  /* The rows go in flat, each carrying its own `platform` inside
+     product_json — that is what lets the morning review split the night
+     into a Facebook list and a TikTok list. Splitting here instead would
+     need a schema column for something the payload already states. */
   await advance(job.id, {
     step: 'finalize', status: 'done', attempts: 0,
     payload_json: JSON.stringify({
       apifyAds: totalAds, skippedSeen: p.skippedSeen ?? 0,
-      products: products.length, note: p.note,
+      products: products.length,
+      facebook: products.filter(x => (x.platform ?? 'facebook') === 'facebook').length,
+      tiktok: products.filter(x => x.platform === 'tiktok').length,
+      note: p.note,
     }),
   });
 }
 
 /* ═══ Dispatcher ══════════════════════════════════════════════════ */
 
-const STEPS: Record<Step, (j: AutoJob, p: JobPayload, deadline: number) => Promise<void>> = {
+type StepHandler = (j: AutoJob, p: JobPayload, deadline: number) => Promise<void>;
+
+const STEPS: Record<Step, StepHandler> = {
   discover_start:   (j, p) => stepDiscoverStart(j, p),
   discover_wait:    (j, p) => stepDiscoverWait(j, p),
   discover_analyze: (j, p) => stepDiscoverAnalyze(j, p),
+  tiktok_crossref:  (j, p) => stepTikTokCrossref(j, p),
   localize:         (j, p) => stepLocalize(j, p),
   scan:             stepScan,
   finalize:         (j, p) => stepFinalize(j, p),
+};
+
+/* Jobs already parked on the old step name when the rename deployed.
+   The step is a plain string in the DB, so without this a mid-flight row
+   dispatches to undefined and the night dies at the point where the
+   discovery run has already been paid for. */
+const LEGACY_STEPS: Record<string, StepHandler> = {
+  tiktok_merge: STEPS.tiktok_crossref,
 };
 
 /** Runs one step. Returns whether the chain should keep going. */
@@ -324,7 +467,9 @@ async function runOneStep(deadline: number): Promise<{ more: boolean; detail: st
   const step = job.step;
 
   try {
-    await STEPS[step](job, payload, deadline);
+    const handler = STEPS[step] ?? LEGACY_STEPS[step as string];
+    if (!handler) throw new Error(`unknown step '${step}'`);
+    await handler(job, payload, deadline);
   } catch (e) {
     await failJob(job, `${step}: ${(e as Error).message}`);
   }

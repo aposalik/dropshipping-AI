@@ -1,0 +1,61 @@
+{
+  "task": "Sellora Ad Manager Phase 4 — Funnel Diagnosis",
+  "completedSteps": [
+    "implemented deterministic tracking-first funnel diagnosis engine",
+    "centralized conservative stage samples, thresholds, precedence, severity, and confidence",
+    "added guarded funnel rates, evidence, reasons, and advice-only recommendations",
+    "separated diagnosis eligibility from scaling eligibility so incomplete advanced diagnostics never authorize scaling",
+    "added lazily bootstrapped additive daily account/campaign diagnosis persistence",
+    "added authenticated current/history GET and read-only evaluate POST API",
+    "integrated account and campaign diagnosis cards into Ad Manager",
+    "preserved unrelated TrendTrack work and excluded it from Phase 4 changes",
+    "completed tests, TypeScript, targeted ESLint, diff check, production build, and live Meta read-only verification"
+  ],
+  "outputFiles": [
+    "PLAN.md",
+    "panel/lib/funnel-diagnosis.ts",
+    "panel/lib/funnel-diagnosis-store.ts",
+    "panel/lib/tracking-health.ts",
+    "panel/lib/tracking-health-store.ts",
+    "panel/app/api/meta/funnel-diagnosis/route.ts",
+    "panel/app/(dashboard)/ad-manager/page.tsx",
+    "panel/tests/funnel-diagnosis.test.ts",
+    "panel/tests/funnel-diagnosis-store.test.ts",
+    "panel/tests/tracking-health.test.ts"
+  ],
+  "tests": {
+    "focused funnel and store tests": "PASS — 19/19",
+    "npm run test:meta": "PASS — 30/30",
+    "TypeScript --noEmit": "PASS",
+    "targeted ESLint": "PASS",
+    "git diff --check": "PASS",
+    "npm run build": "PASS — current combined local tree 107 routes/pages"
+  },
+  "liveChecks": {
+    "mode": "safe read-only, clean proxy environment",
+    "meta": "reachable; USD; 0 campaigns",
+    "pixelDataset": "Shopify Dataset connected by Salik; legacy adspixels endpoint still exposes 0 assets and is treated as unavailable evidence, not confirmed absence",
+    "phase4Verdict": "Zero delivery returns NOT_ENOUGH_DATA with advice-only monitoring and no action"
+  },
+  "thresholds": {
+    "creative": "1000 impressions; problem below 0.8% outbound/link CTR; healthy at 1.2%+",
+    "handoff": "30 clicks; problem below 65% click-to-LPV; healthy at 75%+",
+    "productPage": "50 LPVs; problem below 5% LPV-to-ATC; healthy at 8%+",
+    "checkoutStart": "10 ATCs; problem below 30% ATC-to-checkout; healthy at 40%+",
+    "checkoutComplete": "5 checkouts; problem below 25% checkout-to-purchase; healthy at 35%+",
+    "economics": "5 exactly attributed Shopify orders and READY reliable economics"
+  },
+  "safety": {
+    "mode": "ADVICE_ONLY",
+    "externalWrites": false,
+    "campaignMutations": false,
+    "spendingActions": false,
+    "pushMergeDeploy": false
+  },
+  "limitations": [
+    "Real campaign-level diagnosis awaits non-zero Meta delivery and funnel events.",
+    "Advanced CAPI diagnostics remain unavailable through the current API; they continue to block scaling but do not permanently disable low-risk advice when observable Meta/Shopify evidence becomes sufficient."
+  ],
+  "nextStep": "Phase 5 — Creative Testing Matrix",
+  "updatedAt": "2026-09-10T16:37:00Z"
+}

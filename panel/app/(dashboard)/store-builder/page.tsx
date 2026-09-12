@@ -1,7 +1,7 @@
 'use client';
 import { useState, useEffect, useRef } from 'react';
 import { PRESETS, checkPaletteContrast, type PaletteRoles } from '@/lib/palette';
-import { useTranslation } from '@/lib/i18n';
+import { useTranslation, StaticText } from '@/lib/i18n';
 import TopBar from '@/components/TopBar';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -28,6 +28,7 @@ interface BuildLog { id: number; step: string; level: string; message: string; c
 // ── Main Page ─────────────────────────────────────────────────────────────────
 
 export default function StoreBuilderPage() {
+  const { tx } = useTranslation();
   const [tab, setTab] = useState<'themes' | 'builds'>('themes');
   const { t } = useTranslation();
 
@@ -46,7 +47,7 @@ export default function StoreBuilderPage() {
             borderBottom: tab === t ? '2px solid var(--accent)' : '2px solid transparent',
             marginBottom: -1,
           }}>
-            {t === 'themes' ? '◫ Themes' : '▷ Builds'}
+            {t === 'themes' ? tx("◫ Themes") : tx("▷ Builds")}
           </button>
         ))}
       </div>
@@ -60,6 +61,7 @@ export default function StoreBuilderPage() {
 // ── Tab A: Themes ─────────────────────────────────────────────────────────────
 
 function ThemesTab() {
+  const { tx } = useTranslation();
   const [templates, setTemplates] = useState<Template[]>([]);
   const [uploading, setUploading] = useState(false);
   const [uploadMsg, setUploadMsg] = useState('');
@@ -73,7 +75,7 @@ function ThemesTab() {
   }
 
   async function upload(file: File) {
-    if (!file.name.endsWith('.zip')) { setUploadMsg('Must be a .zip file'); return; }
+    if (!file.name.endsWith('.zip')) { setUploadMsg(tx('Must be a .zip file')); return; }
     setUploading(true);
     setUploadMsg('Analyzing…');
     const fd = new FormData();
@@ -82,10 +84,10 @@ function ThemesTab() {
     const res = await fetch('/api/store-builder/templates', { method: 'POST', body: fd });
     const data = await res.json();
     if (res.ok) {
-      setUploadMsg(`Uploaded: ${data.name} (${data.section_count} sections)`);
+      setUploadMsg(`${tx('Uploaded:')} ${data.name} (${data.section_count} ${tx('sections')})`);
       await loadTemplates();
     } else {
-      setUploadMsg(`Error: ${data.error}`);
+      setUploadMsg(`${tx('Error:')} ${data.error}`);
     }
     setUploading(false);
   }
@@ -93,7 +95,7 @@ function ThemesTab() {
   return (
     <div style={{ display: 'grid', gridTemplateColumns: '340px 1fr', gap: 24, alignItems: 'start' }}>
       {/* Upload */}
-      <Card title="Upload Master Theme">
+      <Card title={tx("Upload Master Theme")}>
         <div
           onClick={() => fileRef.current?.click()}
           onDrop={e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) upload(f); }}
@@ -104,20 +106,19 @@ function ThemesTab() {
           }}
         >
           <div style={{ fontSize: 32, marginBottom: 8 }}>◫</div>
-          <div style={{ fontSize: 13, fontWeight: 600 }}>Drop master theme .zip here</div>
+          <div style={{ fontSize: 13, fontWeight: 600 }}><StaticText text={"Drop master theme .zip here"} /></div>
           <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
-            Must contain assets/template-spec.json
-          </div>
+            <StaticText text={"Must contain assets/template-spec.json"} /></div>
           <input ref={fileRef} type="file" accept=".zip" style={{ display: 'none' }}
             onChange={e => e.target.files?.[0] && upload(e.target.files[0])} />
         </div>
         {uploadMsg && (
           <div style={{
             padding: '8px 12px', borderRadius: 6, fontSize: 12,
-            background: uploadMsg.startsWith('Error') ? 'rgba(248,113,113,0.1)' : 'rgba(52,211,153,0.1)',
-            color: uploadMsg.startsWith('Error') ? 'var(--danger)' : 'var(--success)',
-            border: `1px solid ${uploadMsg.startsWith('Error') ? 'rgba(248,113,113,0.3)' : 'rgba(52,211,153,0.3)'}`,
-          }}>{uploading ? 'Analyzing…' : uploadMsg}</div>
+            background: uploadMsg.startsWith(tx('Error:')) ? 'rgba(248,113,113,0.1)' : 'rgba(52,211,153,0.1)',
+            color: uploadMsg.startsWith(tx('Error:')) ? 'var(--danger)' : 'var(--success)',
+            border: `1px solid ${uploadMsg.startsWith(tx('Error:')) ? 'rgba(248,113,113,0.3)' : 'rgba(52,211,153,0.3)'}`,
+          }}>{uploading ? tx("Analyzing…") : uploadMsg}</div>
         )}
       </Card>
 
@@ -136,6 +137,7 @@ function ThemesTab() {
 }
 
 function TemplateCard({ template: t }: { template: Template }) {
+  const { locale } = useTranslation();
   const [expanded, setExpanded] = useState(false);
   const statusColor = t.status === 'ready' ? 'var(--success)' : t.status === 'invalid' ? 'var(--danger)' : 'var(--text-muted)';
   const statusIcon = t.status === 'ready' ? '✓' : t.status === 'invalid' ? '✗' : '⟳';
@@ -146,7 +148,7 @@ function TemplateCard({ template: t }: { template: Template }) {
         <div style={{ flex: 1 }}>
           <div style={{ fontWeight: 600, fontSize: 14 }}>{t.name}</div>
           <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
-            {t.section_count} sections · spec v{t.spec_version ?? '?'} · {new Date(t.created_at).toLocaleDateString()}
+            {t.section_count} {' '}<StaticText text={"sections · spec v"} />{t.spec_version ?? '?'} · {new Date(t.created_at).toLocaleDateString(locale === 'tr' ? 'tr-TR' : 'en-US')}
           </div>
         </div>
         <span style={{ fontSize: 12, fontWeight: 700, color: statusColor }}>
@@ -167,7 +169,7 @@ function TemplateCard({ template: t }: { template: Template }) {
           {t.manifest?.crossCheckErrors && t.manifest.crossCheckErrors.length > 0 && (
             <div>
               <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', marginBottom: 6, textTransform: 'uppercase' }}>
-                Drift warnings ({t.manifest.crossCheckErrors.length})
+                <StaticText text={"Drift warnings ("} />{t.manifest.crossCheckErrors.length})
               </div>
               {t.manifest.crossCheckErrors.slice(0, 8).map((e, i) => (
                 <div key={i} style={{ fontSize: 11, color: 'var(--danger)', lineHeight: 1.5 }}>• {e}</div>
@@ -176,8 +178,7 @@ function TemplateCard({ template: t }: { template: Template }) {
           )}
           {t.status === 'ready' && (
             <div style={{ fontSize: 12, color: 'var(--success)' }}>
-              ✓ All sections and fields verified against template-spec.json
-            </div>
+              <StaticText text={"✓ All sections and fields verified against template-spec.json"} /></div>
           )}
         </div>
       )}
@@ -190,6 +191,7 @@ function TemplateCard({ template: t }: { template: Template }) {
 const WIZARD_STEPS = ['Store', 'Product', 'Template', 'Palette', 'Build'];
 
 function BuildsTab() {
+  const { locale, tx } = useTranslation();
   const [step, setStep] = useState(0);
   const [builds, setBuilds] = useState<Build[]>([]);
   const [activeBuild, setActiveBuild] = useState<number | null>(null);
@@ -270,7 +272,7 @@ function BuildsTab() {
     setBuilding(true);
     setBuildLogs([]);
     setBuildResult(null);
-    setBuildError('Starting build…');
+    setBuildError(tx('Starting build…'));
     setActiveBuild(build.id);
 
     try {
@@ -331,7 +333,7 @@ function BuildsTab() {
     setBuilding(true);
     setBuildLogs([]);
     setBuildResult(null);
-    setBuildError('Creating build…');
+    setBuildError(tx('Creating build…'));
 
     // Create build record
     const palette = selectedPaletteId === 'custom'
@@ -385,7 +387,7 @@ function BuildsTab() {
                 {i < step ? '✓' : i + 1}
               </div>
               <div style={{ fontSize: 12, marginLeft: 6, color: i === step ? 'var(--text)' : 'var(--text-muted)', fontWeight: i === step ? 600 : 400 }}>
-                {label}
+                {tx(label)}
               </div>
               {i < WIZARD_STEPS.length - 1 && (
                 <div style={{ width: 32, height: 1, background: 'var(--border)', margin: '0 8px' }} />
@@ -396,9 +398,9 @@ function BuildsTab() {
 
         {/* Step 0: Store */}
         {step === 0 && (
-          <Card title="1. Select Store">
+          <Card title={tx("1. Select Store")}>
             {stores.length === 0 ? (
-              <div style={{ color: 'var(--danger)', fontSize: 13 }}>No stores connected — add one in Settings</div>
+              <div style={{ color: 'var(--danger)', fontSize: 13 }}><StaticText text={"No stores connected — add one in Settings"} /></div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 {stores.map(s => (
@@ -423,7 +425,7 @@ function BuildsTab() {
         {step === 1 && (
           <Card title={`2. Pick a Product — ${selectedStore?.name}`}>
             <input
-              placeholder="Search products…"
+              placeholder={tx("Search products…")}
               value={productSearch}
               onChange={e => setProductSearch(e.target.value)}
               style={{ ...inputStyle, marginBottom: 14 }}
@@ -442,8 +444,7 @@ function BuildsTab() {
                     <div style={{ flex: 1 }}>
                       <div style={{ fontSize: 13, fontWeight: 600 }}>{p.title}</div>
                       <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                        ${p.price} · {p.variantCount} variants ·
-                        <span style={{ color: p.status === 'active' ? 'var(--success)' : 'var(--danger)', marginLeft: 4 }}>{p.status}</span>
+                        ${p.price} · {p.variantCount} {' '}<StaticText text={"variants ·"} /><span style={{ color: p.status === 'active' ? 'var(--success)' : 'var(--danger)', marginLeft: 4 }}>{p.status}</span>
                       </div>
                     </div>
                     {isSelected && <span style={{ color: 'var(--accent)' }}>✓</span>}
@@ -459,7 +460,7 @@ function BuildsTab() {
                 border: `1px solid ${readiness.ok ? 'rgba(52,211,153,0.3)' : 'rgba(248,113,113,0.3)'}`,
               }}>
                 <div style={{ fontSize: 12, fontWeight: 700, color: readiness.ok ? 'var(--success)' : 'var(--danger)', marginBottom: 4 }}>
-                  {readiness.ok ? '✓ Product Readiness: OK' : '✗ Product Readiness: Issues found'}
+                  {readiness.ok ? tx("✓ Product Readiness: OK") : tx("✗ Product Readiness: Issues found")}
                 </div>
                 {readiness.issues.map((i, idx) => (
                   <div key={idx} style={{ fontSize: 12, color: 'var(--danger)' }}>• {i}</div>
@@ -468,27 +469,25 @@ function BuildsTab() {
             )}
 
             <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
-              <button onClick={() => setStep(0)} style={secondaryBtnStyle}>← Back</button>
+              <button onClick={() => setStep(0)} style={secondaryBtnStyle}><StaticText text={"← Back"} /></button>
               <button
                 onClick={() => setStep(2)}
                 disabled={!selectedProduct || !readiness?.ok}
                 style={{ ...primaryBtnStyle, opacity: (!selectedProduct || !readiness?.ok) ? 0.5 : 1 }}
-              >Next →</button>
+              ><StaticText text={"Next →"} /></button>
             </div>
           </Card>
         )}
 
         {/* Step 2: Template */}
         {step === 2 && (
-          <Card title="3. Master Theme Template">
+          <Card title={tx("3. Master Theme Template")}>
             <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 14, lineHeight: 1.5 }}>
-              The full theme ZIP is uploaded directly to Shopify — no source theme needed.
-            </div>
+              <StaticText text={"The full theme ZIP is uploaded directly to Shopify — no source theme needed."} /></div>
 
             {templates.length === 0 ? (
               <div style={{ color: 'var(--danger)', fontSize: 13, marginBottom: 14 }}>
-                No ready templates — upload one in the Themes tab first.
-              </div>
+                <StaticText text={"No ready templates — upload one in the Themes tab first."} /></div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 16 }}>
                 {templates.map(t => (
@@ -503,7 +502,7 @@ function BuildsTab() {
                     <div style={{ flex: 1 }}>
                       <div style={{ fontSize: 13, fontWeight: 600 }}>{t.name}</div>
                       <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
-                        {t.section_count} sections · spec v{t.spec_version ?? '?'}
+                        {t.section_count} {' '}<StaticText text={"sections · spec v"} />{t.spec_version ?? '?'}
                       </div>
                     </div>
                     {selectedTemplate?.id === t.id && <span style={{ color: 'var(--accent)', fontWeight: 700 }}>✓</span>}
@@ -513,18 +512,17 @@ function BuildsTab() {
             )}
 
             <div style={{ display: 'flex', gap: 8 }}>
-              <button onClick={() => setStep(1)} style={secondaryBtnStyle}>← Back</button>
+              <button onClick={() => setStep(1)} style={secondaryBtnStyle}><StaticText text={"← Back"} /></button>
               <button onClick={() => setStep(3)} disabled={!selectedTemplate}
                 style={{ ...primaryBtnStyle, opacity: !selectedTemplate ? 0.5 : 1 }}>
-                Next →
-              </button>
+                <StaticText text={"Next →"} /></button>
             </div>
           </Card>
         )}
 
         {/* Step 3: Palette */}
         {step === 3 && (
-          <Card title="4. Color Palette">
+          <Card title={tx("4. Color Palette")}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 16 }}>
               {PRESETS.map(p => (
                 <button key={p.id} onClick={() => selectPalette(p.id)} style={{
@@ -538,7 +536,7 @@ function BuildsTab() {
                       <div key={i} style={{ width: 16, height: 16, borderRadius: 4, background: c, border: '1px solid rgba(0,0,0,0.1)' }} />
                     ))}
                   </div>
-                  <span style={{ fontSize: 13, fontWeight: 500 }}>{p.name}</span>
+                  <span style={{ fontSize: 13, fontWeight: 500 }}>{tx(p.name)}</span>
                   {selectedPaletteId === p.id && <span style={{ marginLeft: 'auto', color: 'var(--accent)' }}>✓</span>}
                 </button>
               ))}
@@ -548,7 +546,7 @@ function BuildsTab() {
                 background: selectedPaletteId === 'custom' ? 'rgba(140,180,61,0.08)' : 'var(--surface-2)',
                 cursor: 'pointer', textAlign: 'left',
               }}>
-                <span style={{ fontSize: 13, fontWeight: 500 }}>+ Custom colors</span>
+                <span style={{ fontSize: 13, fontWeight: 500 }}><StaticText text={"+ Custom colors"} /></span>
               </button>
             </div>
 
@@ -576,28 +574,27 @@ function BuildsTab() {
 
             {contrastErrors.length > 0 && (
               <div style={{ padding: '10px 12px', borderRadius: 8, background: 'rgba(248,113,113,0.1)', border: '1px solid rgba(248,113,113,0.3)', marginBottom: 12 }}>
-                <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--danger)', marginBottom: 4 }}>WCAG AA contrast failures</div>
+                <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--danger)', marginBottom: 4 }}><StaticText text={"WCAG AA contrast failures"} /></div>
                 {contrastErrors.map((e, i) => (
-                  <div key={i} style={{ fontSize: 12, color: 'var(--danger)' }}>• {e.pair}: {e.ratio}:1 (need 4.5:1)</div>
+                  <div key={i} style={{ fontSize: 12, color: 'var(--danger)' }}>• {e.pair}: {e.ratio}<StaticText text={":1 (need 4.5:1)"} /></div>
                 ))}
               </div>
             )}
 
             <div style={{ display: 'flex', gap: 8 }}>
-              <button onClick={() => setStep(2)} style={secondaryBtnStyle}>← Back</button>
+              <button onClick={() => setStep(2)} style={secondaryBtnStyle}><StaticText text={"← Back"} /></button>
               <button onClick={() => setStep(4)} disabled={contrastErrors.length > 0}
                 style={{ ...primaryBtnStyle, opacity: contrastErrors.length > 0 ? 0.5 : 1 }}>
-                Next →
-              </button>
+                <StaticText text={"Next →"} /></button>
             </div>
           </Card>
         )}
 
         {/* Step 4: Build */}
         {step === 4 && (
-          <Card title="5. Review & Build">
+          <Card title={tx("5. Review & Build")}>
             <div style={{ marginBottom: 20 }}>
-              <Label>Brand name</Label>
+              <Label><StaticText text={"Brand name"} /></Label>
               <input
                 value={brandName}
                 onChange={e => setBrandName(e.target.value)}
@@ -605,14 +602,13 @@ function BuildsTab() {
                 style={{ ...inputStyle, marginBottom: 6 }}
               />
               <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                Written to store headers, comparison table, and footer — replaces the store handle fallback.
-              </div>
+                <StaticText text={"Written to store headers, comparison table, and footer — replaces the store handle fallback."} /></div>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 20 }}>
-              <SummaryRow label="Store" value={selectedStore?.name ?? '—'} />
-              <SummaryRow label="Product" value={selectedProduct?.title ?? '—'} />
-              <SummaryRow label="Template" value={selectedTemplate?.name ?? '—'} />
-              <SummaryRow label="Palette" value={PRESETS.find(p => p.id === selectedPaletteId)?.name ?? 'Custom'} />
+              <SummaryRow label={tx("Store")} value={selectedStore?.name ?? '—'} />
+              <SummaryRow label={tx("Product")} value={selectedProduct?.title ?? '—'} />
+              <SummaryRow label={tx("Template")} value={selectedTemplate?.name ?? '—'} />
+              <SummaryRow label={tx("Palette")} value={tx(PRESETS.find(p => p.id === selectedPaletteId)?.name ?? 'Custom')} />
             </div>
 
             <div style={{
@@ -620,8 +616,7 @@ function BuildsTab() {
               background: 'rgba(140,180,61,0.06)', border: '1px solid rgba(140,180,61,0.2)',
               fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.6,
             }}>
-              Complete AI build: palette, product-specific copy, reviews, FAQ, and other supported theme sections are generated before upload.
-            </div>
+              <StaticText text={"Complete AI build: palette, product-specific copy, reviews, FAQ, and other supported theme sections are generated before upload."} /></div>
 
             {building && (
               <div style={{
@@ -631,7 +626,7 @@ function BuildsTab() {
                 border: '1px solid var(--border)',
               }}>
                 {buildLogs.length === 0 ? (
-                  <div style={{ color: 'var(--text-muted)' }}>{buildError || 'Starting build…'}</div>
+                  <div style={{ color: 'var(--text-muted)' }}>{buildError || tx("Starting build…")}</div>
                 ) : buildLogs.map(l => (
                     <div key={l.id} style={{ color: l.level === 'error' ? 'var(--danger)' : l.level === 'warn' ? '#f5a623' : 'var(--text-muted)' }}>
                       <span style={{ opacity: 0.5 }}>[{l.step}]</span> {l.message}
@@ -656,11 +651,11 @@ function BuildsTab() {
               }}>
                 {buildResult.status === 'done' ? (
                   <>
-                    <div style={{ fontWeight: 700, color: 'var(--success)', marginBottom: 8 }}>Build complete</div>
+                    <div style={{ fontWeight: 700, color: 'var(--success)', marginBottom: 8 }}><StaticText text={"Build complete"} /></div>
                     <a href={buildResult.preview_url!} target="_blank" rel="noreferrer" style={{
                       display: 'inline-block', padding: '8px 16px', background: 'var(--success)',
                       color: '#fff', borderRadius: 6, fontSize: 13, fontWeight: 600, textDecoration: 'none',
-                    }}>Open in Shopify Theme Editor →</a>
+                    }}><StaticText text={"Open in Shopify Theme Editor →"} /></a>
                   </>
                 ) : (
                   <div style={{ color: 'var(--danger)', fontSize: 13 }}>✗ {buildResult.error}</div>
@@ -669,10 +664,10 @@ function BuildsTab() {
             )}
 
             <div style={{ display: 'flex', gap: 8 }}>
-              <button onClick={() => setStep(3)} disabled={building} style={secondaryBtnStyle}>← Back</button>
+              <button onClick={() => setStep(3)} disabled={building} style={secondaryBtnStyle}><StaticText text={"← Back"} /></button>
               <button onClick={startBuild} disabled={building || !!buildResult?.status}
                 style={{ ...primaryBtnStyle, opacity: building ? 0.7 : 1 }}>
-                {building ? '⟳ Building…' : 'Build Theme →'}
+                {building ? tx("⟳ Building…") : tx("Build Theme →")}
               </button>
             </div>
           </Card>
@@ -681,7 +676,7 @@ function BuildsTab() {
 
       {/* Right: Past builds */}
       <div>
-        <Card title="Past Builds">
+        <Card title={tx("Past Builds")}>
           {builds.length === 0 ? (
             <Empty icon="▷" text="No builds yet" sub="Complete the wizard to create your first build" />
           ) : (
@@ -696,15 +691,14 @@ function BuildsTab() {
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                     <div style={{ flex: 1 }}>
                       <div style={{ fontSize: 12, fontWeight: 600 }}>{b.product_title ?? b.name}</div>
-                      <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{new Date(b.created_at).toLocaleString()}</div>
+                      <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{new Date(b.created_at).toLocaleString(locale === 'tr' ? 'tr-TR' : 'en-US')}</div>
                     </div>
                     <StatusBadge status={b.status} />
                   </div>
                   {b.status === 'done' && b.preview_url && (
                     <a href={b.preview_url} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()}
                       style={{ display: 'inline-block', marginTop: 6, fontSize: 11, color: 'var(--accent)', textDecoration: 'none' }}>
-                      Open in Editor →
-                    </a>
+                      <StaticText text={"Open in Editor →"} /></a>
                   )}
                   {b.status === 'failed' && b.error && (
                     <div style={{ marginTop: 6, fontSize: 11, color: 'var(--danger)' }}>{b.error.slice(0, 100)}</div>
@@ -713,7 +707,7 @@ function BuildsTab() {
                     <button
                       onClick={e => { e.stopPropagation(); setStep(4); void runExistingBuild(b); }}
                       style={{ ...secondaryBtnStyle, padding: '6px 10px', marginTop: 8, fontSize: 11 }}
-                    >Retry build</button>
+                    ><StaticText text={"Retry build"} /></button>
                   )}
                 </div>
               ))}
@@ -730,7 +724,7 @@ function BuildsTab() {
 function Card({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, padding: 20 }}>
-      <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 16, color: 'var(--text)' }}>{title}</div>
+      <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 16, color: 'var(--text)' }}><StaticText text={title} /></div>
       {children}
     </div>
   );
@@ -740,8 +734,8 @@ function Empty({ icon, text, sub }: { icon: string; text: string; sub: string })
   return (
     <div style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--text-muted)' }}>
       <div style={{ fontSize: 36, marginBottom: 12 }}>{icon}</div>
-      <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 4 }}>{text}</div>
-      <div style={{ fontSize: 12 }}>{sub}</div>
+      <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 4 }}><StaticText text={text} /></div>
+      <div style={{ fontSize: 12 }}><StaticText text={sub} /></div>
     </div>
   );
 }
@@ -753,13 +747,14 @@ function Label({ children }: { children: React.ReactNode }) {
 function SummaryRow({ label, value }: { label: string; value: string }) {
   return (
     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, padding: '6px 0', borderBottom: '1px solid var(--border)' }}>
-      <span style={{ color: 'var(--text-muted)' }}>{label}</span>
+      <span style={{ color: 'var(--text-muted)' }}><StaticText text={label} /></span>
       <span style={{ fontWeight: 600 }}>{value}</span>
     </div>
   );
 }
 
 function StatusBadge({ status }: { status: string }) {
+  const { tx } = useTranslation();
   const map: Record<string, [string, string]> = {
     done:    ['var(--success)',     '✓ Done'],
     failed:  ['var(--danger)',      '✗ Failed'],
@@ -767,7 +762,7 @@ function StatusBadge({ status }: { status: string }) {
     pending: ['var(--text-muted)', '· Pending'],
   };
   const [color, label] = map[status] ?? ['var(--text-muted)', status];
-  return <span style={{ fontSize: 11, fontWeight: 700, color }}>{label}</span>;
+  return <span style={{ fontSize: 11, fontWeight: 700, color }}>{tx(label)}</span>;
 }
 
 // ── Styles ────────────────────────────────────────────────────────────────────

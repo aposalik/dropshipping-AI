@@ -1,7 +1,24 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  serverExternalPackages: ['@libsql/client', 'sharp', '@napi-rs/canvas'],
+  serverExternalPackages: ['@libsql/client', 'sharp', '@napi-rs/canvas', 'ffmpeg-static', 'ffprobe-static'],
+  // Force-bundle the ffmpeg/ffprobe binaries for the video routes. Next.js's
+  // tracer sometimes only picks up the host-platform binary; explicitly listing
+  // all binaries makes sure the Linux binary is bundled on Vercel regardless of
+  // where the build ran.
+  outputFileTracingIncludes: {
+    '/api/ad-videos/merge-video': [
+      './node_modules/ffmpeg-static/ffmpeg',
+      './node_modules/ffprobe-static/bin/**',
+    ],
+    '/api/preplarge/merge-video': [
+      './node_modules/ffmpeg-static/ffmpeg',
+    ],
+    '/api/preplarge/add-voiceover': [
+      './node_modules/ffmpeg-static/ffmpeg',
+      './node_modules/ffprobe-static/bin/**',
+    ],
+  },
   turbopack: {},
   allowedDevOrigins: [
     '100.117.235.76',

@@ -40,6 +40,14 @@ export const IMAGE_MODELS: ImageModelEntry[] = [
     note: 'High quality, great at compositing & instructions',
   },
   {
+    id: 'gemini-3.1-flash-image',
+    label: 'Gemini 3.1 Flash Image',
+    provider: 'Google',
+    cost: '$0.04/img',
+    costColor: '#10b981',
+    note: 'Native multi-reference composite — cheap and fast, good identity preservation',
+  },
+  {
     id: 'imagen-4-ultra',
     label: 'Imagen 4 Ultra',
     provider: 'Replicate',
@@ -57,6 +65,14 @@ export const IMAGE_MODELS: ImageModelEntry[] = [
   },
 ];
 
+// $/img by model — used for client-side cost estimates in the Templates flow
+export const IMAGE_MODEL_COST: Record<string, number> = {
+  'gpt-image-2':            0.08,
+  'gemini-3.1-flash-image': 0.04,
+  'imagen-4-ultra':         0.06,
+  'imagen-4-fast-muapi':    0.02,
+};
+
 export const VIDEO_MODELS: VideoModelEntry[] = [
   {
     id: 'seedance-2',
@@ -68,6 +84,18 @@ export const VIDEO_MODELS: VideoModelEntry[] = [
     badge: 'Built-in audio',
     badgeColor: '#10b981',
     note: 'Lip-sync voice matches character appearance',
+    disabled: false,
+  },
+  {
+    id: 'veo-3.1-fast',
+    label: 'Veo 3.1 Fast',
+    provider: 'Google',
+    quality: '⭐ Best',
+    cost: '$$',
+    costColor: '#f59e0b',
+    badge: 'Built-in audio',
+    badgeColor: '#10b981',
+    note: 'Google Veo 3.1 Fast — 720p, ~$0.15/s, VO baked in. Durations: 4/6/8s per clip.',
     disabled: false,
   },
   {
@@ -228,6 +256,7 @@ export function modelHasAudio(modelId: string): boolean {
 // $/s by model — used for client-side cost estimates
 export const MODEL_COST_PER_SEC: Record<string, number> = {
   'seedance-2':              0.14,  // 720p
+  'veo-3.1-fast':            0.15,  // 720p, VO included
   'kling-1.6-pro':           0.10,
   'kling-1.6-std':           0.06,
   'kling-replicate-std':     0.05,  // Replicate

@@ -1,7 +1,7 @@
 import { after, NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { execute } from '@/lib/db';
-import { join } from 'path';
+import { materializeTemplateZip } from '@/lib/store-builder/theme-storage';
 import { analyzeThemeZip, extractAllZipFiles } from '@/lib/theme-analyzer';
 import { applyPaletteToSchema, applyWaveCouplings, checkPaletteContrast, findUnmappedColorFields, type Palette } from '@/lib/palette';
 import { themeCreate, themeFilesUpsert, deleteTheme, type ThemeFileInput } from '@/lib/shopify-graphql';
@@ -10,10 +10,14 @@ import {
   parseTemplateJson, toProductContext, stripTemplateSections, applyPaletteToTemplateSections,
   repairRichtextFields, validateTemplateSettings, type ParsedTemplate,
 } from '@/lib/copy-agent';
+import { fetchSupplierReviews, injectSupplierReviews } from '@/lib/supplier-reviews';
 
-export const maxDuration = 300;
-
-const THEMES_DIR = join(process.cwd(), 'user-themes');
+// Vercel Hobby caps serverless routes at 60s. The build pipeline legitimately
+// needs several minutes (sequential Claude copy generation + Shopify theme
+// import polling), so on Hobby it will be killed at ~60s and the build row
+// stays 'running'. Upgrade the Vercel project to Pro to lift this to 300s.
+export const maxDuration = 60;
+export const runtime = 'nodejs';
 
 interface BuildRow {
   id: number;
@@ -101,7 +105,8 @@ async function runBuild(build: BuildRow, template: TemplateRow, store: StoreRow,
       throw new Error(`Palette WCAG AA contrast gate failed — ${detail}. Fix the palette colors before building.`);
     }
 
-    const zipPath = join(THEMES_DIR, template.zip_filename);
+    // Materialize the template ZIP from the DB to a /tmp path (Vercel-safe).
+    const zipPath = await materializeTemplateZip(build.template_id);
 
     // ── Step 1: Analyze ZIP (spec cross-check + section order for wave coupling)
     await log(buildId, 'analyze', 'info', 'Analyzing master theme ZIP…');
@@ -123,7 +128,8 @@ async function runBuild(build: BuildRow, template: TemplateRow, store: StoreRow,
       product: {
         id: number; title: string; handle: string; status: string;
         body_html?: string; vendor?: string; product_type?: string;
-        images: { src: string }[]; variants: { id: number; price: string }[];
+        images: { src: string }[];
+        variants: { id: number; price: string; sku?: string; title?: string }[];
       }
     };
 
@@ -244,6 +250,23 @@ async function runBuild(build: BuildRow, template: TemplateRow, store: StoreRow,
     try {
       if (parsedTemplates.length > 0) {
         const copyProduct = toProductContext(product);
+        // Reviews are never invented. Resolve the exact supplier product from
+        // its Shopify variant SKU and import only public supplier comments.
+        try {
+          const supplierReviews = await fetchSupplierReviews(product);
+          const injectedSections = injectSupplierReviews(parsedTemplates, supplierReviews);
+          if (injectedSections > 0) {
+            await log(buildId, 'reviews', 'info',
+              `Imported ${supplierReviews.reviews.length} genuine ${supplierReviews.source} review(s) into ${injectedSections} section(s); verified badges remain off`);
+          } else {
+            await log(buildId, 'reviews', 'info',
+              `Customer Reviews omitted: ${supplierReviews.reason ?? 'no supported supplier reviews found'}`);
+          }
+        } catch (err) {
+          await log(buildId, 'reviews', 'warn',
+            `Supplier review import unavailable: ${err instanceof Error ? err.message : String(err)}. Customer Reviews will be omitted.`);
+        }
+
         // Create the missing block skeletons first. The regular copy pass then
         // fills reviews/FAQ/testimonials in the same model calls as the rest of
         // each section, instead of spending extra calls after Phase 1.
@@ -252,7 +275,15 @@ async function runBuild(build: BuildRow, template: TemplateRow, store: StoreRow,
           await log(buildId, 'copy', 'info', `Prepared ${r.generated} "${r.blockType}" block(s) for ${r.section}`);
         }
 
-        const copyResults = await generateAllCopy(copyProduct, spec, parsedTemplates);
+        const copyOutcome = await generateAllCopy(copyProduct, spec, parsedTemplates);
+        const copyResults = copyOutcome.results;
+        for (const failure of copyOutcome.failures) {
+          await log(buildId, 'copy', 'error',
+            `Claude copy failed for ${failure.sectionType}/${failure.part}: ${failure.message}`);
+        }
+        if (copyOutcome.failures.length > 0) {
+          throw new Error(`Claude copy generation failed for ${copyOutcome.failures.length} section part(s); no incomplete theme was uploaded`);
+        }
         const filledCount = copyResults.filter(r =>
           Object.keys(r.settings).length + Object.keys(r.blockCopy).length > 0
         ).length;
@@ -279,6 +310,7 @@ async function runBuild(build: BuildRow, template: TemplateRow, store: StoreRow,
             injectCopyIntoTemplate(tmpl, copyResults, richtextFields);
             if (build.brand_name) injectBrandName(tmpl, build.brand_name, spec);
             assignFeatureSplitSides(tmpl);
+            assertRequiredStoreContent(tmpl, pf.filename);
             removeEmptySections(tmpl);
             // Richtext safety net — wrap any bare-string richtext values before upload
             const repaired = repairRichtextFields(tmpl, richtextFields);
@@ -305,7 +337,8 @@ async function runBuild(build: BuildRow, template: TemplateRow, store: StoreRow,
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      await log(buildId, 'copy', 'warn', `Copy generation failed: ${msg} — continuing without copy`);
+      await log(buildId, 'copy', 'error', `Copy generation failed: ${msg}`);
+      throw err;
     }
 
     const themeName = build.name.length > 50 ? build.name.slice(0, 47) + '…' : build.name;
@@ -543,6 +576,34 @@ function assertTemplateConsistency(tmpl: ParsedTemplate, filename: string): void
       throw new Error(
         `block_order/blocks mismatch in ${filename} section "${sectionId}": ` +
         `in block_order but not in blocks: [${orphanInBlockOrder}]`
+      );
+    }
+  }
+}
+
+// A complete one-product store must not upload an empty Product Hero. The old
+// gate only checked placeholders, so truncated Claude JSON still produced a
+// green "Done" build with blank benefits and FAQ rows.
+function assertRequiredStoreContent(tmpl: ParsedTemplate, filename: string): void {
+  for (const [sectionId, section] of Object.entries(tmpl.sections)) {
+    if (section.type !== 'custom-product-hero') continue;
+    const blocks = Object.values(section.blocks ?? {});
+    const benefits = blocks.filter(block =>
+      block.type === 'benefit' &&
+      typeof block.settings?.text === 'string' && block.settings.text.trim() &&
+      typeof block.settings?.emoji === 'string' && block.settings.emoji.trim()
+    );
+    const faqs = blocks.filter(block =>
+      block.type === 'faq' &&
+      typeof block.settings?.question === 'string' && block.settings.question.trim() &&
+      typeof block.settings?.answer === 'string' && block.settings.answer.trim()
+    );
+    const errors: string[] = [];
+    if (benefits.length < 4) errors.push(`benefits ${benefits.length}/4`);
+    if (faqs.length < 3) errors.push(`FAQ rows ${faqs.length}/3`);
+    if (errors.length) {
+      throw new Error(
+        `Required content missing in ${filename} section "${sectionId}": ${errors.join(', ')}`,
       );
     }
   }

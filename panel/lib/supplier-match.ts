@@ -1,6 +1,8 @@
-import { execute } from '@/lib/db';
-import { cjSearchProducts, getCjAccessToken, isCjConfigured, type CJProduct } from '@/lib/cj';
 import { hashWithCache, hammingDistance, promisePool, SUPPLIER_IMAGE_DISTANCE } from '@/lib/image-hash';
+import {
+  activeAdapters, searchSupplier,
+  type SupplierAdapter, type SupplierHit, type SupplierName,
+} from '@/lib/suppliers';
 import {
   GENERIC_MODIFIERS,
   rawContentTokens,
@@ -35,13 +37,21 @@ import {
    the supplier's own product photos in their ads, so a perceptual
    match between a Meta creative and a CJ listing is close to proof of
    sourcing, whereas title overlap alone is circumstantial.
+
+   WATERFALL. CJ is no longer the only catalogue: a miss falls through
+   to AliExpress, then Zendrop, then "unsourceable". The fall-through
+   test is an *accepted match*, not a non-empty response — CJ answers
+   nearly every query with twenty loosely-related listings, so gating on
+   `rows.length > 0` would leave the other tiers permanently unreached.
+   Everything below therefore scores `SupplierHit`, which every adapter
+   normalises to, rather than CJ's native shape.
    ═══════════════════════════════════════════════════════════════ */
 
 export type MatchMethod = 'image' | 'title-strong' | 'title-weak' | 'none';
 
 export interface SupplierMatch {
   matched: boolean;
-  supplier: 'cj' | null;
+  supplier: SupplierName | null;
   pid: string | null;
   title: string | null;
   /* Supplier cost in USD. Listings priced as a range ("15.53 -- 16.28")
@@ -56,9 +66,14 @@ export interface SupplierMatch {
      than showing a bare dash. */
   reason: string | null;
   query: string;
-  /* How many CJ listings cleared the title bar. A high count on an
-     image-confirmed match is itself a saturation signal. */
+  /* How many listings cleared the title bar at the supplier that won.
+     A high count on an image-confirmed match is itself a saturation
+     signal. */
   candidates: number;
+  /* Waterfall tiers actually consulted, in order. Present so a "no
+     supplier match" can be read as "CJ + AliExpress + Zendrop all
+     missed" rather than "CJ was down". */
+  tried?: SupplierName[];
 }
 
 export const NO_MATCH: SupplierMatch = {
@@ -94,7 +109,35 @@ const IMPLAUSIBLE_COGS = 1.5;
    behave; five tokens ("led light therapy face mask" -> 17,777) do
    not. Generic adjectives are dropped first because they are exactly
    the tokens that blow the result count up.
+
+   WHICH three, though, is what this function got wrong. It took the
+   FIRST three distinctive tokens, and the head of an ad title is the
+   part a supplier catalogue never repeats: brand, sub-brand, model,
+   spec. "INIA GLOW 4D 940nm Dual NIR Wireless LED Mask" yielded
+   "glow 940nm dual" — three tokens that appear in no CJ listing on
+   earth — so CJ returned its usual twenty loose hits, none of which
+   could match, and the product was reported unsourceable while CJ was
+   in fact carrying it under "Wireless LED Face Mask".
+
+   Two corrections:
+
+   1. TAIL BIAS. English noun phrases put the head noun LAST ("wireless
+      LED mask", "silicone pet hair remover"), and the head noun is what
+      a generic catalogue titles its listing with. Take the last three
+      distinctive tokens, not the first.
+   2. DROP SPEC TOKENS. Anything carrying a digit — 940nm, 4d, 12v,
+      3in1, 1080p — is maximally distinctive and minimally searchable.
+      They are the brand's spec sheet, not the product's name.
+
+   Brand words themselves are already stripped upstream by
+   `normalizeProductTitle` (niche-analyze.ts), which removes tokens that
+   appear in the store's page name or domain. This function assumes that
+   has happened and only handles what survives it.
    ─────────────────────────────────────────────────────────────── */
+
+/* Any token containing a digit. Subsumes the old bare-number filter. */
+const SPEC_TOKEN = /\d/;
+
 export function buildSupplierQuery(titleNormalized: string, fallback: string): string {
   const source = titleNormalized.trim() || fallback.trim();
   if (!source) return '';
@@ -103,58 +146,28 @@ export function buildSupplierQuery(titleNormalized: string, fallback: string): s
     .toLowerCase()
     .replace(/[^a-z0-9\s]/g, ' ')
     .split(/\s+/)
-    .filter(w => w.length > 2 && !/^\d+$/.test(w));
+    .filter(w => w.length > 2 && !SPEC_TOKEN.test(w));
 
-  const distinctive = words.filter(w => !GENERIC_MODIFIERS.has(w));
-  const picked = [...new Set(distinctive)].slice(0, 3);
+  const distinctive = [...new Set(words.filter(w => !GENERIC_MODIFIERS.has(w)))];
+  /* Last three, in original order — "wireless led mask", not "mask led
+     wireless", because CJ scores phrase order weakly but non-zero. */
+  const picked = distinctive.slice(-3);
 
-  // Fall back to generic modifiers only if there aren't two real nouns.
+  /* Fall back to generic modifiers only if there aren't two real nouns,
+     and take those from the tail as well. */
   if (picked.length < 2) {
-    for (const w of words) {
-      if (picked.includes(w)) continue;
-      picked.push(w);
-      if (picked.length >= 2) break;
+    for (let i = words.length - 1; i >= 0 && picked.length < 2; i--) {
+      if (picked.includes(words[i])) continue;
+      picked.unshift(words[i]);
     }
   }
 
   return picked.join(' ');
 }
 
-/* ─── Candidate cache ────────────────────────────────────────────
-   Caches the CJ response per query, not the verdict: the verdict
-   depends on the ad's own image hash, so two different ads sharing a
-   query must be judged separately. Caching the candidates is what
-   actually matters anyway — it is the rate-limited network call.
-   ─────────────────────────────────────────────────────────────── */
-const CACHE_DAYS = 14;
-
-async function getCachedCandidates(query: string): Promise<CJProduct[] | null> {
-  try {
-    const result = await execute(
-      `SELECT candidates FROM niche_supplier_queries
-       WHERE query = ? AND created_at > datetime('now', ?)`,
-      [query, `-${CACHE_DAYS} days`],
-    );
-    const row = (result.rows as unknown as Record<string, unknown>[])?.[0];
-    if (!row?.candidates) return null;
-    return JSON.parse(String(row.candidates)) as CJProduct[];
-  } catch {
-    return null;
-  }
-}
-
-async function setCachedCandidates(query: string, candidates: CJProduct[]): Promise<void> {
-  try {
-    await execute(
-      `INSERT INTO niche_supplier_queries (query, candidates, created_at)
-       VALUES (?, ?, datetime('now'))
-       ON CONFLICT(query) DO UPDATE SET candidates = excluded.candidates, created_at = excluded.created_at`,
-      [query, JSON.stringify(candidates)],
-    );
-  } catch {
-    // Non-fatal
-  }
-}
+/* Candidate caching moved to lib/suppliers — it is now per-supplier
+   (`cj:query`, `aliexpress:query`, …) because three catalogues sharing
+   one cache key would serve an AliExpress response as a CJ one. */
 
 /* ─── Price parsing ──────────────────────────────────────────────
    sellPrice arrives as "10.90", "15.53 -- 16.28" (variant range) or
@@ -176,16 +189,16 @@ export function parseCjPrice(raw: string | undefined): number | null {
    ─────────────────────────────────────────────────────────────── */
 
 interface RankedCandidate {
-  product: CJProduct;
+  product: SupplierHit;
   coverage: number;
 }
 
-function rankCandidates(queryTokens: Set<string>, candidates: CJProduct[]): RankedCandidate[] {
+function rankCandidates(queryTokens: Set<string>, candidates: SupplierHit[]): RankedCandidate[] {
   if (queryTokens.size === 0) return [];
 
   return candidates
     .map(product => {
-      const titleTokens = rawContentTokens(product.productNameEn ?? '');
+      const titleTokens = rawContentTokens(product.title ?? '');
       const shared = sharedTokenCountSet(queryTokens, titleTokens);
       const coverage = shared / queryTokens.size;
       const distinctive = sharesDistinctiveTokenSet(queryTokens, titleTokens);
@@ -199,52 +212,48 @@ function rankCandidates(queryTokens: Set<string>, candidates: CJProduct[]): Rank
     .sort((a, b) => b.coverage - a.coverage);
 }
 
-/* ─── Single-product match ───────────────────────────────────── */
+/* ─── Single-supplier match ──────────────────────────────────── */
 
-async function searchWithCache(query: string, token: string): Promise<CJProduct[]> {
-  const cached = await getCachedCandidates(query);
-  if (cached) return cached;
-  const fresh = await cjSearchProducts(query, token, 20);
-  await setCachedCandidates(query, fresh);
-  return fresh;
-}
-
-export async function matchOneProduct(
+/** Score one catalogue. Returns null when nothing cleared the bar, so
+ *  the waterfall can distinguish "this tier missed" from "this tier
+ *  answered" — and a near-miss reason for the final report. */
+async function matchAtSupplier(
+  adapter: SupplierAdapter,
   query: string,
   adImageHash: string | null,
-  token: string,
-): Promise<SupplierMatch> {
-  if (!query) {
-    return { ...NO_MATCH, reason: 'no usable product title' };
-  }
-
+): Promise<{ match: SupplierMatch | null; query: string; nearMiss: string | null }> {
   const queryTokens = rawContentTokens(query);
-  let candidates = await searchWithCache(query, token);
+  let candidates = await searchSupplier(adapter, query, 20);
   let scored = rankCandidates(queryTokens, candidates);
+  let usedQuery = query;
 
   /* Narrowed retry. CJ's matching is loose enough that a third token
      changes which twenty listings come back rather than refining them:
      "packing cubes organizer" returned twenty desk tidies with no real
      hit, while plain "packing cubes" contained the right listing. Costs
-     one extra throttled call, and only when the first attempt failed. */
+     one extra throttled call, and only when the first attempt failed.
+
+     Narrows from the TAIL for the same reason buildSupplierQuery picks
+     from the tail: dropping a token off the front removes a modifier,
+     dropping one off the back removes the head noun and leaves a query
+     that describes nothing. */
   if (scored.length === 0 && queryTokens.size >= 3) {
-    const narrowed = query.split(/\s+/).slice(0, 2).join(' ');
+    const narrowed = query.split(/\s+/).slice(-2).join(' ');
     const narrowTokens = rawContentTokens(narrowed);
-    const retryCandidates = await searchWithCache(narrowed, token);
+    const retryCandidates = await searchSupplier(adapter, narrowed, 20);
     const retryScored = rankCandidates(narrowTokens, retryCandidates);
     if (retryScored.length > 0) {
-      query = narrowed;
+      usedQuery = narrowed;
       candidates = retryCandidates;
       scored = retryScored;
     }
   }
 
   if (candidates.length === 0) {
-    return { ...NO_MATCH, query, reason: 'no supplier listing found' };
+    return { match: null, query: usedQuery, nearMiss: 'no listing found' };
   }
-
   if (scored.length === 0) {
-    return { ...NO_MATCH, query, reason: `${candidates.length} listings, none matched the title` };
+    return { match: null, query: usedQuery, nearMiss: `${candidates.length} listings, none matched the title` };
   }
 
   // Image confirmation on the strongest title candidates only. Hashing
@@ -254,7 +263,7 @@ export async function matchOneProduct(
 
   if (adImageHash) {
     await promisePool(shortlist, 5, async (s) => {
-      const img = s.product.productImage;
+      const img = s.product.image;
       if (!img) return;
       const hash = await hashWithCache(img);
       if (hash) distances.set(s.product.pid, hammingDistance(adImageHash, hash));
@@ -263,7 +272,7 @@ export async function matchOneProduct(
 
   // Prefer an image confirmation at any title rank over a better title
   // with no image support.
-  let best: { product: CJProduct; confidence: number; method: MatchMethod } | null = null;
+  let best: { product: SupplierHit; confidence: number; method: MatchMethod } | null = null;
 
   for (const s of shortlist) {
     const dist = distances.get(s.product.pid);
@@ -282,10 +291,9 @@ export async function matchOneProduct(
       method = 'title-weak';
     }
 
-    const cogs = parseCjPrice(s.product.sellPrice);
     // An implausibly cheap listing that only matched on text is the
     // classic false positive; drop it rather than reporting fake COGS.
-    if (method !== 'image' && cogs !== null && cogs < IMPLAUSIBLE_COGS) continue;
+    if (method !== 'image' && s.product.cogs !== null && s.product.cogs < IMPLAUSIBLE_COGS) continue;
 
     if (!best || confidence > best.confidence) {
       best = { product: s.product, confidence, method };
@@ -294,26 +302,75 @@ export async function matchOneProduct(
 
   if (!best || best.confidence < ACCEPT_CONFIDENCE) {
     return {
-      ...NO_MATCH,
-      query,
-      candidates: scored.length,
-      reason: `${scored.length} similar listings, none confirmed`,
+      match: null,
+      query: usedQuery,
+      nearMiss: `${scored.length} similar listings, none confirmed`,
     };
   }
 
   return {
-    matched: true,
-    supplier: 'cj',
-    pid: best.product.pid,
-    title: best.product.productNameEn ?? null,
-    cogs: parseCjPrice(best.product.sellPrice),
-    image: best.product.productImage ?? null,
-    url: `https://cjdropshipping.com/product/-p-${best.product.pid}.html`,
-    confidence: Math.round(best.confidence * 100) / 100,
-    method: best.method,
-    reason: null,
-    query,
-    candidates: scored.length,
+    match: {
+      matched: true,
+      supplier: adapter.name,
+      pid: best.product.pid,
+      title: best.product.title ?? null,
+      cogs: best.product.cogs,
+      image: best.product.image,
+      url: best.product.url,
+      confidence: Math.round(best.confidence * 100) / 100,
+      method: best.method,
+      reason: null,
+      query: usedQuery,
+      candidates: scored.length,
+    },
+    query: usedQuery,
+    nearMiss: null,
+  };
+}
+
+/* ─── Waterfall match ────────────────────────────────────────────
+   CJ → AliExpress → Zendrop → unsourceable, stopping at the first
+   ACCEPTED match. Unconfigured tiers are simply absent from
+   `adapters` — no error, no log.
+   ─────────────────────────────────────────────────────────────── */
+
+export async function matchOneProduct(
+  query: string,
+  adImageHash: string | null,
+  adapters: SupplierAdapter[],
+): Promise<SupplierMatch> {
+  if (!query) {
+    return { ...NO_MATCH, reason: 'no usable product title' };
+  }
+  if (adapters.length === 0) {
+    return { ...NO_MATCH, query, reason: 'no supplier configured' };
+  }
+
+  const tried: SupplierName[] = [];
+  const misses: string[] = [];
+  let lastQuery = query;
+
+  for (const adapter of adapters) {
+    tried.push(adapter.name);
+    let result;
+    try {
+      result = await matchAtSupplier(adapter, query, adImageHash);
+    } catch {
+      /* A supplier that throws is a supplier that missed. Falling
+         through is the entire point of the waterfall. */
+      misses.push(`${adapter.name}: lookup failed`);
+      continue;
+    }
+    lastQuery = result.query;
+    if (result.match) return { ...result.match, tried };
+    if (result.nearMiss) misses.push(`${adapter.name}: ${result.nearMiss}`);
+  }
+
+  return {
+    ...NO_MATCH,
+    query: lastQuery,
+    tried,
+    reason: misses.join(' · ') || 'no supplier listing found',
   };
 }
 
@@ -343,13 +400,15 @@ export async function matchProducts(
 ): Promise<BatchResult> {
   const matches = new Map<string, SupplierMatch>();
 
-  if (!await isCjConfigured()) {
-    return { matches, enriched: 0, skippedForTime: 0, error: 'CJ API not configured — add your CJ API key in Settings' };
-  }
-
-  const token = await getCjAccessToken();
-  if (!token) {
-    return { matches, enriched: 0, skippedForTime: 0, error: 'CJ authentication failed' };
+  /* Resolved once for the whole batch: `activeAdapters()` hits the
+     settings table per supplier, and doing that inside a 20-product
+     loop is 60 pointless queries. */
+  const adapters = await activeAdapters();
+  if (adapters.length === 0) {
+    return {
+      matches, enriched: 0, skippedForTime: 0,
+      error: 'No supplier configured — add a CJ, AliExpress or Zendrop key in Settings',
+    };
   }
 
   let enriched = 0;
@@ -361,7 +420,7 @@ export async function matchProducts(
       continue;
     }
     try {
-      matches.set(t.id, await matchOneProduct(t.query, t.imageHash, token));
+      matches.set(t.id, await matchOneProduct(t.query, t.imageHash, adapters));
       enriched++;
     } catch {
       matches.set(t.id, { ...NO_MATCH, query: t.query, reason: 'lookup failed' });
@@ -378,6 +437,12 @@ export async function matchProducts(
    negative here would silently bury a real winner. strict mode exists
    for when you want the doc's original hard gate behaviour.
    ─────────────────────────────────────────────────────────────── */
+
+export const SUPPLIER_LABEL: Record<SupplierName, string> = {
+  cj: 'CJ',
+  aliexpress: 'AliExpress',
+  zendrop: 'Zendrop',
+};
 
 export interface GateResult {
   scoreDelta: number;
@@ -398,16 +463,19 @@ export function applySupplierGate(match: SupplierMatch, strict: boolean): GateRe
 
   const cogs = match.cogs;
   const cogsLabel = cogs !== null ? `$${cogs.toFixed(2)}` : 'unknown';
+  /* Name the tier. "Sourceable at $8" reads very differently depending
+     on whether CJ carries it or only Zendrop does. */
+  const via = match.supplier ? SUPPLIER_LABEL[match.supplier] : 'supplier';
 
   if (match.method === 'image') {
     scoreDelta += 25;
-    reasons.push(`supplier photo match — ${cogsLabel} COGS`);
+    reasons.push(`${via} photo match — ${cogsLabel} COGS`);
   } else if (match.method === 'title-strong') {
     scoreDelta += 12;
-    reasons.push(`sourceable at ${cogsLabel}`);
+    reasons.push(`sourceable on ${via} at ${cogsLabel}`);
   } else {
     scoreDelta += 5;
-    reasons.push(`possible supplier match (${cogsLabel})`);
+    reasons.push(`possible ${via} match (${cogsLabel})`);
   }
 
   // COGS bands. No landing price is scraped yet, so this is a proxy for

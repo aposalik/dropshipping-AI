@@ -38,12 +38,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     <div className="flex" style={{ minHeight: '100vh' }}>
       <Sidebar />
       <main
-        className="flex-1 transition-all duration-200"
-        style={{
-          marginLeft: 240,
-          minHeight: '100vh',
-          overflow: 'auto',
-        }}
+        className="dashboard-main flex-1 transition-all duration-200"
+        style={{ minHeight: '100vh', overflow: 'auto' }}
       >
         {children}
       </main>

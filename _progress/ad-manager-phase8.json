@@ -1,0 +1,61 @@
+{
+  "task": "Sellora Ad Manager v2 Phase 8 — Safe Action Buttons",
+  "status": "complete_verified",
+  "branch": "phase/ad-manager-v2-phase0",
+  "completedSteps": [
+    "Defined strict human-initiated Safe Action policy, validation, deterministic review digest, resume warnings, and deterministic replacement creative brief contract",
+    "Added lazy additive Safe Action request/audit/recommendation-resolution/alert-resolution/creative-brief persistence without changing panel/lib/db.ts or panel/package.json",
+    "Implemented authoritative Meta object reads, account/type/status/hierarchy checks, two-step PREPARE/EXECUTE, exact confirmation, conditional reservation, terminal idempotency, and conservative transport uncertainty handling",
+    "Added authenticated safe-actions GET/POST/PUT/PATCH API and closed the legacy direct campaign toggle bypass",
+    "Routed alert and recommendation resolution through audited local actions and added deterministic local-only replacement creative briefs",
+    "Integrated campaign/ad set/ad review drawer, recommendation actions, action log, and creative brief surfaces without optimistic external success",
+    "Added focused Phase 8 tests and verified the requested Phase 2–8 regression suites, TypeScript, targeted ESLint, diff checks, and production build",
+    "Updated PLAN.md Phase 8 outcome and verification",
+    "Completed independent parent safety review: bound linked recommendations to the exact Meta campaign hierarchy, classified HTTP 5xx as ambiguous external state, made recommendation/brief persistence atomic, bound local idempotency keys to exact content, made mutation-attempt reporting explicit, marked only matching current evaluations resolved, and propagated confirmed statuses to campaign/ad set/ad UI state"
+  ],
+  "nextStep": "Phase 9 — remain recommendation-only by default; design controlled automation as a separate policy and never treat Phase 8 human confirmation as standing permission",
+  "outputFiles": [
+    "PLAN.md",
+    "_progress/ad-manager-phase8.json",
+    "panel/lib/safe-actions.ts",
+    "panel/lib/safe-action-store.ts",
+    "panel/lib/safe-action-engine.ts",
+    "panel/lib/meta-ads.ts",
+    "panel/app/api/meta/safe-actions/route.ts",
+    "panel/app/api/meta/campaigns/[id]/toggle/route.ts",
+    "panel/app/api/meta/alerts/[id]/resolve/route.ts",
+    "panel/components/ad-manager/SafeActionModal.tsx",
+    "panel/components/ad-manager/SafeActionCenter.tsx",
+    "panel/components/ad-manager/RecommendationCenter.tsx",
+    "panel/app/(dashboard)/ad-manager/page.tsx",
+    "panel/tests/safe-actions.test.ts"
+  ],
+  "verification": {
+    "phase8Focused": "PASS — 7/7",
+    "phase2Through8Regression": "PASS — 95/95",
+    "typescript": "PASS — npx tsc --noEmit",
+    "targetedEslint": "PASS — 12 Phase 8/Ad Manager/API/test files, 0 errors/warnings",
+    "diffCheck": "PASS — git diff --check",
+    "productionBuild": "PASS — Next.js 16.3.0, 111 static pages generated, /api/meta/safe-actions included",
+    "authenticatedBoundary": "PASS — unauthenticated Ad Manager, Safe Action, legacy toggle, and legacy alert-resolution probes all redirect to /login; authenticated mutation flow verified with mocked Meta transport only"
+  },
+  "limits": [
+    "No live Meta status write was attempted; all mutation outcomes were exercised with mocked transport.",
+    "Graph API v21 is assumed to expose id, name, status, account_id, plus objective for campaigns, campaign_id/optimization_goal for ad sets, and campaign_id/adset_id for ads.",
+    "Only ACTIVE and PAUSED transitions are supported. Archived/deleted/other statuses fail closed.",
+    "A process interruption after execution reservation leaves the request EXECUTING and cannot be blindly retried; a human must inspect Meta and reconcile it manually.",
+    "Creative briefs use only persisted recommendation, diagnosis, explicit manual labels, and relative matrix signals; missing evidence remains a TODO.",
+    "No Phase 9 unattended or automatic execution is enabled."
+  ],
+  "safetyFindings": [
+    "Central policy is immutable HUMAN_INITIATED_ONLY; automatic actions, budget mutation, bulk actions, and automatic rollback are false.",
+    "Legacy direct {status} campaign toggle returns 409 and cannot call Meta.",
+    "PREPARE and EXECUTE each perform an authoritative server-side Meta read; client names/status/account values are rejected as unknown fields.",
+    "Resume explicitly warns that spend may restart and confirmation is not proof of safety or profitability.",
+    "Target-already-held is NO_CHANGE with no POST; definite rejection is FAILED; ambiguous transport is UNKNOWN_EXTERNAL_STATE with no retry.",
+    "Meta tokens are used only in Authorization headers and are never placed in URLs, bodies, persistence, logs, or API responses.",
+    "No live external write, activation, budget change, rollback, push, or deployment occurred.",
+    "Pre-existing TrendTrack/Niche Scraper/Admin/API settings dirty paths were not edited, formatted, staged, reverted, or committed by Phase 8 work."
+  ],
+  "updatedAt": "2026-09-10T22:31:00+03:00"
+}

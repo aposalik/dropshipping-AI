@@ -18,6 +18,12 @@ Open [http://localhost:3000](http://localhost:3000) with your browser to see the
 
 You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
 
+## API connection secret encryption
+
+TrendTrack keys saved from **Admin → API Connections** are stored in the existing `api_connections.api_key` column as AES-256-GCM `enc:v1:` envelopes. Set `API_CONNECTIONS_ENCRYPTION_KEY` in every production environment; `JWT_SECRET` is accepted as a compatibility fallback. Production fails closed when neither variable is configured.
+
+Local development only uses a deterministic fallback when both variables are absent so encrypted development keys survive restarts. Never copy a development database containing those fallback-encrypted values into another environment. Existing non-TrendTrack API connection rows remain plaintext technical debt and should be migrated in a separate, reviewed change.
+
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
 ## Learn More

@@ -1,31 +1,22 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
-import { execute, getSetting, getSettings } from '@/lib/db';
-import { setObjectStatus } from '@/lib/meta-ads';
 
+/**
+ * Legacy mutation bypass is intentionally closed. Status changes require a persisted,
+ * reviewed Safe Action request plus an exact typed confirmation at /api/meta/safe-actions.
+ */
 export async function POST(
-  req: NextRequest,
+  _req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-
-  const token = ((await getSetting('meta_system_user_token')) ?? '').trim();
-  if (!token) return NextResponse.json({ error: 'Meta Ads not configured' }, { status: 400 });
-
   const { id } = await params;
-  const body = await req.json() as { status: 'ACTIVE' | 'PAUSED' };
-  if (body.status !== 'ACTIVE' && body.status !== 'PAUSED') {
-    return NextResponse.json({ error: 'status must be ACTIVE or PAUSED' }, { status: 400 });
-  }
-
-  try {
-    await setObjectStatus(id, body.status, token);
-    return NextResponse.json({ ok: true, id, status: body.status });
-  } catch (e: unknown) {
-    return NextResponse.json(
-      { error: e instanceof Error ? e.message : 'Failed to update status' },
-      { status: 500 },
-    );
-  }
+  return NextResponse.json({
+    error: 'Direct Meta status mutation is disabled. PREPARE and then EXECUTE a Safe Action with exact typed confirmation.',
+    objectId: id,
+    safeActionEndpoint: '/api/meta/safe-actions',
+    acceptedLegacyPayloads: false,
+    externalWrite: false,
+  }, { status: 409 });
 }

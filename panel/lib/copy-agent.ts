@@ -362,15 +362,27 @@ export interface SectionCopyResult {
   blockCopy: Record<string, Record<string, string>>; // blockId → { fieldId: value }
 }
 
+export interface CopyGenerationFailure {
+  sectionType: string;
+  part: string;
+  message: string;
+}
+
+export interface CopyGenerationOutcome {
+  results: SectionCopyResult[];
+  failures: CopyGenerationFailure[];
+}
+
 // ── Main entry point ──────────────────────────────────────────────────────────
 
 export async function generateAllCopy(
   product: CopyProduct,
   spec: TemplateSpec,
   templates: ParsedTemplate[],
-): Promise<SectionCopyResult[]> {
+): Promise<CopyGenerationOutcome> {
   const client = new Anthropic({ apiKey: await getClaudeApiKey() });
   const results: SectionCopyResult[] = [];
+  const failures: CopyGenerationFailure[] = [];
 
   // sectionType → blockType → [blockId, ...] (ordered from template JSONs)
   const blockMap = buildBlockMap(templates);
@@ -394,21 +406,47 @@ export async function generateAllCopy(
 
     if (settingFields.length === 0 && blockSpecs.length === 0) continue;
 
-    try {
-      const result = await callCopyAgent(
-        client, product,
-        sectionKey, sectionSpec.editorName, sectionSpec.placement,
-        settingFields, blockSpecs,
-      );
-      results.push(result);
-    } catch (err) {
-      // Partial failure: continue, other sections still run
-      console.error(`[copy-agent] ${sectionKey}:`, err instanceof Error ? err.message : err);
-      results.push({ sectionType: sectionKey, settings: {}, blockCopy: {} });
+    const outputCells = settingFields.length + blockSpecs.reduce(
+      (sum, block) => sum + block.fields.length * block.blockIds.length,
+      0,
+    );
+
+    // Product Hero previously requested 57 strings in one 2,048-token
+    // response. Claude hit max_tokens, returned truncated JSON, and the whole
+    // section was silently discarded. Split large sections into independently
+    // retryable settings/block calls.
+    const parts: { name: string; settings: FieldSpec[]; blocks: BlockSpec[] }[] =
+      outputCells > 24
+        ? [
+            ...(settingFields.length ? [{ name: 'settings', settings: settingFields, blocks: [] }] : []),
+            ...blockSpecs.map(block => ({
+              name: `blocks:${block.blockType}`,
+              settings: [],
+              blocks: [block],
+            })),
+          ]
+        : [{ name: 'section', settings: settingFields, blocks: blockSpecs }];
+
+    const merged: SectionCopyResult = { sectionType: sectionKey, settings: {}, blockCopy: {} };
+    for (const part of parts) {
+      try {
+        const result = await callCopyAgentWithRetry(
+          client, product,
+          sectionKey, sectionSpec.editorName, sectionSpec.placement,
+          part.settings, part.blocks,
+        );
+        Object.assign(merged.settings, result.settings);
+        Object.assign(merged.blockCopy, result.blockCopy);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        console.error(`[copy-agent] ${sectionKey}/${part.name}:`, message);
+        failures.push({ sectionType: sectionKey, part: part.name, message });
+      }
     }
+    results.push(merged);
   }
 
-  return results;
+  return { results, failures };
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -462,6 +500,7 @@ async function callCopyAgent(
   placement: string | undefined,
   settingFields: FieldSpec[],
   blockSpecs: BlockSpec[],
+  maxTokens: number,
 ): Promise<SectionCopyResult> {
   const productLines = [
     `Title: ${product.title}`,
@@ -524,10 +563,14 @@ async function callCopyAgent(
 
   const msg = await client.messages.create({
     model: 'claude-sonnet-5',
-    max_tokens: 2048,
+    max_tokens: maxTokens,
     system: 'You are a conversion-focused ecommerce copywriter. Output ONLY valid JSON — no markdown fences, no explanation, no surrounding text.',
     messages: [{ role: 'user', content: prompt }],
   });
+
+  if (msg.stop_reason === 'max_tokens') {
+    throw new Error(`Claude output was truncated at ${maxTokens} tokens`);
+  }
 
   const rawText = msg.content
     .filter(c => c.type === 'text')
@@ -576,6 +619,29 @@ async function callCopyAgent(
   }
 
   return { sectionType, settings, blockCopy };
+}
+
+async function callCopyAgentWithRetry(
+  client: Anthropic,
+  product: CopyProduct,
+  sectionType: string,
+  editorName: string,
+  placement: string | undefined,
+  settingFields: FieldSpec[],
+  blockSpecs: BlockSpec[],
+): Promise<SectionCopyResult> {
+  let lastError: unknown;
+  for (const maxTokens of [2048, 4096]) {
+    try {
+      return await callCopyAgent(
+        client, product, sectionType, editorName, placement,
+        settingFields, blockSpecs, maxTokens,
+      );
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error(String(lastError));
 }
 
 // ── Phase 2: Block preparation for empty block-driven sections ───────────────

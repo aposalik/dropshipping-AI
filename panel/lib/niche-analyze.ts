@@ -10,11 +10,13 @@ import {
 } from '@/lib/image-hash';
 import {
   contentTokens, sharedTokenCountSet, sharesDistinctiveTokenSet, tokenOverlapSet,
+  GENERIC_MODIFIERS,
 } from '@/lib/product-text';
 import {
   buildSupplierQuery,
   type SupplierMatch,
 } from '@/lib/supplier-match';
+import { domainAgeBatch, registrableDomain } from '@/lib/domain-age';
 
 /* ═══════════════════════════════════════════════════════════════
    CONSTANTS
@@ -44,23 +46,100 @@ export const DATASET_READ_LIMIT = Math.max(MAX_ADS_PASS1, MAX_ADS_PASS2);
    since candidates are cached per query. */
 export const SUPPLIER_BUDGET_MS = 45_000;
 
+/* RDAP budget for the domain-age brand filter. Sized to leave the bulk
+   of the 55s `results` cap for hashing and the O(n²) clusterer; domains
+   not resolved in time are treated as unknown and kept. */
+export const DOMAIN_AGE_BUDGET_MS = 8_000;
+
 /* Signal severity, for one-way downgrades — the supplier gate may lower
    a product's signal but must never raise it. */
 export const SIGNAL_RANK: Record<'test' | 'investigate' | 'watch' | 'skip', number> = {
   test: 3, investigate: 2, watch: 1, skip: 0,
 };
 
+/* NL and BR were removed from the product-research workflow. Kept as a
+   whitelist rather than a passthrough on purpose: an unknown code falls
+   back to US instead of being forwarded to the Ad Library, so a stale
+   bookmark or an old cron row asking for `BR` degrades to a valid
+   search rather than an empty one. */
 export const MARKETPLACE_CODES: Record<string, string> = {
   US: 'US', GB: 'GB', DE: 'DE', FR: 'FR', AU: 'AU', CA: 'CA',
-  NL: 'NL', IT: 'IT', ES: 'ES', BR: 'BR', IN: 'IN', JP: 'JP',
+  IT: 'IT', ES: 'ES', IN: 'IN', JP: 'JP',
 };
 
-export const META_AD_SEARCH_TERMS: Record<string, string[]> = {
-  all: [
-    'shop now free shipping', 'finally solved', 'game changer you need',
-    '50% off today only', 'you need this', 'never clean again',
-    'in 30 seconds', 'myshopify.com',
+/* ─── Hook phrase categories ─────────────────────────────────────
+   Six semantic buckets rather than one flat list. Every dropshipping
+   ad leans on at least one of these registers, and querying one phrase
+   per CATEGORY covers all six angles for the same six Apify URLs the
+   flat list already cost — where querying one phrase per PHRASE would
+   be 24 URLs and 4x the bill for heavily overlapping results.
+
+   Which phrase represents a category rotates per run (see
+   `hookQueries`), so the nightly cron sweeps all 24 phrases over four
+   nights while any single run stays at six queries.
+   ─────────────────────────────────────────────────────────────── */
+export const HOOK_CATEGORIES: Record<string, string[]> = {
+  /* Problem-aware buyer. The strongest dropshipping register: the ad
+     names the irritation before it names the product. */
+  pain: ['tired of', 'sick of', 'stop struggling with', 'never deal with again'],
+  /* Late-discovery framing — reliably indicates an unbranded item the
+     viewer is not expected to recognise. */
+  discovery: [
+    'I wish I found this sooner', 'where has this been',
+    'why didn\'t I know about this', 'how did I live without this',
   ],
+  /* Infrastructure tells rather than copy tells. `myshopify.com` in
+     particular surfaces stores that never bothered with a custom
+     domain, which is close to a dropshipper fingerprint. */
+  store: ['myshopify.com', 'free shipping worldwide', 'only 3 left', 'flash sale'],
+  proof: [
+    'over 10,000 sold', 'thousands of happy customers',
+    '5-star reviews', 'going viral',
+  ],
+  /* Risk reversal is what a seller adds once the product converts and
+     returns are the bottleneck — a mid-lifecycle marker. */
+  risk: ['30-day money back', 'risk free', 'satisfaction guaranteed', 'money back guarantee'],
+  urgency: ['selling fast', 'selling out', 'almost gone', 'today only'],
+};
+
+/* One query per category. `rotation` selects which phrase represents
+   each category; the cron passes a day index so coverage accumulates
+   across nights instead of re-buying the same six searches. */
+export function hookQueries(rotation = 0): string[] {
+  const r = Math.abs(Math.floor(rotation));
+  return Object.values(HOOK_CATEGORIES).map(
+    phrases => phrases[r % phrases.length],
+  );
+}
+
+/* ─── Rotation index ─────────────────────────────────────────────
+   The single definition of "which day is it" for every source in the
+   system — Ad Library hooks and TikTok hooks alike. Both surfaces call
+   this so a manual run and that night's cron run pick the SAME phrase
+   set; two inline `Date.now()/86_400_000` expressions would drift the
+   moment one of them rounded differently.
+
+   Days since the Unix epoch in UTC. UTC deliberately, not local time:
+   the cron stores a `run_date` string and a browser sits in whatever
+   timezone the user is in, and only a UTC day boundary makes those two
+   agree on the same integer.
+   ─────────────────────────────────────────────────────────────── */
+export function dayIndex(when?: string | number | Date): number {
+  const ms = when === undefined
+    ? Date.now()
+    : typeof when === 'string'
+      /* `run_date` is a bare YYYY-MM-DD; pinning it to midnight UTC
+         keeps it on the same grid as Date.now(). */
+      ? Date.parse(when.length === 10 ? `${when}T00:00:00Z` : when)
+      : Number(when instanceof Date ? when.getTime() : when);
+  if (!Number.isFinite(ms)) return 0;
+  return Math.floor(ms / 86_400_000);
+}
+
+export const META_AD_SEARCH_TERMS: Record<string, string[]> = {
+  /* Kept as a key so existing callers resolve; the route now prefers
+     hookQueries() for the 'all' niche. */
+  all: hookQueries(0),
   'pet care': [
     'pet hair remover', 'dog grooming tool', 'pet mess finally solved',
     'pet stain remover', 'cat litter solution',
@@ -266,11 +345,83 @@ export interface MetaProduct {
   imageHash: string | null;
   /* Filled by `?action=supplier`; null until that pass runs. */
   supplier: SupplierMatch | null;
+  /* True when RDAP could not date any store in the cluster. Optional so
+     TikTok-origin rows, which have no domain at all, can omit it. */
+  domainAgeUnknown?: boolean;
 }
 
 interface RejectionStats {
   domain: number;
   offerType: Record<string, number>;
+  /* Hard brand exclusions, counted separately so a scan that returns
+     little can be read: "filtered 40 brand listings" is a working
+     filter, "filtered 0" with no results is a broken scraper. */
+  brand: {
+    domainAge: number;
+    establishedPage: number;
+    multiProductPage: number;
+    awarenessAd: number;
+    nameInDomain: number;
+  };
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   BRAND EXCLUSIONS (hard filters, not score penalties)
+
+   The score already penalises brand-shaped signals (page likes > 250K
+   is −25, runtime > 270d is −20). That was not enough: a brand with a
+   genuinely strong product still clears the threshold on domain count
+   and variant volume, and lands in the results as a "winner" nobody
+   can source or undercut.
+
+   These five remove the listing outright. Each one fails OPEN on a
+   MISSING signal — see the domain-age note below for the one place
+   where "missing" is no longer free.
+   ═══════════════════════════════════════════════════════════════ */
+
+const BRAND = {
+  /* Two years. A dropshipper testing a product this quarter is not on a
+     domain registered before it existed. */
+  MAX_DOMAIN_AGE_DAYS: 730,
+  /* Charged when RDAP could not date the domain at all.
+
+     The old behaviour was silent: unknown → keep, no mark, no cost. That
+     is what let JIYU, Ganic, INIA, Dr.Pen and SkinPop through a test
+     scan — every one of them an established brand, every one of them on
+     a registrar or TLD RDAP would not answer for, so the single filter
+     built to catch them never fired and nothing in the output said so.
+
+     Still not a hard exclusion, because an RDAP outage would then empty
+     the scan. A penalty is the honest middle: an unknown-age store can
+     still surface, it just has to earn its place on domain count,
+     runtime and variants instead of being waved through. */
+  UNKNOWN_AGE_PENALTY: 10,
+  /* Both must be true: a big page alone can be a scaled dropshipper,
+     and a long run alone can be an evergreen product. Together they
+     describe an established advertiser. */
+  ESTABLISHED_LIKES: 75_000,
+  ESTABLISHED_DAYS: 180,
+  /* The strongest of the four. Dropshippers run 1–3 hero products;
+     a page pushing four unrelated products in one scan is a catalogue. */
+  MAX_CLUSTERS_PER_PAGE: 4,
+} as const;
+
+/* Direct-response markers. An ad with neither a price nor a
+   buy-now-shaped CTA is brand awareness, not a product test. */
+const CTA_PATTERNS = [
+  'shop now', 'get yours', 'order now', 'buy now', 'shop the', 'get it now',
+  'order yours', 'add to cart', 'claim yours', 'grab yours', 'buy it now',
+  'get 50%', 'shop sale',
+];
+const PRICE_RE = /(?:[$£€₺]\s?\d|\d+\s?(?:usd|eur|gbp)\b|\b\d+% off\b|\bonly \d+\b)/i;
+
+function isDirectResponse(bodyText: string, ctaText: string): boolean {
+  const body = bodyText.toLowerCase();
+  const cta = ctaText.toLowerCase().replace(/_/g, ' ');
+  if (PRICE_RE.test(bodyText)) return true;
+  /* Meta's own CTA enum ("SHOP_NOW", "ORDER_NOW") counts — it is set by
+     the advertiser and is exactly the intent signal we want. */
+  return CTA_PATTERNS.some(p => cta.includes(p) || body.includes(p));
 }
 
 /* ─── Level 1 store group (one product listing on one store) ── */
@@ -286,6 +437,13 @@ interface StoreGroup {
      dropshipping the same item converge here far more reliably than in
      ad copy, which every seller rewrites. */
   titleNormalized: string;
+  /* Title as the advertiser wrote it. Kept alongside the normalized form
+     because brand exclusion 5 needs precisely the tokens normalization
+     throws away — the brand name is the evidence there, not noise. */
+  titleRaw: string;
+  /* True when RDAP could not date this store's domain. Costs
+     BRAND.UNKNOWN_AGE_PENALTY at scoring time. */
+  domainAgeUnknown: boolean;
   adVariants: number;
   earliestMs: number;
   pageLikes: number;
@@ -311,6 +469,7 @@ function scoreAndClassify(
   distinctDomains: number,
   euReach: number | null,
   collationDelta: number | null,
+  domainAgeUnknown: boolean,
 ): { score: number; signal: MetaProduct['signal']; why: string } {
   let score = 0;
   const reasons: string[] = [];
@@ -359,13 +518,24 @@ function scoreAndClassify(
 
   if (hasVideo) { score += 5; }
 
+  /* Unverifiable store age. Charged here, and reserved a slot in `why`
+     below — a silent penalty is indistinguishable from a weak product,
+     and this one is the difference between "we checked" and "we
+     couldn't". */
+  if (domainAgeUnknown) score -= BRAND.UNKNOWN_AGE_PENALTY;
+
   let signal: MetaProduct['signal'];
   if (score >= 50 && daysRunning >= 14 && distinctDomains >= 2) signal = 'test';
   else if (score >= 30 && daysRunning >= 7) signal = 'investigate';
   else if (score >= 15) signal = 'watch';
   else signal = 'skip';
 
-  const why = reasons.slice(0, 4).join(' · ') || 'Early signal';
+  /* The flag takes one of the four slots rather than competing for one,
+     so it cannot be pushed off the end by a product with many signals. */
+  const shown = reasons.slice(0, domainAgeUnknown ? 3 : 4);
+  if (domainAgeUnknown) shown.push('domain age unknown (unverified store)');
+
+  const why = shown.join(' · ') || 'Early signal';
   return { score, signal, why };
 }
 
@@ -376,7 +546,14 @@ function scoreAndClassify(
 function filterAndBuildStoreGroups(
   ads: Record<string, unknown>[],
 ): { groups: StoreGroup[]; rejected: RejectionStats } {
-  const rejected: RejectionStats = { domain: 0, offerType: {} };
+  const rejected: RejectionStats = {
+    domain: 0,
+    offerType: {},
+    brand: {
+      domainAge: 0, establishedPage: 0, multiProductPage: 0,
+      awarenessAd: 0, nameInDomain: 0,
+    },
+  };
 
   // Dedup by ad_archive_id
   const seen = new Set<string>();
@@ -460,6 +637,8 @@ function filterAndBuildStoreGroups(
         String(topAd.page_name ?? ''),
         domain,
       ),
+      titleRaw: String(snapshot.link_title ?? snapshot.title ?? ''),
+      domainAgeUnknown: false,
       adVariants,
       earliestMs,
       pageLikes: Math.max(...groupAds.map(ad => Number(((ad.snapshot ?? {}) as Record<string, unknown>).page_like_count ?? 0))),
@@ -473,7 +652,128 @@ function filterAndBuildStoreGroups(
     });
   }
 
-  return { groups, rejected };
+  /* ── Brand exclusions 2, 4 and 5 (synchronous, per store group) ──
+     Run after grouping, not per ad: all three questions are about the
+     LISTING. A single awareness ad inside an otherwise direct-response
+     group is normal creative mix, so a group survives if ANY of its ads
+     sells.
+
+     Exclusion 5 needs every group present before it can run — its
+     uniqueness guard is a statement about the whole scan — which is why
+     the token index is built here rather than inside the loop. */
+  const titleTokens = titleTokenDomains(groups);
+
+  const kept: StoreGroup[] = [];
+  for (const g of groups) {
+    const daysRunning = g.earliestMs === Infinity
+      ? null
+      : Math.floor((Date.now() - g.earliestMs) / 86_400_000);
+
+    if (
+      g.pageLikes > BRAND.ESTABLISHED_LIKES &&
+      daysRunning !== null && daysRunning > BRAND.ESTABLISHED_DAYS
+    ) {
+      rejected.brand.establishedPage++;
+      continue;
+    }
+
+    const sells = g.ads.some(ad => {
+      const s = (ad.snapshot ?? {}) as Record<string, unknown>;
+      const b = s.body as Record<string, string> | string | undefined;
+      return isDirectResponse(
+        typeof b === 'string' ? b : (b?.text ?? ''),
+        String(s.cta_text ?? ''),
+      );
+    });
+    if (!sells) {
+      rejected.brand.awarenessAd++;
+      continue;
+    }
+
+    if (isSelfBrandedStore(g, titleTokens)) {
+      rejected.brand.nameInDomain++;
+      continue;
+    }
+
+    kept.push(g);
+  }
+
+  return { groups: kept, rejected };
+}
+
+/* ─── Brand exclusion 1: domain age (async, network) ─────────────
+   Separate pass because RDAP is a network call per domain and the
+   filter above is free.
+
+   Absence from the age map still means "unknown", and unknown still
+   KEEPS the product — dropping on absence of evidence would turn an
+   RDAP outage into an empty scan. What changed is that unknown is no
+   longer free: the group is marked, and `scoreAndClassify` charges
+   BRAND.UNKNOWN_AGE_PENALTY for it. See the constant for why. */
+async function filterByDomainAge(
+  groups: StoreGroup[], rejected: RejectionStats, deadlineMs: number,
+): Promise<StoreGroup[]> {
+  const domains = groups.map(g => g.domain).filter(Boolean);
+  if (domains.length === 0) return groups;
+
+  const ages = await domainAgeBatch(domains, deadlineMs);
+  /* Nothing resolved at all: the lookup itself is down, not the domains.
+     Penalising every product for an outage would just shift the whole
+     table down by 10 and change no ranking, so mark nothing. */
+  if (ages.size === 0) return groups;
+
+  return groups.filter(g => {
+    if (!g.domain) return true;
+    const age = ages.get(registrableDomain(g.domain));
+    if (age === undefined) {
+      g.domainAgeUnknown = true;
+      return true;
+    }
+    if (age > BRAND.MAX_DOMAIN_AGE_DAYS) {
+      rejected.brand.domainAge++;
+      return false;
+    }
+    return true;
+  });
+}
+
+/* ─── Brand exclusion 3: catalogue pages ─────────────────────────
+   The most discriminating of the four, and the only one that needs the
+   clustering result: it counts how many DISTINCT products one page
+   advertises in this scan. Dropshippers concentrate on 1–3 heroes;
+   a page with four unrelated clusters is running a catalogue.
+
+   Counted on clusters rather than ads or listings on purpose — ten ads
+   for one product is a scaling dropshipper, which this must not touch. */
+function dropCataloguePages(
+  clusters: StoreGroup[][], rejected: RejectionStats,
+): StoreGroup[][] {
+  const clustersPerPage = new Map<string, number>();
+  for (const cluster of clusters) {
+    for (const page of new Set(cluster.map(g => g.pageId || g.pageName).filter(Boolean))) {
+      clustersPerPage.set(page, (clustersPerPage.get(page) ?? 0) + 1);
+    }
+  }
+
+  const catalogue = new Set(
+    [...clustersPerPage.entries()]
+      .filter(([, n]) => n >= BRAND.MAX_CLUSTERS_PER_PAGE)
+      .map(([page]) => page),
+  );
+  if (catalogue.size === 0) return clusters;
+
+  const out: StoreGroup[][] = [];
+  for (const cluster of clusters) {
+    /* Drop only the catalogue page's own listings. A cluster that other
+       independent stores also sell stays alive with those stores — the
+       multi-domain evidence is the whole thesis and must survive one
+       brand joining in. */
+    const survivors = cluster.filter(g => !catalogue.has(g.pageId || g.pageName));
+    const removed = cluster.length - survivors.length;
+    if (removed > 0) rejected.brand.multiProductPage += removed;
+    if (survivors.length > 0) out.push(survivors);
+  }
+  return out;
 }
 
 /* ─── Hash images for store groups ───────────────────────────── */
@@ -614,9 +914,14 @@ function buildProducts(
     const prevDomains = prevDomainsByKey?.get(clusterKey);
     const collationDelta = prevDomains !== undefined ? distinctDomains - prevDomains : null;
 
+    /* Only when EVERY store in the cluster is unverifiable. One dated
+       domain among them is positive evidence about the product — the
+       cluster is the unit being scored, not the individual store. */
+    const domainAgeUnknown = cluster.every(g => g.domainAgeUnknown);
+
     const { score, signal, why } = scoreAndClassify(
       adVariants, daysRunning, adCount, pageLikes, hasVideo,
-      distinctDomains, euReach, collationDelta,
+      distinctDomains, euReach, collationDelta, domainAgeUnknown,
     );
 
     if (score < 5) continue;
@@ -660,6 +965,7 @@ function buildProducts(
       productQuery: buildSupplierQuery(rep.titleNormalized, productName),
       imageHash: rep.imageHash,
       supplier: null,
+      domainAgeUnknown,
     });
   }
 
@@ -673,7 +979,7 @@ function buildProducts(
    signal. Kept separate from grammatical stopwords because these are
    exactly the phrases Pass 1 already searches on — seeding Pass 2
    with them would just re-run Pass 1. */
-const MARKETING_WORDS = new Set([
+export const MARKETING_WORDS = new Set([
   'shop', 'buy', 'order', 'sale', 'discount', 'off', 'today', 'limited',
   'free', 'shipping', 'deal', 'deals', 'best', 'new', 'official', 'store',
   'now', 'save', 'price', 'cheap', 'quality', 'premium', 'original',
@@ -684,7 +990,7 @@ const MARKETING_WORDS = new Set([
   'collection', 'shopify', 'myshopify', 'com', 'www', 'http', 'https',
 ]);
 
-const TITLE_STOPWORDS = new Set([
+export const TITLE_STOPWORDS = new Set([
   'the', 'a', 'an', 'and', 'or', 'for', 'of', 'with', 'to', 'in', 'on', 'at',
   'by', 'from', 'your', 'our', 'my', 'you', 'it', 'is', 'are', 'that', 'this',
 ]);
@@ -729,6 +1035,107 @@ function normalizeProductTitle(raw: string, pageName: string, domain: string): s
     }
   }
   return [...new Set(words)].join(' ');
+}
+
+/* ─── Brand exclusion 5: the product IS the store ────────────────
+   A dropshipper sells someone else's product under a generic name; a
+   brand sells its OWN product, and it names the store after it. So when
+   the leading token of the product title also spells the domain — JIYU
+   on jiyuskin.com, Ganic on tryganic.com, INIA on iniabeauty.com — the
+   listing is the manufacturer's, not a reseller's, and nothing about it
+   is reproducible.
+
+   This is the filter that catches what domain age misses. Domain age
+   needs RDAP to answer; this needs only the two strings we already have,
+   so it works on exactly the brands that hid behind an RDAP timeout.
+
+   TWO GUARDS, because it is a hard exclusion and a false positive costs
+   a real product:
+
+   1. AFFIX SHAPE. Bare substring containment would kill "Hair Remover"
+      on hairremover.com — a perfectly ordinary dropshipping domain named
+      after the category. A brand domain is `<brand>` plus a corporate
+      affix (jiyu+SKIN, try+GANIC, inia+BEAUTY, skinpop+OFFICIAL); a
+      category domain leaves a content word behind (hair+REMOVER). Only
+      the affix shape counts.
+   2. UNIQUENESS. If two or more independent domains in this scan use the
+      token in their titles, it is a category word by demonstration, not
+      one store's name — and multi-seller convergence is the entire
+      thesis of the pipeline, so it must never be filtered away.
+   ─────────────────────────────────────────────────────────────── */
+
+/* What is left over when a brand name is removed from its own domain.
+   Deliberately not a "common word" list — these are the corporate
+   suffixes and prefixes a brand bolts onto its name, and nothing else. */
+const BRAND_AFFIXES = new Set([
+  'shop', 'store', 'official', 'brand', 'company', 'co', 'inc', 'ltd', 'llc',
+  'hq', 'group', 'house', 'studio', 'studios', 'lab', 'labs', 'club',
+  'try', 'get', 'buy', 'go', 'my', 'the', 'we', 'us', 'usa', 'uk', 'eu',
+  'online', 'direct', 'global', 'world', 'life', 'live', 'love', 'luxe',
+  'beauty', 'skin', 'care', 'cosmetics', 'health', 'home', 'style',
+  'products', 'product', 'goods', 'gear', 'supply', 'supplies', 'collective',
+]);
+
+function domainLabel(domain: string): string {
+  return domain
+    .toLowerCase()
+    .replace(/^(www|shop|order|go|get|m|plus|try)\./, '')
+    .split('.')[0]
+    .replace(/[^a-z]/g, '');
+}
+
+/** True when `container` is `token` plus at most one corporate affix. */
+function isBrandShaped(container: string, token: string): boolean {
+  if (container.length < 4 || !container.includes(token)) return false;
+  const leftover = container.split(token).join('');
+  return leftover.length === 0 || BRAND_AFFIXES.has(leftover);
+}
+
+/* Brands lead with their name ("INIA GLOW 4D…", "Dr.Pen M8S…"), so only
+   the first two words are candidates — a token from the middle of a
+   title is describing the product, not naming the seller.
+   The concatenation is included because punctuation splits a name that
+   the domain writes solid: "Dr.Pen" → drpen ⊂ drpen.com. */
+function leadingTitleTokens(rawTitle: string): string[] {
+  const words = (rawTitle.toLowerCase().match(/[a-z]+/g) ?? []).slice(0, 2);
+  const out = words.filter(w =>
+    w.length >= 4 &&
+    !TITLE_STOPWORDS.has(w) &&
+    !MARKETING_WORDS.has(w) &&
+    !GENERIC_MODIFIERS.has(w),
+  );
+  if (words.length === 2) {
+    const joined = words.join('');
+    if (joined.length >= 4) out.push(joined);
+  }
+  return [...new Set(out)];
+}
+
+function isSelfBrandedStore(g: StoreGroup, domainsByToken: Map<string, Set<string>>): boolean {
+  const label = domainLabel(g.domain);
+  const page = g.pageName.toLowerCase().replace(/[^a-z]/g, '');
+  if (!label && !page) return false;
+
+  for (const token of leadingTitleTokens(g.titleRaw)) {
+    /* Guard 2: used by more than one store → category word, not a name. */
+    if ((domainsByToken.get(token)?.size ?? 0) > 1) continue;
+    if (isBrandShaped(label, token) || isBrandShaped(page, token)) return true;
+  }
+  return false;
+}
+
+/** token → the distinct registrable domains whose titles contain it. */
+function titleTokenDomains(groups: StoreGroup[]): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  for (const g of groups) {
+    const domain = registrableDomain(g.domain) || g.domain || g.pageId;
+    if (!domain) continue;
+    for (const w of new Set(g.titleRaw.toLowerCase().match(/[a-z]{4,}/g) ?? [])) {
+      if (!out.has(w)) out.set(w, new Set());
+      out.get(w)!.add(domain);
+    }
+  }
+  return out;
 }
 
 /* Seed terms for Pass 2.
@@ -857,14 +1264,20 @@ export async function analyzeAds(
   market: string,
   prevDomainsByKey?: Map<string, number>,
 ): Promise<AnalyzeResult> {
-  // Filter + Level 1 grouping
+  // Filter + Level 1 grouping (includes brand exclusions 2 and 4)
   const { groups, rejected } = filterAndBuildStoreGroups(allAds);
 
-  // Hash images (concurrency 10, cap 150)
-  await hashStoreGroups(groups);
+  /* Brand exclusion 1 before hashing: RDAP is cheaper than downloading
+     and hashing an image, so paying for it first means we never hash a
+     listing we are about to discard. Budgeted, because it is the only
+     network call in this path that scales with domain count. */
+  const aged = await filterByDomainAge(groups, rejected, Date.now() + DOMAIN_AGE_BUDGET_MS);
 
-  // Level 2: cluster by creative similarity
-  const clusters = clusterStoreGroups(groups);
+  // Hash images (concurrency 10, cap 100)
+  await hashStoreGroups(aged);
+
+  // Level 2: cluster by creative similarity, then drop catalogue pages
+  const clusters = dropCataloguePages(clusterStoreGroups(aged), rejected);
 
   const products = buildProducts(clusters, market, prevDomainsByKey);
 

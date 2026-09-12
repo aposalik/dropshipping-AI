@@ -1,610 +1,209 @@
 'use client';
-import { useState, useEffect } from 'react';
+
+import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 
-// ---------- TYPES ----------
-interface MyProduct {
-  shopifyId: number;
-  title: string;
-  image: string | null;
-  storeName: string;
-  storeDomain: string;
-  price: string;
-  status: string;
+interface ShopifyProduct { shopifyId: number; storeId: number; title: string; handle: string; image: string | null; storeName: string; storeDomain: string; price: string; }
+interface PoolProduct { id: number; product_name: string; product_image: string | null; store_link: string | null; signal: string | null; score: number | null; why: string | null; ad_library_url: string | null; source_run_date: string | null; }
+interface EconomicsProfile { store_id: number; product_id: string; variant_id: string; currency: string; selling_price: number | null; projected: { complete: boolean; variable_cost_before_ads: number | null; contribution_before_ads: number | null; break_even_cpa: number | null; break_even_roas: number | null; target_cpa: number | null; target_roas: number | null; missing_fields: string[] }; }
+interface CloudinaryAsset { public_id: string; secure_url: string; resource_type: 'image' | 'video'; format: string; }
+interface TrackingSnapshot { status: string; checkedAt: string; sourceCollectedAt: string; freshnessHours: number; reasons: string[]; }
+interface DraftReadiness { status: 'READY' | 'NOT_READY'; accountId: string | null; blockers: string[]; economics: { status: string; exactShopifyEconomics: boolean; sellingPrice: number | null; variableCostBeforeAds: number | null; contributionBeforeAds: number | null; breakEvenCpa: number | null; breakEvenRoas: number | null; targetCpa: number | null; targetRoas: number | null; currency: string | null; blockers: string[] }; tracking: { status: string; healthStatus: string; checkedAt: string | null; sourceCollectedAt: string | null; freshnessHours: number | null; blockers: string[] }; }
+interface SavedDraft { id: string; status: string; version: number; reviewDigest: string | null; normalized: Record<string, unknown> & { campaignName: string; countries: string[]; currency: string; dailyBudget: number; testDays: number; plannedTotalTestBudget: number; pageId: string; conversionSourceId: string; adCopy: string; cta: string; product: Record<string, unknown>; creative: Record<string, unknown>; mode: string; strategy: { audience: string; placements: string; fragmentation: string } }; readiness: DraftReadiness; meta: { campaignId: string | null; adSetId: string | null; creativeId: string | null; adId: string | null }; error: string | null; }
+
+const CTA_OPTIONS = ['SHOP_NOW', 'LEARN_MORE', 'GET_OFFER', 'BUY_NOW', 'SIGN_UP', 'SUBSCRIBE', 'DOWNLOAD', 'GET_QUOTE', 'BOOK_NOW', 'CONTACT_US'];
+const CONFIRMATION = 'CREATE_PAUSED_META_DRAFT';
+const WARNING = 'PAUSED · WILL NOT SPEND UNTIL ACTIVATED IN META';
+
+function money(value: number | null | undefined, currency = 'USD') { return value == null ? '—' : `${currency} ${value.toFixed(2)}`; }
+function Row({ label, value }: { label: string; value: React.ReactNode }) {
+  return <div><div className="s-label mb-1">{label}</div><div className="text-sm break-words">{value || '—'}</div></div>;
 }
 
-type Step = 'campaign' | 'audience' | 'creative' | 'review';
-
-const CTA_OPTIONS = [
-  { value: 'SHOP_NOW',    label: 'Shop Now' },
-  { value: 'LEARN_MORE',  label: 'Learn More' },
-  { value: 'GET_OFFER',   label: 'Get Offer' },
-  { value: 'BUY_NOW',     label: 'Buy Now' },
-  { value: 'SIGN_UP',     label: 'Sign Up' },
-  { value: 'SUBSCRIBE',   label: 'Subscribe' },
-  { value: 'DOWNLOAD',    label: 'Download' },
-  { value: 'GET_QUOTE',   label: 'Get Quote' },
-  { value: 'BOOK_NOW',    label: 'Book Now' },
-  { value: 'CONTACT_US',  label: 'Contact Us' },
-];
-
-const PLACEMENTS = [
-  { id: 'feed',    label: 'Feed', sub: 'Facebook & Instagram main feed' },
-  { id: 'reels',   label: 'Reels', sub: 'Short-form video placement' },
-  { id: 'stories', label: 'Stories', sub: 'Full-screen stories format' },
-];
-
-const STEPS: { key: Step; label: string }[] = [
-  { key: 'campaign',  label: '1. Campaign' },
-  { key: 'audience',  label: '2. Audience' },
-  { key: 'creative',  label: '3. Creative' },
-  { key: 'review',    label: '4. Review' },
-];
-
-const STEP_ORDER: Step[] = ['campaign', 'audience', 'creative', 'review'];
-
-// ---------- PAGE ----------
 export default function CreateCampaignPage() {
   const router = useRouter();
-  const [step, setStep] = useState<Step>('campaign');
-  const currentIdx = STEP_ORDER.indexOf(step);
-
-  // Step 1 — Campaign
+  const [shopify, setShopify] = useState<ShopifyProduct[]>([]);
+  const [pool, setPool] = useState<PoolProduct[]>([]);
+  const [profiles, setProfiles] = useState<EconomicsProfile[]>([]);
+  const [tracking, setTracking] = useState<TrackingSnapshot | null>(null);
+  const [assets, setAssets] = useState<CloudinaryAsset[]>([]);
+  const [source, setSource] = useState<'SHOPIFY' | 'PRODUCT_POOL'>('SHOPIFY');
+  const [shopifyProduct, setShopifyProduct] = useState<ShopifyProduct | null>(null);
+  const [poolProduct, setPoolProduct] = useState<PoolProduct | null>(null);
+  const [creativeSource, setCreativeSource] = useState<'DIRECT_URL' | 'CLOUDINARY'>('DIRECT_URL');
+  const [asset, setAsset] = useState<CloudinaryAsset | null>(null);
+  const [creativeUrl, setCreativeUrl] = useState('');
+  const [creativeId, setCreativeId] = useState('direct-image-1');
+  const [creativeName, setCreativeName] = useState('Direct image');
   const [campaignName, setCampaignName] = useState('');
-  const [dailyBudget, setDailyBudget]   = useState('');
-
-  // Step 2 — Audience
-  const [countriesInput, setCountriesInput] = useState('US');
-  const [ageMin, setAgeMin]               = useState('18');
-  const [ageMax, setAgeMax]               = useState('65');
-  const [placements, setPlacements]       = useState<string[]>(['feed', 'reels', 'stories']);
-
-  // Step 3 — Creative
-  const [imageMode, setImageMode]         = useState<'url' | 'products'>('url');
-  const [imageUrl, setImageUrl]           = useState('');
-  const [destinationUrl, setDestinationUrl] = useState('');
-  const [adCopy, setAdCopy]               = useState('');
-  const [ctaButton, setCtaButton]         = useState('SHOP_NOW');
-  const [pageId, setPageId]               = useState('');
-  const [myProducts, setMyProducts]       = useState<MyProduct[]>([]);
-  const [productsLoading, setProductsLoading] = useState(false);
-  const [productSearch, setProductSearch] = useState('');
-  const [selectedProduct, setSelectedProduct] = useState<MyProduct | null>(null);
-
-  // Launch
-  const [launching, setLaunching]         = useState(false);
-  const [launchError, setLaunchError]     = useState('');
-  const [launchResult, setLaunchResult]   = useState<{ campaign_id: string; adset_id: string; ad_id: string } | null>(null);
+  const [dailyBudget, setDailyBudget] = useState('25');
+  const [testDays, setTestDays] = useState('7');
+  const [currency, setCurrency] = useState('USD');
+  const [countries, setCountries] = useState('US');
+  const [pageId, setPageId] = useState('');
+  const [conversionSourceId, setConversionSourceId] = useState('');
+  const [copy, setCopy] = useState('');
+  const [cta, setCta] = useState('SHOP_NOW');
+  const [mode, setMode] = useState<'MODERN_BROAD' | 'ADVANCED_MANUAL'>('MODERN_BROAD');
+  const [ageMin, setAgeMin] = useState('18');
+  const [ageMax, setAgeMax] = useState('65');
+  const [placements, setPlacements] = useState<string[]>(['feed', 'reels', 'stories']);
+  const [localDraftId] = useState(() => crypto.randomUUID());
+  const [draft, setDraft] = useState<SavedDraft | null>(null);
+  const [dirty, setDirty] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [reviewChecked, setReviewChecked] = useState(false);
+  const [typedConfirmation, setTypedConfirmation] = useState('');
+  const [result, setResult] = useState<SavedDraft | null>(null);
 
   useEffect(() => {
-    if (imageMode === 'products' && myProducts.length === 0) {
-      setProductsLoading(true);
-      fetch('/api/shopify/products')
-        .then(r => r.json())
-        .then(d => setMyProducts(d.products || []))
-        .catch(() => {})
-        .finally(() => setProductsLoading(false));
-    }
-  }, [imageMode]);
+    void Promise.allSettled([
+      fetch('/api/shopify/products').then(r => r.json()).then(data => setShopify(data.products ?? [])),
+      fetch('/api/niche-scraper/pool').then(r => r.json()).then(data => setPool(data.items ?? [])),
+      fetch('/api/shopify/economics/profiles').then(r => r.json()).then(data => setProfiles(data.profiles ?? [])),
+      fetch('/api/meta/tracking-health?date_preset=last_7d').then(r => r.json()).then(data => setTracking(data.current ?? null)),
+      fetch('/api/cloudinary/media').then(r => r.json()).then(data => setAssets((data.resources ?? []).filter((item: CloudinaryAsset) => item.resource_type === 'image'))),
+    ]);
+  }, []);
 
-  function togglePlacement(id: string) {
-    setPlacements(prev =>
-      prev.includes(id) ? prev.filter(p => p !== id) : [...prev, id],
-    );
+  const mark = () => { setDirty(true); setReviewChecked(false); setTypedConfirmation(''); };
+  const selectedProduct = source === 'SHOPIFY' ? shopifyProduct : poolProduct;
+  const profile = useMemo(() => source === 'SHOPIFY' && shopifyProduct
+    ? profiles.find(item => item.store_id === shopifyProduct.storeId && item.product_id === String(shopifyProduct.shopifyId) && item.variant_id === '') ?? null
+    : null, [profiles, shopifyProduct, source]);
+  const imageUrl = creativeSource === 'CLOUDINARY' ? asset?.secure_url ?? '' : creativeUrl;
+  const imageName = creativeSource === 'CLOUDINARY' ? asset?.public_id ?? '' : creativeName;
+  const destination = source === 'SHOPIFY' && shopifyProduct
+    ? `https://${shopifyProduct.storeDomain}/products/${shopifyProduct.handle}` : poolProduct?.store_link ?? '';
+  const plannedBudget = (Number(dailyBudget) || 0) * (Number(testDays) || 0);
+  const requiredInputsMissing = !selectedProduct || !imageUrl || !imageName.trim()
+    || (creativeSource === 'DIRECT_URL' && !creativeId.trim()) || !destination || !campaignName.trim() || !pageId.trim() || !conversionSourceId.trim();
+  const clientBlockers = [
+    !selectedProduct && 'Select a product.', !imageUrl && 'Select or enter an image creative.', !imageName.trim() && 'Creative name is required.',
+    creativeSource === 'DIRECT_URL' && !creativeId.trim() && 'Explicit creative ID is required.',
+    !destination && 'Selected product has no destination URL.', !campaignName.trim() && 'Campaign name is required.', !pageId.trim() && 'Facebook Page ID is required.',
+    !conversionSourceId.trim() && 'Pixel/Dataset ID is required for PURCHASE optimization.',
+    source === 'PRODUCT_POOL' && 'Product Pool items do not have exact Shopify economics until linked.',
+    source === 'SHOPIFY' && !profile && 'No exact Phase 2 economics profile exists for this Shopify product.',
+    tracking?.status !== 'HEALTHY' && `Latest Phase 3 tracking evidence is ${tracking?.status ?? 'MISSING'}, not HEALTHY.`,
+  ].filter(Boolean) as string[];
+  const displayBlockers = dirty || !draft ? clientBlockers : draft.readiness.blockers;
+
+  function payload() {
+    if (!selectedProduct) throw new Error('Select a product');
+    const product = source === 'SHOPIFY' ? {
+      source, storeId: shopifyProduct!.storeId, storeName: shopifyProduct!.storeName, productId: String(shopifyProduct!.shopifyId), variantId: '',
+      title: shopifyProduct!.title, imageUrl: shopifyProduct!.image, destinationUrl: destination,
+    } : {
+      source, poolId: poolProduct!.id, name: poolProduct!.product_name, imageUrl: poolProduct!.product_image, storeLink: destination,
+      sourceEvidence: { signal: poolProduct!.signal, score: poolProduct!.score, why: poolProduct!.why, adLibraryUrl: poolProduct!.ad_library_url, sourceRunDate: poolProduct!.source_run_date },
+    };
+    return { campaignName, mode, countries: countries.split(',').map(value => value.trim()).filter(Boolean), currency, dailyBudget: Number(dailyBudget),
+      testDays: Number(testDays), pageId, conversionSourceId, adCopy: copy, cta, product,
+      creative: { source: creativeSource, id: creativeSource === 'CLOUDINARY' ? asset!.public_id : creativeId, name: imageName, url: imageUrl, mediaType: 'IMAGE' },
+      advanced: mode === 'ADVANCED_MANUAL' ? { ageMin: Number(ageMin), ageMax: Number(ageMax), placements } : null };
   }
 
-  function selectProduct(p: MyProduct) {
-    setSelectedProduct(p);
-    if (p.image) setImageUrl(p.image);
-  }
-
-  function canAdvance(): boolean {
-    if (step === 'campaign') return campaignName.trim().length > 0 && parseFloat(dailyBudget) >= 1;
-    if (step === 'audience') return placements.length > 0;
-    if (step === 'creative') return imageUrl.trim().length > 0 && destinationUrl.trim().length > 0 && pageId.trim().length > 0;
-    return true;
-  }
-
-  function next() {
-    if (!canAdvance()) return;
-    const nextIdx = currentIdx + 1;
-    if (nextIdx < STEP_ORDER.length) setStep(STEP_ORDER[nextIdx]);
-  }
-
-  function back() {
-    const prevIdx = currentIdx - 1;
-    if (prevIdx >= 0) setStep(STEP_ORDER[prevIdx]);
-  }
-
-  async function launch() {
-    setLaunching(true);
-    setLaunchError('');
+  async function saveLocal(): Promise<SavedDraft> {
+    setBusy(true); setError('');
     try {
-      const res = await fetch('/api/meta/campaigns/create', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          campaignName: campaignName.trim(),
-          dailyBudget: parseFloat(dailyBudget),
-          countries: countriesInput.split(',').map(c => c.trim().toUpperCase()).filter(Boolean),
-          ageMin: parseInt(ageMin, 10),
-          ageMax: parseInt(ageMax, 10),
-          placements,
-          pageId: pageId.trim(),
-          imageUrl: imageUrl.trim(),
-          adCopy: adCopy.trim(),
-          ctaButton,
-          destinationUrl: destinationUrl.trim(),
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Launch failed');
-      setLaunchResult(data);
-    } catch (e: unknown) {
-      setLaunchError(e instanceof Error ? e.message : 'Launch failed');
-    } finally {
-      setLaunching(false);
-    }
+      const response = await fetch('/api/meta/campaign-drafts', { method: draft ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(draft ? { action: 'SAVE', id: draft.id, expectedVersion: draft.version, draft: payload() }
+          : { id: localDraftId, draft: payload() }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error ?? 'Local save failed');
+      const saved = data.draft as SavedDraft;
+      setDraft(saved); setCampaignName(saved.normalized.campaignName); setCountries(saved.normalized.countries.join(', '));
+      setCurrency(saved.normalized.currency); setDailyBudget(String(saved.normalized.dailyBudget)); setTestDays(String(saved.normalized.testDays));
+      setPageId(saved.normalized.pageId); setConversionSourceId(saved.normalized.conversionSourceId); setCopy(saved.normalized.adCopy);
+      setCta(saved.normalized.cta); setMode(saved.normalized.mode as 'MODERN_BROAD' | 'ADVANCED_MANUAL');
+      const savedCreative = saved.normalized.creative as { id?: string; name?: string; url?: string };
+      if (creativeSource === 'DIRECT_URL') { setCreativeId(savedCreative.id ?? creativeId); setCreativeName(savedCreative.name ?? creativeName); setCreativeUrl(savedCreative.url ?? creativeUrl); }
+      setDirty(false); return saved;
+    } finally { setBusy(false); }
   }
 
-  const filteredProducts = myProducts.filter(p =>
-    p.title.toLowerCase().includes(productSearch.toLowerCase()),
-  );
-
-  const countries = countriesInput.split(',').map(c => c.trim().toUpperCase()).filter(Boolean);
-
-  // If launch succeeded, show success screen
-  if (launchResult) {
-    return (
-      <div className="max-w-[600px] mx-auto mt-20 text-center">
-        <div className="s-empty-icon">✓</div>
-        <h1 className="text-2xl font-bold mb-2">Campaign Created</h1>
-        <p className="text-sm mb-7" style={{ color: 'var(--text-muted)' }}>
-          Everything is set to <strong>PAUSED</strong>. Review your campaign in Ads Manager, then activate when you're ready.
-        </p>
-        <div className="s-card text-left mb-6" style={{ padding: '18px 24px' }}>
-          <div className="grid grid-cols-3 gap-3">
-            {[
-              { label: 'Campaign ID', value: launchResult.campaign_id },
-              { label: 'Ad Set ID', value: launchResult.adset_id },
-              { label: 'Ad ID', value: launchResult.ad_id },
-            ].map(row => (
-              <div key={row.label}>
-                <div className="s-label mb-1">{row.label}</div>
-                <div className="text-xs font-mono" style={{ color: 'var(--accent)' }}>{row.value}</div>
-              </div>
-            ))}
-          </div>
-        </div>
-        <div className="flex gap-2.5 justify-center">
-          <button onClick={() => router.push('/ad-manager')} className="s-btn s-btn-primary">
-            Back to Ad Manager
-          </button>
-          <button onClick={() => { setLaunchResult(null); setCampaignName(''); setDailyBudget(''); setImageUrl(''); setAdCopy(''); setPageId(''); setDestinationUrl(''); setStep('campaign'); }}
-            className="s-btn s-btn-secondary">
-            Create Another
-          </button>
-        </div>
-      </div>
-    );
+  async function finalizeReview() {
+    setError('');
+    try {
+      const saved = dirty || !draft ? await saveLocal() : draft;
+      setBusy(true);
+      const response = await fetch('/api/meta/campaign-drafts', { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'REVIEW', id: saved.id, expectedVersion: saved.version }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error ?? 'Final review failed');
+      setDraft(data.draft); setDirty(false);
+    } catch (e) { setError(e instanceof Error ? e.message : 'Final review failed'); } finally { setBusy(false); }
   }
 
-  return (
-    <div style={{ maxWidth: 800, margin: '0 auto' }}>
-      {/* Header */}
-      <div className="mb-8">
-        <button onClick={() => router.push('/ad-manager')}
-          className="s-btn s-btn-ghost s-btn-sm mb-3 px-0">
-          ← Back to Ad Manager
-        </button>
-        <h1 className="text-2xl font-bold m-0">New Campaign</h1>
-        <p className="text-sm mt-1.5" style={{ color: 'var(--text-muted)' }}>
-          Create a Facebook & Instagram campaign in 4 steps. Everything starts as <strong>PAUSED</strong> — you activate manually after review.
-        </p>
-      </div>
+  async function createPaused() {
+    if (!draft?.reviewDigest || dirty) return;
+    setBusy(true); setError('');
+    try {
+      const response = await fetch('/api/meta/campaigns/create', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+        draftId: draft.id, version: draft.version, reviewDigest: draft.reviewDigest, confirmation: typedConfirmation,
+      }) });
+      const data = await response.json();
+      if (!response.ok && !data.draft) throw new Error(data.error ?? 'PAUSED Meta creation failed');
+      if (data.draft) { setDraft(data.draft); setResult(data.draft); }
+      if (!response.ok) setError(data.error ?? 'Partial failure: inspect Meta Ads Manager; Sellora will not retry automatically.');
+    } catch (e) { setError(e instanceof Error ? e.message : 'PAUSED Meta creation failed'); } finally { setBusy(false); }
+  }
 
-      {/* Progress bar */}
-      <div style={{ display: 'flex', gap: 0, marginBottom: 36, borderRadius: 10, overflow: 'hidden', border: '1px solid var(--border)' }}>
-        {STEPS.map((s, i) => {
-          const done   = i < currentIdx;
-          const active = i === currentIdx;
-          return (
-            <div key={s.key} style={{
-              flex: 1, padding: '12px 16px',
-              background: done ? 'rgba(140,180,61,0.08)' : active ? 'rgba(140,180,61,0.18)' : 'transparent',
-              borderRight: i < STEPS.length - 1 ? '1px solid var(--border)' : 'none',
-              textAlign: 'center',
-              cursor: done ? 'pointer' : 'default',
-            }}
-            onClick={() => { if (done) setStep(STEP_ORDER[i]); }}>
-              <div style={{ fontSize: 12, fontWeight: active ? 700 : 500, color: active ? 'var(--accent)' : done ? 'var(--accent)' : 'var(--text-muted)' }}>
-                {done ? '✓ ' : ''}{s.label}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      {launchError && (
-        <div className="rounded-xl p-4 mb-6 text-sm flex items-center justify-between" style={{ background: 'var(--danger-light)', border: '1px solid rgba(239,68,68,0.3)', color: 'var(--danger)' }}>
-          {launchError}
-          <button onClick={() => setLaunchError('')} className="s-btn s-btn-ghost s-btn-xs" style={{ color: 'var(--danger)' }}>×</button>
-        </div>
-      )}
-
-      {/* STEP 1 — Campaign */}
-      {step === 'campaign' && (
-        <div className="s-card" style={{ padding: 28 }}>
-          <h2 className="text-[17px] font-semibold mb-1.5">Campaign Settings</h2>
-          <p className="text-[13px] mb-6 mt-0" style={{ color: 'var(--text-muted)' }}>
-            Objective is always <strong>Outcome Sales</strong> — the right choice for dropshipping conversion campaigns.
-          </p>
-
-          <div className="flex flex-col gap-5">
-            <div>
-              <label className="s-label">Campaign Name</label>
-              <input
-                value={campaignName}
-                onChange={e => setCampaignName(e.target.value)}
-                placeholder="e.g. Summer Sale — Yoga Mat — US"
-                className="s-input w-full"
-              />
-              <div className="text-[11px] mt-1.5" style={{ color: 'var(--text-muted)' }}>
-                Be descriptive — include product, audience, or promotion so you can identify it later.
-              </div>
-            </div>
-
-            <div>
-              <label className="s-label">Daily Budget (USD)</label>
-              <div className="relative w-full">
-                <span className="absolute left-3.5 top-1/2 -translate-y-1/2 font-semibold text-[15px]" style={{ color: 'var(--text-muted)' }}>$</span>
-                <input
-                  type="number"
-                  value={dailyBudget}
-                  onChange={e => setDailyBudget(e.target.value)}
-                  placeholder="50"
-                  min={1}
-                  step={1}
-                  className="s-input w-full pl-[30px]"
-                />
-              </div>
-              <div className="text-[11px] mt-1.5" style={{ color: 'var(--text-muted)' }}>
-                Minimum $1/day. Meta recommends starting with $20-50/day for new campaigns.
-              </div>
-            </div>
-
-            <div className="s-info">
-              <div className="text-[13px] font-semibold mb-1.5">Objective: Outcome Sales</div>
-              <div className="text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                Meta will optimize delivery for purchase conversions. Requires the Meta Pixel to be installed on your store.
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* STEP 2 — Audience */}
-      {step === 'audience' && (
-        <div className="flex flex-col gap-5">
-          <div className="s-card" style={{ padding: 28 }}>
-            <h2 className="text-[17px] font-semibold mb-1.5">Target Audience</h2>
-            <p className="text-[13px] mb-6 mt-0" style={{ color: 'var(--text-muted)' }}>
-              Keep it broad for new campaigns — Meta's algorithm finds buyers on its own when given room.
-            </p>
-
-            <div className="grid grid-cols-2 gap-5">
-              <div className="col-span-2">
-                <label className="s-label">Countries</label>
-                <input
-                  value={countriesInput}
-                  onChange={e => setCountriesInput(e.target.value)}
-                  placeholder="US, CA, GB"
-                  className="s-input w-full"
-                />
-                <div className="text-[11px] mt-1.5" style={{ color: 'var(--text-muted)' }}>
-                  Comma-separated 2-letter country codes. For US-only: US
-                </div>
-              </div>
-
-              <div>
-                <label className="s-label">Age Min</label>
-                <input
-                  type="number"
-                  value={ageMin}
-                  onChange={e => setAgeMin(e.target.value)}
-                  min={18} max={65}
-                  className="s-input w-full"
-                />
-              </div>
-
-              <div>
-                <label className="s-label">Age Max</label>
-                <input
-                  type="number"
-                  value={ageMax}
-                  onChange={e => setAgeMax(e.target.value)}
-                  min={18} max={65}
-                  className="s-input w-full"
-                />
-              </div>
-            </div>
-          </div>
-
-          <div className="s-card" style={{ padding: 28 }}>
-            <h2 className="text-[17px] font-semibold mb-1.5">Placements</h2>
-            <p className="text-[13px] mb-5 mt-0" style={{ color: 'var(--text-muted)' }}>
-              Select where your ads will appear. All placements = more reach + lower CPM.
-            </p>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {PLACEMENTS.map(pl => {
-                const selected = placements.includes(pl.id);
-                return (
-                  <div
-                    key={pl.id}
-                    onClick={() => togglePlacement(pl.id)}
-                    style={{
-                      display: 'flex', alignItems: 'center', gap: 14, padding: '14px 18px',
-                      borderRadius: 10, cursor: 'pointer',
-                      border: selected ? '2px solid var(--accent)' : '1px solid var(--border)',
-                      background: selected ? 'rgba(140,180,61,0.08)' : 'transparent',
-                    }}>
-                    <div style={{
-                      width: 20, height: 20, borderRadius: 5,
-                      border: selected ? '2px solid var(--accent)' : '2px solid var(--border)',
-                      background: selected ? 'var(--accent)' : 'transparent',
-                      flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    }}>
-                      {selected && <span style={{ color: '#fff', fontSize: 13, fontWeight: 700, lineHeight: 1 }}>✓</span>}
-                    </div>
-                    <div>
-                      <div style={{ fontWeight: 600, fontSize: 14 }}>{pl.label}</div>
-                      <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>{pl.sub}</div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-            {placements.length === 0 && (
-              <div style={{ marginTop: 10, fontSize: 12, color: '#ef4444' }}>Select at least one placement.</div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* STEP 3 — Creative */}
-      {step === 'creative' && (
-        <div className="flex flex-col gap-5">
-          {/* Page ID */}
-          <div className="s-card" style={{ padding: 28 }}>
-            <h2 className="text-[17px] font-semibold mb-1.5">Facebook Page</h2>
-            <p className="text-[13px] mb-4 mt-0" style={{ color: 'var(--text-muted)' }}>
-              Your ad will appear as posted from this page. Find your Page ID at facebook.com/settings → About.
-            </p>
-            <input
-              value={pageId}
-              onChange={e => setPageId(e.target.value)}
-              placeholder="e.g. 123456789012345"
-              className="s-input w-full"
-            />
-          </div>
-
-          {/* Ad Image */}
-          <div className="s-card" style={{ padding: 28 }}>
-            <h2 className="text-[17px] font-semibold mb-4">Ad Image</h2>
-
-            <div className="flex mb-5 w-fit">
-              {(['url', 'products'] as const).map(mode => (
-                <button key={mode} onClick={() => { setImageMode(mode); setSelectedProduct(null); }}
-                  className="s-pill"
-                  data-active={imageMode === mode}
-                  style={imageMode === mode ? { background: 'var(--accent)', color: '#fff', borderColor: 'var(--accent)' } : {}}>
-                  {mode === 'url' ? 'Paste URL' : 'My Products'}
-                </button>
-              ))}
-            </div>
-
-            {imageMode === 'url' && (
-              <div>
-                <input
-                  value={imageUrl}
-                  onChange={e => setImageUrl(e.target.value)}
-                  placeholder="https://cdn.shopify.com/..."
-                  className="s-input w-full"
-                />
-                <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 5 }}>
-                  Use a 1:1 or 4:5 image for best results. JPEG or PNG, min 1080px wide.
-                </div>
-                {imageUrl && (
-                  <div style={{ marginTop: 14, display: 'flex', gap: 12, alignItems: 'flex-start' }}>
-                    <div style={{ width: 100, height: 100, borderRadius: 8, overflow: 'hidden', border: '1px solid var(--border)', flexShrink: 0 }}>
-                      <img src={imageUrl} alt="Preview" style={{ width: '100%', height: '100%', objectFit: 'cover' }} onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }} />
-                    </div>
-                    <div style={{ fontSize: 12, color: 'var(--text-muted)', paddingTop: 4 }}>Image preview</div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {imageMode === 'products' && (
-              <div>
-                <input
-                  value={productSearch}
-                  onChange={e => setProductSearch(e.target.value)}
-                  placeholder="Search products..."
-                  className="s-input w-full mb-3"
-                />
-                {productsLoading ? (
-                  <div style={{ textAlign: 'center', padding: '24px 0', color: 'var(--text-muted)', fontSize: 13 }}>Loading products...</div>
-                ) : filteredProducts.length === 0 ? (
-                  <div style={{ textAlign: 'center', padding: '24px 0', color: 'var(--text-muted)', fontSize: 13 }}>
-                    {myProducts.length === 0 ? 'No Shopify stores connected. Go to Settings.' : 'No products match.'}
-                  </div>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 300, overflowY: 'auto', paddingRight: 4 }}>
-                    {filteredProducts.map(p => {
-                      const sel = selectedProduct?.shopifyId === p.shopifyId;
-                      return (
-                        <div key={p.shopifyId} onClick={() => selectProduct(p)}
-                          style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '10px 12px', borderRadius: 10, cursor: 'pointer', border: sel ? '2px solid var(--accent)' : '1px solid var(--border)', background: sel ? 'rgba(140,180,61,0.08)' : 'transparent' }}>
-                          <div style={{ width: 44, height: 44, borderRadius: 6, overflow: 'hidden', flexShrink: 0, background: 'var(--bg)', border: '1px solid var(--border)' }}>
-                            {p.image ? <img src={p.image} alt={p.title} style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', height: '100%', color: 'var(--text-muted)', fontSize: 18 }}>◈</span>}
-                          </div>
-                          <div style={{ flex: 1, minWidth: 0 }}>
-                            <div style={{ fontWeight: 600, fontSize: 13, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.title}</div>
-                            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>{p.storeName} · ${p.price}</div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-                {selectedProduct && (
-                  <div style={{ marginTop: 10, fontSize: 12, color: 'var(--text-muted)' }}>
-                    Image set to: <strong style={{ color: 'var(--text)' }}>{selectedProduct.title}</strong>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* Copy & CTA */}
-          <div className="s-card" style={{ padding: 28 }}>
-            <h2 className="text-[17px] font-semibold mb-5">Ad Copy & CTA</h2>
-
-            <div className="flex flex-col gap-4.5">
-              <div>
-                <label className="s-label">Ad Copy</label>
-                <textarea
-                  value={adCopy}
-                  onChange={e => setAdCopy(e.target.value)}
-                  placeholder="Write your ad caption here. Keep it short, benefit-focused, and end with a call to action."
-                  rows={4}
-                  className="s-input w-full resize-y leading-relaxed"
-                />
-                <div className="text-[11px] mt-1" style={{ color: adCopy.length > 500 ? '#f59e0b' : 'var(--text-muted)' }}>
-                  {adCopy.length} chars — under 150 performs best
-                </div>
-              </div>
-
-              <div>
-                <label className="s-label">Destination URL</label>
-                <input
-                  value={destinationUrl}
-                  onChange={e => setDestinationUrl(e.target.value)}
-                  placeholder="https://yourstore.com/products/yoga-mat"
-                  className="s-input w-full"
-                />
-              </div>
-
-              <div>
-                <label className="s-label">CTA Button</label>
-                <select
-                  value={ctaButton}
-                  onChange={e => setCtaButton(e.target.value)}
-                  className="s-input w-full cursor-pointer">
-                  {CTA_OPTIONS.map(opt => (
-                    <option key={opt.value} value={opt.value}>{opt.label}</option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* STEP 4 — Review */}
-      {step === 'review' && (
-        <div className="flex flex-col gap-4">
-          {/* Summary header */}
-          <div className="s-info" style={{ background: 'rgba(16,185,129,0.08)', borderColor: 'rgba(16,185,129,0.2)' }}>
-            <div className="text-[13px] font-bold mb-1 uppercase tracking-wide" style={{ color: '#10b981' }}>Ready to Launch</div>
-            <div className="text-[13px]" style={{ color: 'var(--text-muted)' }}>
-              Everything will be created as <strong>PAUSED</strong>. Activate in Meta Ads Manager after you've reviewed it there.
-            </div>
-          </div>
-
-          {/* Campaign details */}
-          <div className="s-card" style={{ padding: 24 }}>
-            <div className="text-xs font-bold uppercase tracking-wider mb-3.5" style={{ color: 'var(--accent)' }}>Campaign</div>
-            <div className="grid grid-cols-2 gap-x-8 gap-y-2.5">
-              <ReviewRow label="Name"      value={campaignName} />
-              <ReviewRow label="Daily Budget" value={`$${parseFloat(dailyBudget || '0').toFixed(2)}/day`} />
-              <ReviewRow label="Objective" value="Outcome Sales" />
-              <ReviewRow label="Status"    value="PAUSED" />
-            </div>
-          </div>
-
-          {/* Audience details */}
-          <div className="s-card" style={{ padding: 24 }}>
-            <div className="text-xs font-bold uppercase tracking-wider mb-3.5" style={{ color: 'var(--accent)' }}>Audience</div>
-            <div className="grid grid-cols-2 gap-x-8 gap-y-2.5">
-              <ReviewRow label="Countries" value={countries.join(', ') || 'US'} />
-              <ReviewRow label="Age Range" value={`${ageMin}–${ageMax}`} />
-              <ReviewRow label="Placements" value={placements.map(p => p.charAt(0).toUpperCase() + p.slice(1)).join(', ')} />
-            </div>
-          </div>
-
-          {/* Creative details */}
-          <div className="s-card" style={{ padding: 24 }}>
-            <div className="text-xs font-bold uppercase tracking-wider mb-3.5" style={{ color: 'var(--accent)' }}>Creative</div>
-            <div style={{ display: 'grid', gridTemplateColumns: imageUrl ? '1fr 100px' : '1fr', gap: 16, alignItems: 'start' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px 32px' }}>
-                <ReviewRow label="Page ID"       value={pageId} />
-                <ReviewRow label="CTA Button"    value={CTA_OPTIONS.find(o => o.value === ctaButton)?.label ?? ctaButton} />
-                <ReviewRow label="Destination"   value={destinationUrl} truncate />
-                <ReviewRow label="Image URL"     value={imageUrl} truncate />
-                {adCopy && <div style={{ gridColumn: '1 / -1' }}><ReviewRow label="Ad Copy" value={adCopy} /></div>}
-              </div>
-              {imageUrl && (
-                <div style={{ borderRadius: 8, overflow: 'hidden', border: '1px solid var(--border)', aspectRatio: '1', width: 100 }}>
-                  <img src={imageUrl} alt="Ad preview" style={{ width: '100%', height: '100%', objectFit: 'cover' }} onError={e => { (e.target as HTMLImageElement).style.opacity = '0.3'; }} />
-                </div>
-              )}
-            </div>
-          </div>
-
-          <button
-            onClick={launch}
-            disabled={launching}
-            className="s-btn self-start text-[15px] font-bold px-8 py-3.5"
-            style={{ background: launching ? 'rgba(16,185,129,0.4)' : '#10b981', color: '#fff', cursor: launching ? 'wait' : 'pointer' }}>
-            {launching ? 'Creating campaign...' : 'Launch Campaign (starts PAUSED)'}
-          </button>
-        </div>
-      )}
-
-      {/* Navigation */}
-      {!launchResult && (
-        <div className="flex justify-between mt-7">
-          <button
-            onClick={back}
-            disabled={currentIdx === 0}
-            className="s-btn s-btn-secondary"
-            style={{ opacity: currentIdx === 0 ? 0.4 : 1, cursor: currentIdx === 0 ? 'not-allowed' : 'pointer' }}>
-            Back
-          </button>
-          {step !== 'review' && (
-            <button
-              onClick={next}
-              disabled={!canAdvance()}
-              className="s-btn s-btn-primary"
-              style={{ opacity: canAdvance() ? 1 : 0.4, cursor: canAdvance() ? 'pointer' : 'not-allowed' }}>
-              Continue
-            </button>
-          )}
-        </div>
-      )}
+  if (result) return <div className="max-w-2xl mx-auto mt-16 space-y-5">
+    <div className="s-card p-7"><h1 className="text-2xl font-bold">{result.status === 'CREATED_PAUSED' ? 'Created PAUSED in Meta' : 'Partial failure — inspect Meta'}</h1>
+      <p className="mt-2 text-sm" style={{ color: 'var(--text-muted)' }}>{result.status === 'CREATED_PAUSED' ? 'The campaign, ad set, and ad were created PAUSED. Nothing was launched or activated.' : 'Some Meta objects were created. Sellora will not retry or clean them up automatically; inspect the IDs in Meta Ads Manager.'}</p>
+      <div className="mt-4 font-bold" style={{ color: 'var(--danger)' }}>{WARNING}</div>
+      <div className="grid grid-cols-2 gap-4 mt-5"><Row label="Campaign ID" value={result.meta.campaignId}/><Row label="Ad Set ID" value={result.meta.adSetId}/><Row label="Creative ID" value={result.meta.creativeId}/><Row label="Ad ID" value={result.meta.adId}/></div>
+      {result.error && <div className="s-info mt-5" style={{ color: 'var(--danger)' }}>{result.error}</div>}
     </div>
-  );
-}
+    <button className="s-btn s-btn-secondary" onClick={() => router.push('/ad-manager')}>Back to Ad Manager</button>
+  </div>;
 
-// ---------- HELPERS ----------
-function ReviewRow({ label, value, truncate }: { label: string; value: string; truncate?: boolean }) {
-  return (
-    <div>
-      <div className="s-label mb-0.5">{label}</div>
-      <div className={`text-[13px] font-medium ${truncate ? 'truncate' : 'leading-relaxed'}`}>{value || '—'}</div>
-    </div>
-  );
+  return <div className="max-w-5xl mx-auto pb-20 space-y-5">
+    <div><button className="s-btn s-btn-ghost s-btn-sm px-0" onClick={() => router.push('/ad-manager')}>← Back to Ad Manager</button>
+      <h1 className="text-2xl font-bold mt-2">Advantage+ first campaign draft</h1><p className="text-sm mt-1" style={{ color: 'var(--text-muted)' }}>Save locally as often as needed. Meta receives no write until a reviewed draft is explicitly confirmed, and every delivery object is forced PAUSED.</p></div>
+    {error && <div className="s-info" style={{ color: 'var(--danger)', borderColor: 'var(--danger)' }}>{error}</div>}
+
+    <section className="s-card p-6"><h2 className="font-semibold text-lg">1 · Product identity</h2>
+      <div className="flex gap-2 my-4">{(['SHOPIFY', 'PRODUCT_POOL'] as const).map(value => <button key={value} className="s-pill" data-active={source === value} onClick={() => { setSource(value); mark(); }}>{value === 'SHOPIFY' ? 'Shopify product' : 'Product Pool evidence'}</button>)}</div>
+      <select className="s-input w-full" value={source === 'SHOPIFY' ? (shopifyProduct ? `${shopifyProduct.storeId}:${shopifyProduct.shopifyId}` : '') : poolProduct?.id ?? ''} onChange={event => {
+        if (source === 'SHOPIFY') { const [storeId, productId] = event.target.value.split(':').map(Number); setShopifyProduct(shopify.find(item => item.storeId === storeId && item.shopifyId === productId) ?? null); }
+        else setPoolProduct(pool.find(item => item.id === Number(event.target.value)) ?? null); mark(); }}>
+        <option value="">Select…</option>{source === 'SHOPIFY' ? shopify.map(item => <option key={`${item.storeId}:${item.shopifyId}`} value={`${item.storeId}:${item.shopifyId}`}>{item.title} · {item.storeName}</option>) : pool.map(item => <option key={item.id} value={item.id}>{item.product_name}</option>)}</select>
+      {selectedProduct && <div className="grid grid-cols-2 gap-4 mt-4"><Row label="Exact selected identity" value={source === 'SHOPIFY' ? `${shopifyProduct!.storeName} · Shopify ${shopifyProduct!.shopifyId} · ${shopifyProduct!.title}` : `Pool ${poolProduct!.id} · ${poolProduct!.product_name}`}/><Row label="Immutable destination" value={destination}/><Row label="Source evidence" value={source === 'SHOPIFY' ? 'Shopify product selection' : `${poolProduct!.signal ?? '—'} · score ${poolProduct!.score ?? '—'} · ${poolProduct!.source_run_date ?? 'undated'}`}/><Row label="Economics truth" value={source === 'SHOPIFY' ? (profile ? 'Exact Phase 2 profile found' : 'NOT_READY · profile missing') : 'NOT_READY · exact Shopify economics unavailable until linked'}/></div>}
+    </section>
+
+    <section className="s-card p-6"><h2 className="font-semibold text-lg">2 · Campaign, economics, and tracking</h2>
+      <div className="grid grid-cols-2 gap-4 mt-4"><label className="s-label">Campaign name<input className="s-input w-full mt-1" value={campaignName} onChange={e => { setCampaignName(e.target.value); mark(); }}/></label>
+        <label className="s-label">Countries (2-letter, comma separated)<input className="s-input w-full mt-1" value={countries} onChange={e => { setCountries(e.target.value); mark(); }}/></label>
+        <label className="s-label">Daily budget<input type="number" className="s-input w-full mt-1" value={dailyBudget} onChange={e => { setDailyBudget(e.target.value); mark(); }}/></label>
+        <label className="s-label">Test days<input type="number" className="s-input w-full mt-1" value={testDays} onChange={e => { setTestDays(e.target.value); mark(); }}/></label>
+        <label className="s-label">Currency<input className="s-input w-full mt-1" value={currency} maxLength={3} onChange={e => { setCurrency(e.target.value.toUpperCase()); mark(); }}/></label>
+        <Row label="Planned total test budget" value={money(plannedBudget, currency)}/><label className="s-label">Facebook Page ID<input className="s-input w-full mt-1" value={pageId} onChange={e => { setPageId(e.target.value); mark(); }}/></label>
+        <label className="s-label">Pixel / Dataset ID<input className="s-input w-full mt-1" value={conversionSourceId} onChange={e => { setConversionSourceId(e.target.value); mark(); }}/></label></div>
+      <div className="grid grid-cols-4 gap-4 mt-5"><Row label="Selling price" value={money(profile?.selling_price, profile?.currency)}/><Row label="Variable cost" value={money(profile?.projected.variable_cost_before_ads, profile?.currency)}/><Row label="Contribution before ads" value={money(profile?.projected.contribution_before_ads, profile?.currency)}/><Row label="Break-even CPA / ROAS" value={`${money(profile?.projected.break_even_cpa, profile?.currency)} / ${profile?.projected.break_even_roas?.toFixed(2) ?? '—'}`}/><Row label="Target CPA / ROAS" value={`${money(profile?.projected.target_cpa, profile?.currency)} / ${profile?.projected.target_roas?.toFixed(2) ?? '—'}`}/><Row label="Tracking status" value={tracking?.status ?? 'MISSING'}/><Row label="Tracking checked" value={tracking?.checkedAt ?? '—'}/><Row label="Tracking freshness" value={tracking ? `${tracking.freshnessHours.toFixed(1)}h` : '—'}/></div>
+    </section>
+
+    <section className="s-card p-6"><h2 className="font-semibold text-lg">3 · Audience and placements strategy</h2>
+      <div className="flex gap-2 my-4">{(['MODERN_BROAD', 'ADVANCED_MANUAL'] as const).map(value => <button key={value} className="s-pill" data-active={mode === value} onClick={() => { setMode(value); mark(); }}>{value === 'MODERN_BROAD' ? 'Modern broad (default)' : 'Advanced manual'}</button>)}</div>
+      {mode === 'MODERN_BROAD' ? <div className="s-info"><strong>Advantage+ audience strategy:</strong> broad geo-only targeting. <strong>Advantage+ placements strategy:</strong> automatic; no placement arrays are sent. One ad set, minimal fragmentation. No unsupported “Advantage+ Sales Campaign” flag is claimed.</div> : <div className="grid grid-cols-2 gap-4"><label className="s-label">Age min<input type="number" className="s-input w-full mt-1" value={ageMin} onChange={e => { setAgeMin(e.target.value); mark(); }}/></label><label className="s-label">Age max<input type="number" className="s-input w-full mt-1" value={ageMax} onChange={e => { setAgeMax(e.target.value); mark(); }}/></label><div className="col-span-2 flex gap-4">{['feed', 'reels', 'stories'].map(value => <label key={value}><input type="checkbox" checked={placements.includes(value)} onChange={() => { setPlacements(current => current.includes(value) ? current.filter(item => item !== value) : [...current, value]); mark(); }}/> <span className="capitalize">{value}</span></label>)}</div></div>}
+    </section>
+
+    <section className="s-card p-6"><h2 className="font-semibold text-lg">4 · Image creative</h2><p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>Images are supported. Cloudinary videos are deliberately excluded because this creation path does not upload/select a Meta video ID.</p>
+      <div className="flex gap-2 my-4">{(['DIRECT_URL', 'CLOUDINARY'] as const).map(value => <button key={value} className="s-pill" data-active={creativeSource === value} onClick={() => { setCreativeSource(value); mark(); }}>{value === 'DIRECT_URL' ? 'Direct URL' : 'Cloudinary image library'}</button>)}</div>
+      {creativeSource === 'DIRECT_URL' ? <div className="grid grid-cols-3 gap-4"><label className="s-label">Explicit creative ID<input className="s-input w-full mt-1" value={creativeId} onChange={e => { setCreativeId(e.target.value); mark(); }}/></label><label className="s-label">Explicit creative name<input className="s-input w-full mt-1" value={creativeName} onChange={e => { setCreativeName(e.target.value); mark(); }}/></label><label className="s-label">Direct image URL<input className="s-input w-full mt-1" value={creativeUrl} onChange={e => { setCreativeUrl(e.target.value); mark(); }}/></label></div> : <div className="grid grid-cols-4 gap-3 max-h-72 overflow-auto">{assets.map(item => <button type="button" key={item.public_id} onClick={() => { setAsset(item); mark(); }} className="text-left rounded-lg p-2" style={{ border: asset?.public_id === item.public_id ? '2px solid var(--accent)' : '1px solid var(--border)' }}>
+        <div aria-label={item.public_id} className="w-full aspect-square rounded bg-cover bg-center" style={{ backgroundImage: `url(${JSON.stringify(item.secure_url)})` }}/><div className="text-xs mt-2 break-all">{item.public_id}</div></button>)}</div>}
+      <div className="grid grid-cols-2 gap-4 mt-4"><label className="s-label col-span-2">Ad copy<textarea className="s-input w-full mt-1" rows={4} value={copy} onChange={e => { setCopy(e.target.value); mark(); }}/></label><label className="s-label">CTA<select className="s-input w-full mt-1" value={cta} onChange={e => { setCta(e.target.value); mark(); }}>{CTA_OPTIONS.map(value => <option key={value}>{value}</option>)}</select></label><Row label="Creative source / ID / name" value={`${creativeSource} · ${creativeSource === 'CLOUDINARY' ? asset?.public_id ?? '—' : creativeId || '—'} · ${imageName || '—'}`}/></div>
+    </section>
+
+    <section className="s-card p-6"><h2 className="font-semibold text-lg">5 · Final full review</h2>
+      <div className="font-bold my-4 p-3 rounded" style={{ color: 'var(--danger)', border: '1px solid var(--danger)' }}>{WARNING}</div>
+      <div className="grid grid-cols-3 gap-4"><Row label="Account" value={draft?.readiness.accountId ?? 'Save draft to resolve'}/><Row label="Product" value={source === 'SHOPIFY' ? shopifyProduct?.title : poolProduct?.product_name}/><Row label="Destination" value={destination}/><Row label="Creative" value={`${creativeSource} · ${imageName}`}/><Row label="Budget/day" value={money(Number(dailyBudget), currency)}/><Row label="Planned total test budget" value={money(plannedBudget, currency)}/><Row label="Economics" value={draft?.readiness.economics.status ?? (profile ? 'Profile found; save to validate' : 'NOT_READY')}/><Row label="Countries" value={countries}/><Row label="Objective / event" value="OUTCOME_SALES · PURCHASE"/><Row label="Pixel/Dataset ID" value={conversionSourceId}/><Row label="Audience" value={mode === 'MODERN_BROAD' ? 'Advantage+ strategy · broad geo-only' : `Manual age ${ageMin}-${ageMax}`}/><Row label="Placements" value={mode === 'MODERN_BROAD' ? 'Advantage+ strategy · automatic' : placements.join(', ')}/><Row label="UTM" value="utm_campaign=<campaign ID> · utm_content={{ad.id}}"/><Row label="Hierarchy" value="1 campaign · 1 ad set · 1 ad · all PAUSED"/><Row label="Draft" value={draft ? `${draft.id} · v${draft.version} · ${draft.status}${dirty ? ' · unsaved changes' : ''}` : 'Not saved'}/></div>
+      <div className="mt-5"><div className="s-label">All blockers</div>{displayBlockers.length ? <ul className="list-disc pl-5 text-sm" style={{ color: 'var(--danger)' }}>{displayBlockers.map(item => <li key={item}>{item}</li>)}</ul> : <div className="text-sm" style={{ color: 'var(--success)' }}>No current blockers.</div>}</div>
+      <div className="flex gap-3 mt-6 flex-wrap"><button className="s-btn s-btn-secondary" disabled={busy} onClick={() => void saveLocal().catch(e => setError(e instanceof Error ? e.message : 'Save failed'))}>{busy ? 'Working…' : 'Save Local Draft (no Meta writes)'}</button><button className="s-btn s-btn-primary" disabled={busy || requiredInputsMissing || (!dirty && draft?.readiness.status !== 'READY') || (!dirty && draft?.status === 'REVIEWED')} onClick={() => void finalizeReview()}>Finalize Review</button></div>
+      {draft?.status === 'REVIEWED' && !dirty && <div className="mt-6 space-y-3"><label className="flex gap-2 items-start"><input type="checkbox" checked={reviewChecked} onChange={e => setReviewChecked(e.target.checked)}/><span>I reviewed the exact account, product, destination, creative, economics, tracking, budget, objective, purchase event, Pixel/Dataset, audience, placements, and UTM plan above.</span></label><label className="s-label">Type {CONFIRMATION}<input className="s-input w-full mt-1 font-mono" value={typedConfirmation} onChange={e => setTypedConfirmation(e.target.value)}/></label><button className="s-btn px-6 py-3 font-bold" style={{ background: '#ef4444', color: '#fff' }} disabled={busy || !reviewChecked || typedConfirmation !== CONFIRMATION} onClick={() => void createPaused()}>{busy ? 'Creating PAUSED objects…' : 'Create PAUSED in Meta'}</button><p className="text-xs" style={{ color: 'var(--text-muted)' }}>This is the only external-write action. There is no Publish Live action. Partial failures are recorded and never auto-retried.</p></div>}
+    </section>
+  </div>;
 }

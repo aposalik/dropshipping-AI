@@ -1,0 +1,27 @@
+{
+  "task": "Find 10 niche physical-product opportunities from live TikTok data using the product-first workflow",
+  "completedSteps": [
+    "Collected 100 live TikTok records through Apify from five product-intent niche searches",
+    "Downloaded and visually inspected covers for 20 concrete candidates",
+    "Rejected non-product content before ranking",
+    "Collected 100 additional TikTok records across ten exact product-validation queries",
+    "Measured independent creators, recency, median plays, engagement, and commerce evidence",
+    "Ran the configured CJ/Zendrop supplier checks against 16 canonical product queries",
+    "Ranked and documented ten products with confidence, opportunity evidence, risks, and video URLs"
+  ],
+  "nextStep": "Implement the hard product-identification gate in the application; supplier confirmation remains required before purchasing samples",
+  "outputFiles": [
+    "_progress/tiktok-product-research-2026-09-08.md",
+    "_progress/tiktok-top10-products.jpg",
+    "_progress/tiktok-live-raw.json",
+    "_progress/tiktok-validation-raw.json",
+    "_progress/tiktok-validation-summary.json",
+    "_progress/tiktok-supplier-results.json"
+  ],
+  "limitations": [
+    "Configured CJ search returned loose/irrelevant matches and Zendrop returned no usable match, so no result is supplier-confirmed",
+    "The tenth result is a product-family lead requiring exact-SKU revalidation",
+    "A final optional 50-record batch was rejected by Apify because only $0.252042 of usage remained; the failed start incurred no charge"
+  ],
+  "updatedAt": "2026-09-08T17:57:00.000Z"
+}

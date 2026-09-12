@@ -1,0 +1,33 @@
+{
+  "task": "Sellora Ad Manager v2 Phase 0 stabilization",
+  "status": "code-complete-live-meta-blocked",
+  "completedSteps": [
+    "Preserved all pre-existing local work on backup/pre-phase0-20260909-0010 at 090454c",
+    "Created isolated phase/ad-manager-v2-phase0 worktree from current origin/main",
+    "Reapplied local work without conflicts",
+    "Fixed TypeScript/build blockers",
+    "Removed Ad Manager lint errors",
+    "Added Meta API tests and moved access-token transport to Authorization headers",
+    "Verified production build, TypeScript, 13 niche tests, and 3 Meta tests"
+  ],
+  "blockedStep": "Live Meta campaign read verification",
+  "blocker": "Stored Meta access token expired on 2026-08-25 (OAuth code 190, subcode 463). Reconnect Meta in Sellora Settings, then rerun the live read check.",
+  "nextStep": "Reconnect Meta credentials, verify campaign read access, then mark Phase 0 fully complete and begin Phase 1.",
+  "outputFiles": [
+    "PLAN.md",
+    "panel/lib/meta-ads.ts",
+    "panel/tests/meta-ads.test.ts",
+    "panel/app/(dashboard)/ad-manager/page.tsx",
+    "panel/app/(dashboard)/ad-manager/create/page.tsx"
+  ],
+  "verification": {
+    "nextBuild": "pass",
+    "typescript": "pass",
+    "nicheTests": "13/13 pass",
+    "metaTests": "3/3 pass",
+    "adManagerLintErrors": 0,
+    "fullRepoLegacyLintErrorsRemain": true,
+    "liveMetaConnection": "expired-token"
+  },
+  "updatedAt": "2026-09-09T00:20:00+03:00"
+}

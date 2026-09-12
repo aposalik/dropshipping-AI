@@ -9,7 +9,7 @@ import {
   LayoutDashboard, Package, TrendingUp, Search,
   Store, Video, Megaphone, Share2,
   Settings, LogOut, Users, ChevronLeft, ChevronRight,
-  Clapperboard, Warehouse, KeyRound, ImageIcon, Moon,
+  Clapperboard, Warehouse, KeyRound, ImageIcon, Moon, Cloud,
 } from 'lucide-react';
 
 interface NavItem {
@@ -28,8 +28,14 @@ const NAV_ITEMS: NavItem[] = [
   /* Same permission section as the manual scraper — whoever may run a
      scrape may read the overnight results of one. */
   { href: '/niche-auto', labelKey: 'nav.nicheAuto', icon: <Moon size={20} />, section: 'niche-scraper' },
+  /* The pool is what the scraper is FOR, so it sits directly under it
+     and shares its permission section — a saved product carries the same
+     research data the scrape produced. */
+  { href: '/product-pool', labelKey: 'nav.productPool', icon: <Warehouse size={20} />, section: 'niche-scraper' },
   { href: '/store-builder', labelKey: 'nav.storeBuilder', icon: <Store size={20} />, section: 'store-builder' },
   { href: '/create-ad-videos', labelKey: 'nav.createAdVideos', icon: <Video size={20} />, section: 'create-ad-videos' },
+  { href: '/ad-image-generator', labelKey: 'nav.adImageGenerator', icon: <ImageIcon size={20} />, section: 'ad-image-generator' },
+  { href: '/cloudinary-library', labelKey: 'nav.cloudinaryLibrary', icon: <Cloud size={20} />, section: 'cloudinary-library' },
   { href: '/ad-manager', labelKey: 'nav.adManager', icon: <Megaphone size={20} />, section: 'ad-manager' },
   { href: '/social-media', labelKey: 'nav.socialMedia', icon: <Share2 size={20} />, section: 'social-media' },
 ];
@@ -53,6 +59,14 @@ export default function Sidebar() {
   const [userRole, setUserRole] = useState<string>('customer');
   const [permissions, setPermissions] = useState<string[]>([]);
   const [alertCount, setAlertCount] = useState(0);
+
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 760px)');
+    const applyViewportMode = () => setCollapsed(media.matches);
+    applyViewportMode();
+    media.addEventListener('change', applyViewportMode);
+    return () => media.removeEventListener('change', applyViewportMode);
+  }, []);
 
   useEffect(() => {
     fetch('/api/auth/me')
@@ -90,7 +104,7 @@ export default function Sidebar() {
 
   return (
     <aside
-      className="fixed left-0 top-0 bottom-0 flex flex-col z-50 transition-all duration-200"
+      className="dashboard-sidebar fixed left-0 top-0 bottom-0 flex flex-col z-50 transition-all duration-200"
       style={{
         width: collapsed ? 64 : 240,
         background: 'var(--sidebar-bg)',
