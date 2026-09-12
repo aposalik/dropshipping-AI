@@ -61,6 +61,14 @@ export default function Sidebar() {
   const [alertCount, setAlertCount] = useState(0);
 
   useEffect(() => {
+    const media = window.matchMedia('(max-width: 760px)');
+    const applyViewportMode = () => setCollapsed(media.matches);
+    applyViewportMode();
+    media.addEventListener('change', applyViewportMode);
+    return () => media.removeEventListener('change', applyViewportMode);
+  }, []);
+
+  useEffect(() => {
     fetch('/api/auth/me')
       .then(r => r.json())
       .then(d => {
@@ -96,7 +104,7 @@ export default function Sidebar() {
 
   return (
     <aside
-      className="fixed left-0 top-0 bottom-0 flex flex-col z-50 transition-all duration-200"
+      className="dashboard-sidebar fixed left-0 top-0 bottom-0 flex flex-col z-50 transition-all duration-200"
       style={{
         width: collapsed ? 64 : 240,
         background: 'var(--sidebar-bg)',

@@ -1,6 +1,9 @@
 'use client';
-import { useEffect, useState, useCallback } from 'react';
-import { Users, ChevronDown, CheckCircle } from 'lucide-react';
+
+import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { CheckCircle2, ChevronDown, Megaphone } from 'lucide-react';
+import styles from '@/app/(dashboard)/ad-manager/AdManager.module.css';
 
 interface MetaAccount {
   id: number;
@@ -21,25 +24,21 @@ export default function AccountSwitcher({
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(true);
 
-  const fetchAccounts = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await fetch('/api/meta/accounts');
-      const data = await res.json();
-      if (res.ok) {
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/meta/accounts')
+      .then(async response => ({ response, data: await response.json() }))
+      .then(({ response, data }) => {
+        if (cancelled || !response.ok) return;
         setAccounts(data.accounts ?? []);
-        // If no active id yet AND we have accounts, tell parent to use the top-of-list (most recent)
-        if (!activeAccountId && data.activeAccountId) {
-          onChange(data.activeAccountId);
-        }
-      }
-    } catch { /* silent */ }
-    setLoading(false);
+        if (!activeAccountId && data.activeAccountId) onChange(data.activeAccountId);
+      })
+      .catch(() => { /* The parent keeps the legacy settings fallback active. */ })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
   }, [activeAccountId, onChange]);
 
-  useEffect(() => { fetchAccounts(); }, [fetchAccounts]);
-
-  const pick = async (accountId: string) => {
+  async function pick(accountId: string) {
     setOpen(false);
     if (accountId === activeAccountId) return;
     onChange(accountId);
@@ -49,104 +48,44 @@ export default function AccountSwitcher({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ account_id: accountId }),
       });
-    } catch { /* silent — UI already updated optimistically */ }
-  };
+    } catch {
+      // Optimistic selection remains valid for this session.
+    }
+  }
 
-  const activeLabel = (() => {
-    if (loading) return 'Loading…';
-    if (accounts.length === 0) return 'No Meta accounts';
-    const active = accounts.find(a => a.account_id === activeAccountId) ?? accounts[0];
-    return active.name || `act_${active.account_id}`;
-  })();
+  const active = accounts.find(account => account.account_id === activeAccountId) ?? accounts[0];
+  const activeLabel = loading ? 'Loading Meta account…' : active?.name || (active ? `Meta Account act_${active.account_id}` : 'No Meta account connected');
 
   return (
-    <div style={{ position: 'relative' }}>
-      <button
-        onClick={() => setOpen(o => !o)}
-        style={{
-          display: 'flex', alignItems: 'center', gap: 8,
-          padding: '7px 12px', borderRadius: 8,
-          border: '1px solid var(--border)',
-          background: 'var(--surface)',
-          color: 'var(--text)',
-          fontSize: 13, fontWeight: 500,
-          cursor: 'pointer',
-          minWidth: 200,
-        }}
-      >
-        <Users size={14} style={{ color: 'var(--accent)' }} />
-        <span style={{ flex: 1, textAlign: 'left', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-          {activeLabel}
+    <div className={styles.accountWrap}>
+      <button type="button" className={styles.accountButton} onClick={() => setOpen(value => !value)} aria-expanded={open} aria-haspopup="listbox">
+        <Megaphone size={15} className={styles.accountIcon} />
+        <span className={styles.accountCopy}>
+          <span className={styles.accountName}>{activeLabel}</span>
+          <span className={styles.accountMeta}>{active ? `act_${active.account_id} · Most recently used` : 'Configure in Settings'}</span>
         </span>
-        <ChevronDown size={14} style={{ opacity: 0.6, transform: open ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s' }} />
+        <ChevronDown size={14} style={{ color: '#94a3b8', transform: open ? 'rotate(180deg)' : undefined, transition: 'transform .18s' }} />
       </button>
 
       {open && (
         <>
-          <div onClick={() => setOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 50 }} />
-          <div style={{
-            position: 'absolute', top: 'calc(100% + 4px)', left: 0, zIndex: 51,
-            minWidth: 260, maxWidth: 360,
-            background: 'var(--surface)',
-            border: '1px solid var(--border)',
-            borderRadius: 10,
-            boxShadow: '0 8px 24px rgba(0,0,0,0.15)',
-            overflow: 'hidden',
-          }}>
-            <div style={{
-              padding: '8px 12px', fontSize: 10, fontWeight: 700, color: 'var(--text-muted)',
-              textTransform: 'uppercase', letterSpacing: '0.06em',
-              borderBottom: '1px solid var(--border)',
-            }}>
-              Meta Ad Accounts
-            </div>
-            {accounts.length === 0 && (
-              <div style={{ padding: '14px 12px', fontSize: 12, color: 'var(--text-muted)' }}>
-                No accounts yet. Add one in <a href="/settings" style={{ color: 'var(--accent)' }}>Settings</a>.
-              </div>
-            )}
-            {accounts.map(a => {
-              const isActive = a.account_id === activeAccountId;
+          <button type="button" className={styles.accountBackdrop} onClick={() => setOpen(false)} aria-label="Close account menu" />
+          <div className={styles.accountMenu} role="listbox" aria-label="Meta Ad Accounts">
+            <div className={styles.accountMenuTitle}>Meta Ad Accounts</div>
+            {accounts.length === 0 && <div style={{ padding: 14, color: '#64748b', fontSize: 10 }}>No accounts saved. The legacy Settings account will be used if configured.</div>}
+            {accounts.map(account => {
+              const selected = account.account_id === activeAccountId;
               return (
-                <button
-                  key={a.id}
-                  onClick={() => pick(a.account_id)}
-                  style={{
-                    display: 'flex', width: '100%', alignItems: 'center', gap: 10,
-                    padding: '10px 12px',
-                    border: 'none',
-                    background: isActive ? 'rgba(140,180,61,0.08)' : 'transparent',
-                    color: 'var(--text)',
-                    fontSize: 13, textAlign: 'left',
-                    cursor: 'pointer',
-                    borderBottom: '1px solid var(--border)',
-                  }}
-                  onMouseEnter={e => { if (!isActive) e.currentTarget.style.background = 'var(--surface-2)'; }}
-                  onMouseLeave={e => { if (!isActive) e.currentTarget.style.background = 'transparent'; }}
-                >
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {a.name || `Account act_${a.account_id}`}
-                    </div>
-                    <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 1 }}>
-                      act_{a.account_id}
-                      {a.last_used_at && ` · Last used ${formatRelative(a.last_used_at)}`}
-                    </div>
-                  </div>
-                  {isActive && <CheckCircle size={14} style={{ color: 'var(--accent)', flexShrink: 0 }} />}
+                <button key={account.id} type="button" role="option" aria-selected={selected} className={`${styles.accountOption} ${selected ? styles.accountOptionActive : ''}`} onClick={() => void pick(account.account_id)}>
+                  <span className={styles.accountCopy}>
+                    <span className={styles.accountName}>{account.name || `Meta Account act_${account.account_id}`}</span>
+                    <span className={styles.accountMeta}>act_{account.account_id}{account.last_used_at ? ` · Used ${formatRelative(account.last_used_at)}` : ''}</span>
+                  </span>
+                  {selected && <CheckCircle2 size={15} style={{ color: '#059669', flex: '0 0 auto' }} />}
                 </button>
               );
             })}
-            <a
-              href="/settings"
-              style={{
-                display: 'block', padding: '10px 12px', textAlign: 'center',
-                fontSize: 12, color: 'var(--accent)', textDecoration: 'none',
-                background: 'var(--surface-2)',
-              }}
-            >
-              + Manage accounts in Settings
-            </a>
+            <Link href="/settings" className={styles.accountManage}>Manage accounts in Settings →</Link>
           </div>
         </>
       )}
@@ -155,14 +94,12 @@ export default function AccountSwitcher({
 }
 
 function formatRelative(iso: string): string {
-  const then = new Date(iso.includes('T') ? iso : iso.replace(' ', 'T') + 'Z').getTime();
-  const now = Date.now();
-  const diff = Math.max(0, now - then);
-  const min = Math.floor(diff / 60000);
-  if (min < 1) return 'just now';
-  if (min < 60) return `${min}m ago`;
-  const hr = Math.floor(min / 60);
-  if (hr < 24) return `${hr}h ago`;
-  const d = Math.floor(hr / 24);
-  return `${d}d ago`;
+  const timestamp = new Date(iso.includes('T') ? iso : `${iso.replace(' ', 'T')}Z`).getTime();
+  const diff = Math.max(0, Date.now() - timestamp);
+  const minutes = Math.floor(diff / 60000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  return `${Math.floor(hours / 24)}d ago`;
 }

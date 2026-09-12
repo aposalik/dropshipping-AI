@@ -1,8 +1,13 @@
 'use client';
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
+import type { LucideIcon } from 'lucide-react';
+import {
+  Activity, Bell, Bot, CheckCircle2, GitBranch, HelpCircle, Images,
+  LayoutDashboard, Lightbulb, MapPinned, Megaphone, Plus, RefreshCw,
+} from 'lucide-react';
 import { useTranslation, StaticText } from '@/lib/i18n';
-import TopBar from '@/components/TopBar';
+import styles from './AdManager.module.css';
 import RecommendationCenter from '@/components/ad-manager/RecommendationCenter';
 import SafeActionModal, { type ConfirmedSafeActionRequest, type SafeActionTarget } from '@/components/ad-manager/SafeActionModal';
 import SafeActionCenter from '@/components/ad-manager/SafeActionCenter';
@@ -14,16 +19,16 @@ import MapPanel from '@/components/ad-manager/MapPanel';
 
 type PageTab = 'overview' | 'map' | 'campaigns' | 'creative' | 'funnel' | 'optimizer' | 'recommendations' | 'alerts' | 'tracking';
 
-const TAB_ORDER: { id: PageTab; label: string; emoji: string }[] = [
-  { id: 'overview',        label: 'Overview',        emoji: '🏠' },
-  { id: 'map',             label: 'Map',             emoji: '🗺️' },
-  { id: 'campaigns',       label: 'Campaigns',       emoji: '📊' },
-  { id: 'creative',        label: 'Creative Matrix', emoji: '🎨' },
-  { id: 'funnel',          label: 'Funnel',          emoji: '🔄' },
-  { id: 'optimizer',       label: 'Auto Optimizer',  emoji: '🤖' },
-  { id: 'recommendations', label: 'Recommendations', emoji: '💡' },
-  { id: 'alerts',          label: 'Alerts',          emoji: '🚨' },
-  { id: 'tracking',        label: 'Tracking Health', emoji: '🩺' },
+const TAB_ORDER: { id: PageTab; label: string; icon: LucideIcon }[] = [
+  { id: 'overview',        label: 'Overview',         icon: LayoutDashboard },
+  { id: 'campaigns',       label: 'Campaigns',        icon: Megaphone },
+  { id: 'creative',        label: 'Ads & Creatives',  icon: Images },
+  { id: 'map',             label: 'Geographic',       icon: MapPinned },
+  { id: 'funnel',          label: 'Funnel Diagnosis', icon: GitBranch },
+  { id: 'optimizer',       label: 'Auto Optimizer',   icon: Bot },
+  { id: 'recommendations', label: 'Recommendations', icon: Lightbulb },
+  { id: 'alerts',          label: 'Alerts',           icon: Bell },
+  { id: 'tracking',        label: 'Tracking Health',  icon: Activity },
 ];
 
 type DatePreset = 'today' | 'last_7d' | 'last_30d';
@@ -238,7 +243,6 @@ const ALERT_TYPE_LABELS: Record<string, string> = {
 
 export default function AdManagerPage() {
   const { tx } = useTranslation();
-  const { t } = useTranslation();
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [datePreset, setDatePreset] = useState<DatePreset>('last_7d');
   const [loading, setLoading] = useState(true);
@@ -311,7 +315,7 @@ export default function AdManagerPage() {
       setError(tx("Network error — could not reach the server"));
     }
     setLoading(false);
-  }, [tx]);
+  }, [tx, accountParam]);
 
   const loadAlerts = useCallback(async () => {
     try {
@@ -507,103 +511,71 @@ export default function AdManagerPage() {
     setAnalyzing(false);
   }
 
-  const totalSpend = campaigns.reduce((s, c) => s + parseFloat(c.spend), 0);
-  const activeCount = campaigns.filter(c => c.status === 'ACTIVE').length;
-  const totalPurchases = campaigns.reduce((s, c) => s + c.purchases, 0);
-  const spendingCampaigns = campaigns.filter(c => parseFloat(c.spend) > 0).length;
-  const avgROAS = spendingCampaigns > 0
-    ? campaigns.reduce((s, c) => s + parseFloat(c.roas), 0) / spendingCampaigns
-    : 0;
-
   const isNotConfigured = !loading && error?.includes('not configured');
 
   return (
-    <div>
-      <TopBar title={t('adManager.title')} subtitle={t('adManager.subtitle')} />
-      <div style={{ padding: 24 }}>
-      {/* Sticky top bar: account switcher (left) + actions (right) */}
-      <div className="flex justify-between items-center mb-4 flex-wrap gap-3">
-        <AccountSwitcher activeAccountId={activeAccountId} onChange={setActiveAccountId} />
-        <div className="flex gap-1.5 items-center flex-wrap">
-          <button
-            onClick={openSetupHelp}
-            className="s-btn s-btn-secondary s-btn-sm"
-            title={tx("Step-by-step setup guide")}
-            aria-label={tx("Open setup help")}
-          >
-            ? {tx("Setup Help")}
-          </button>
-          <Link href="/ad-manager/create" className="s-btn s-btn-primary no-underline"><StaticText text={"+ New Campaign"} /></Link>
-          {(['today', 'last_7d', 'last_30d'] as DatePreset[]).map(p => (
-            <button key={p} onClick={() => selectDatePreset(p)} className="s-pill" data-active={datePreset === p}>
-              {tx(DATE_LABELS[p])}
-            </button>
-          ))}
-          {syncResult && <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>{syncResult}</span>}
-          <button onClick={syncInsights} disabled={syncing || loading} className="s-btn s-btn-accent-outline s-btn-sm">
-            {syncing ? tx("Syncing...") : tx("Sync All Insights")}
-          </button>
-          <button onClick={() => refreshCampaigns()} disabled={loading} className="s-btn s-btn-secondary s-btn-sm">
-            {loading ? '...' : tx("Refresh")}
-          </button>
-        </div>
-      </div>
-
-      {/* Tab strip */}
-      <div className="flex gap-1.5 mb-6 flex-wrap" role="tablist" aria-label="Ad Manager sections">
-        {TAB_ORDER.map(t => {
-          const active = pageTab === t.id;
-          const badge = t.id === 'alerts' && alerts.length > 0 ? alerts.length : null;
-          return (
-            <button
-              key={t.id}
-              role="tab"
-              aria-selected={active}
-              onClick={() => setPageTab(t.id)}
-              className="s-pill"
-              data-active={active}
-              style={active ? { background: 'var(--accent)', color: 'var(--accent-text)', borderColor: 'var(--accent)' } : {}}
-            >
-              <span style={{ marginRight: 6 }}>{t.emoji}</span>
-              {tx(t.label)}
-              {badge && (
-                <span style={{
-                  marginLeft: 6, padding: '0 6px', borderRadius: 20,
-                  background: active ? 'rgba(255,255,255,0.25)' : 'var(--danger)',
-                  color: '#fff', fontSize: 10, fontWeight: 700,
-                }}>{badge}</span>
-              )}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* ═══ OVERVIEW tab ═══ */}
-      {pageTab === 'overview' && (
-        <>
-          {/* Stat tiles */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16, marginBottom: 24 }}>
-            <StatTile label={tx("Total Spend")} value={`$${totalSpend.toFixed(2)}`} sub={tx(DATE_LABELS[datePreset])} color="var(--accent)" />
-            <StatTile label={tx("Active Campaigns")} value={String(activeCount)} sub={`of ${campaigns.length} total`} color="var(--success)" />
-            <StatTile
-              label={tx("Avg ROAS")}
-              value={avgROAS === 0 ? '—' : `${avgROAS.toFixed(2)}x`}
-              sub="Return on ad spend"
-              color={avgROAS >= 2 ? 'var(--success)' : avgROAS >= 1 ? 'var(--warning)' : avgROAS === 0 ? 'var(--text-muted)' : 'var(--danger)'}
-            />
-            <StatTile
-              label={tx("Purchases")}
-              value={String(totalPurchases)}
-              sub={tx(DATE_LABELS[datePreset])}
-              color={totalPurchases > 0 ? 'var(--success)' : 'var(--text-muted)'}
-            />
+    <div className={styles.page}>
+      <header className={styles.header}>
+        <div>
+          <div className={styles.headerTitleRow}>
+            <h1 className={styles.headerTitle}>Ad Manager</h1>
+            <span className={styles.liveBadge}><span className={styles.liveDot} />Attribution Live</span>
           </div>
-          <OverviewPanel campaigns={campaigns} days={30} activeAccountId={activeAccountId} />
-        </>
-      )}
+          <p className={styles.headerSubtitle}>Meta ad performance connected to Shopify revenue and conversion signals</p>
+        </div>
 
-      {/* ═══ MAP tab ═══ */}
-      {pageTab === 'map' && <MapPanel datePreset={datePreset} activeAccountId={activeAccountId} />}
+        <div className={styles.toolbar}>
+          <AccountSwitcher activeAccountId={activeAccountId} onChange={setActiveAccountId} />
+          <span className={styles.connectionPill}>
+            {isNotConfigured ? <><span style={{ background: '#f59e0b' }} className={styles.liveDot} />Connection required</> : <><CheckCircle2 size={14} />Shopify & Meta Connected</>}
+          </span>
+          <div className={styles.dateSwitcher} aria-label="Date range">
+            {(['today', 'last_7d', 'last_30d'] as DatePreset[]).map(preset => (
+              <button key={preset} type="button" onClick={() => selectDatePreset(preset)} className={`${styles.dateButton} ${datePreset === preset ? styles.dateButtonActive : ''}`}>
+                {preset === 'last_7d' ? '7 Days' : preset === 'last_30d' ? '30 Days' : 'Today'}
+              </button>
+            ))}
+          </div>
+          <button type="button" onClick={openSetupHelp} className={styles.iconButton} title={tx('Step-by-step setup guide')} aria-label={tx('Open setup help')}><HelpCircle size={15} /></button>
+          <button type="button" onClick={syncInsights} disabled={syncing || loading} className={styles.iconButton} title="Sync all insights" aria-label="Sync all insights"><RefreshCw size={15} className={syncing ? 'animate-spin' : ''} /></button>
+          <Link href="/ad-manager/create" className={styles.primaryButton}><Plus size={15} /><span>New Campaign</span></Link>
+        </div>
+      </header>
+
+      <div className={styles.navShell}>
+        <nav className={styles.tabs} role="tablist" aria-label="Ad Manager sections">
+          {TAB_ORDER.map(tab => {
+            const active = pageTab === tab.id;
+            const badge = tab.id === 'alerts' && alerts.length > 0 ? alerts.length : null;
+            const Icon = tab.icon;
+            return (
+              <button key={tab.id} type="button" role="tab" aria-selected={active} onClick={() => setPageTab(tab.id)} className={`${styles.tab} ${active ? styles.tabActive : ''}`}>
+                <Icon size={14} />{tx(tab.label)}{badge ? <span className={styles.tabBadge}>{badge}</span> : null}
+              </button>
+            );
+          })}
+        </nav>
+      </div>
+
+      <main className={styles.body}>
+        {syncResult && <div className={styles.notice}><span className={styles.syncLine}><RefreshCw size={12} />{syncResult}</span></div>}
+        {pageTab === 'overview' && (
+          <>
+            {isNotConfigured && <div className={styles.notice}>Meta Ads is not connected yet. Add the account ID and token in <Link href="/settings" style={{ color: '#047857', fontWeight: 800 }}>Settings</Link>.</div>}
+            {!loading && error && !isNotConfigured && <div className={styles.notice} style={{ color: '#b91c1c', borderColor: '#fecaca', background: '#fef2f2' }}>{error}</div>}
+            <OverviewPanel
+              campaigns={campaigns}
+              days={datePreset === 'today' ? 1 : datePreset === 'last_7d' ? 7 : 30}
+              periodLabel={DATE_LABELS[datePreset]}
+              activeAccountId={activeAccountId}
+              onOpenCampaigns={() => setPageTab('campaigns')}
+              onOpenCampaign={(campaignId) => { setPageTab('campaigns'); if (!expanded.has(campaignId)) void toggleExpanded(campaignId); }}
+              mapContent={<MapPanel datePreset={datePreset} activeAccountId={activeAccountId} embedded />}
+            />
+          </>
+        )}
+
+        {pageTab === 'map' && <MapPanel datePreset={datePreset} activeAccountId={activeAccountId} />}
 
       {/* ═══ OPTIMIZER tab ═══ */}
       {pageTab === 'optimizer' && <AutoOptimizerCenter datePreset={datePreset} />}
@@ -821,7 +793,7 @@ export default function AdManagerPage() {
         </div>
       )}
       </>)}
-      </div>
+      </main>
       {safeActionTarget && <SafeActionModal
         target={safeActionTarget}
         onClose={() => { setSafeActionTarget(null); setSafeActionLogRefresh(value => value + 1); }}
@@ -1044,18 +1016,6 @@ function CampaignDiagnosisPanel({ diagnosis }: { diagnosis: FunnelDiagnosisResul
         {diagnosis ? `${diagnosis.period.start} → ${diagnosis.period.end} · source age ${diagnosis.freshness.hours.toFixed(1)}h · ` : ''}
         <strong style={{ color: 'var(--warning)' }}>ADVICE ONLY · NO ACTION TAKEN</strong>
       </div>
-    </div>
-  );
-}
-
-function StatTile({ label, value, sub, color }: {
-  label: string; value: string; sub: string; color: string;
-}) {
-  return (
-    <div className="s-stat" style={{ padding: '20px 24px' }}>
-      <div className="s-stat-label">{label}</div>
-      <div className="s-stat-value" style={{ fontSize: 26, color, lineHeight: 1 }}>{value}</div>
-      <div className="s-stat-sub">{sub}</div>
     </div>
   );
 }

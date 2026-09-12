@@ -424,6 +424,12 @@ input, textarea, select {
   to { transform: rotate(360deg); }
 }
 
+/* Dashboard shell: preserve the desktop rail and give data-heavy pages usable mobile width. */
+.dashboard-main { margin-left: 240px; }
+@media (max-width: 760px) {
+  .dashboard-main { margin-left: 64px; }
+}
+
 /* ── Component: Avatar Circle ── */
 .s-avatar {
   display: flex;
