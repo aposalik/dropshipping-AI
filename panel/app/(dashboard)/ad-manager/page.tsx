@@ -10,6 +10,7 @@ import AutoOptimizerCenter from '@/components/ad-manager/AutoOptimizerCenter';
 import SetupHelpModal, { useSetupHelpAutoOpen } from '@/components/ad-manager/SetupHelpModal';
 import AccountSwitcher from '@/components/ad-manager/AccountSwitcher';
 import OverviewPanel from '@/components/ad-manager/OverviewPanel';
+import MapPanel from '@/components/ad-manager/MapPanel';
 
 type PageTab = 'overview' | 'map' | 'campaigns' | 'creative' | 'funnel' | 'optimizer' | 'recommendations' | 'alerts' | 'tracking';
 
@@ -597,11 +598,7 @@ export default function AdManagerPage() {
       )}
 
       {/* ═══ MAP tab ═══ */}
-      {pageTab === 'map' && (
-        <div style={{ padding: '40px 20px', borderRadius: 12, background: 'var(--surface)', border: '1px dashed var(--border)', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
-          🗺️ <StaticText text={"Interactive country + city performance map lands here in PR 3 (react-simple-maps + Meta insights breakdown)."} />
-        </div>
-      )}
+      {pageTab === 'map' && <MapPanel datePreset={datePreset} />}
 
       {/* ═══ OPTIMIZER tab ═══ */}
       {pageTab === 'optimizer' && <AutoOptimizerCenter datePreset={datePreset} />}
