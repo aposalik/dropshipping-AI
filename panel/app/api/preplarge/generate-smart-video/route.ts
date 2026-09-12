@@ -343,8 +343,8 @@ async function runPipeline(
 
           let status = 'processing';
           let attempts = 0;
-          while (status !== 'completed' && status !== 'failed' && attempts < 8) {
-            await new Promise(r => setTimeout(r, 5000));
+          while (status !== 'completed' && status !== 'failed' && attempts < 12) {
+            await new Promise(r => setTimeout(r, 8000));
             const poll = await avatarProvider.pollTalkingPhoto(submitRes.videoId);
             status = poll.status;
             if (poll.videoUrl) {
