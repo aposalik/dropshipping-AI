@@ -93,6 +93,13 @@ export async function logHeygenUsage(durationSec: number, avatarType = 'photo_av
   );
 }
 
+export async function logApifyUsage(feature: string, costUsd: number) {
+  await execute(
+    'INSERT INTO api_usage (provider, feature, tokens_in, tokens_out, images, cost_usd) VALUES (?, ?, ?, ?, ?, ?)',
+    ['apify', feature, 0, 0, 0, costUsd]
+  );
+}
+
 export async function logTTSUsage(charCount: number, providerId = 'google-tts') {
   const cost = ttsCost(charCount, providerId);
   const feature = `tts:${providerId}:${charCount}chars`;
