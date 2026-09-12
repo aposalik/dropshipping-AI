@@ -593,7 +593,7 @@ export default function SmartVideoPage() {
 
             {/* Steps */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {jobStatus.steps.map((s, i) => (
+              {(jobStatus.steps || []).map((s, i) => (
                 <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: 8 }}>
                   <span style={{ fontSize: 16 }}>
                     {s.status === 'done' ? '✅' : s.status === 'running' ? '⏳' : s.status === 'failed' ? '❌' : s.status === 'skipped' ? '⏭️' : '⬜'}
