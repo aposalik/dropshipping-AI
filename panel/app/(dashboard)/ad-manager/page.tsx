@@ -9,6 +9,7 @@ import SafeActionCenter from '@/components/ad-manager/SafeActionCenter';
 import AutoOptimizerCenter from '@/components/ad-manager/AutoOptimizerCenter';
 import SetupHelpModal, { useSetupHelpAutoOpen } from '@/components/ad-manager/SetupHelpModal';
 import AccountSwitcher from '@/components/ad-manager/AccountSwitcher';
+import OverviewPanel from '@/components/ad-manager/OverviewPanel';
 
 type PageTab = 'overview' | 'map' | 'campaigns' | 'creative' | 'funnel' | 'optimizer' | 'recommendations' | 'alerts' | 'tracking';
 
@@ -591,9 +592,7 @@ export default function AdManagerPage() {
               color={totalPurchases > 0 ? 'var(--success)' : 'var(--text-muted)'}
             />
           </div>
-          <div style={{ padding: '20px', borderRadius: 12, background: 'var(--surface)', border: '1px dashed var(--border)', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13, marginBottom: 16 }}>
-            📈 <StaticText text={"Performance chart + Ad → Site → Order funnel land here in PR 2."} />
-          </div>
+          <OverviewPanel campaigns={campaigns} days={30} />
         </>
       )}
 
