@@ -357,8 +357,31 @@ async function runPipeline(
 
           if (!scene.mediaUrl || scene.mediaUrl === '') throw new Error('Avatar generation timed out');
         } catch (e: any) {
+          console.error(`[avatar] Scene ${scene.id} failed:`, e.message);
           scene.type = 'stock' as any;
           fallbacks++;
+        }
+      }
+
+      if (fallbacks > 0) {
+        const fallbackScenes = scenes.filter(s => s.type === 'stock' && !s.mediaUrl);
+        for (const fs of fallbackScenes) {
+          if (!fs.stockQueries?.length) {
+            fs.stockQueries = [(fs.visualDescription || fs.narration || 'business').split(/\s+/).slice(0, 4).join(' ')];
+          }
+        }
+        if (fallbackScenes.length > 0) {
+          const resolved = await resolveSceneAssets(fallbackScenes, {
+            settings,
+            format: opts.format as '9:16' | '16:9',
+          });
+          for (const r of resolved) {
+            const scene = scenes.find(s => s.id === r.sceneId);
+            if (scene) {
+              scene.mediaUrl = r.mediaUrl;
+              scene.thumbnailUrl = r.thumbnailUrl;
+            }
+          }
         }
       }
 
@@ -469,22 +492,18 @@ async function runPipeline(
 
       const ttsDurationSec = Math.ceil(ttsResult.totalDurationMs / 1000);
 
-      const paddedPath = join(workDir, 'padded.mp4');
-      execFileSync(ffmpegBin, [
-        '-y', '-i', concatPath,
-        '-t', String(ttsDurationSec),
-        '-vf', `tpad=stop_mode=clone:stop=-1`,
-        '-c:v', 'libx264', '-preset', 'fast', '-crf', '23',
-        '-pix_fmt', 'yuv420p', '-an', paddedPath,
-      ], { timeout: 30_000 });
-
       outputPath = join(workDir, 'output.mp4');
       execFileSync(ffmpegBin, [
-        '-y', '-i', paddedPath, '-i', audioPath,
-        '-c:v', 'copy', '-c:a', 'aac', '-b:a', '128k',
+        '-y',
+        '-stream_loop', '-1', '-i', concatPath,
+        '-i', audioPath,
+        '-t', String(ttsDurationSec),
+        '-c:v', 'libx264', '-preset', 'fast', '-crf', '23',
+        '-pix_fmt', 'yuv420p',
+        '-c:a', 'aac', '-b:a', '128k',
         '-map', '0:v:0', '-map', '1:a:0',
         outputPath,
-      ], { timeout: 30_000 });
+      ], { timeout: 60_000 });
     }
 
     job.steps[job.steps.length - 1].detail = 'Cloudinary\'ye yükleniyor...';
@@ -505,7 +524,7 @@ async function runPipeline(
       const videoBuffer = await readFile(outputPath);
 
       const fd = new FormData();
-      fd.append('file', new Blob([videoBuffer], { type: 'video/mp4' }), 'smart-video.mp4');
+      fd.append('file', new Blob([new Uint8Array(videoBuffer)], { type: 'video/mp4' }), 'smart-video.mp4');
       fd.append('timestamp', String(timestamp));
       fd.append('signature', signature);
       fd.append('api_key', cloudKey);

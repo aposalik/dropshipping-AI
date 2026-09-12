@@ -700,7 +700,7 @@ function formatStepName(step: string): string {
     resolve_assets: 'Stok medya aranıyor',
     generate_tts: 'Seslendirme üretiliyor',
     generate_avatar: 'Avatar videoları oluşturuluyor',
-    render: 'Video oluşturuluyor (Remotion)',
+    render: 'Video oluşturuluyor',
     compose: 'Video birleştiriliyor',
     upload: 'Yükleniyor',
   };
