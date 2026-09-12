@@ -156,6 +156,7 @@ async function handleGenerate(body: any) {
     useAvatar = false,
     avatarUrl,
     ttsProvider = 'google-tts',
+    voiceGender = 'male',
   } = body;
 
   if (!scenesInput?.length) {
@@ -175,7 +176,7 @@ async function handleGenerate(body: any) {
 
   after(async () => {
     try {
-      await runPipeline(job, scenesInput, settings, { format, language, useAvatar, avatarUrl, ttsProvider });
+      await runPipeline(job, scenesInput, settings, { format, language, useAvatar, avatarUrl, ttsProvider, voiceGender });
     } catch (err: any) {
       job.status = 'failed';
       job.error = err.message;
@@ -186,13 +187,41 @@ async function handleGenerate(body: any) {
   return NextResponse.json(job);
 }
 
+// ── Helpers ──────────────────────────────────────────────────────────────────
+
+async function uploadAudioToCloudinary(settings: Record<string, string>, audioBuffer: Buffer): Promise<string> {
+  const cloudName = settings['cloudinary_cloud_name'];
+  const cloudKey = settings['cloudinary_api_key'];
+  const cloudSecret = settings['cloudinary_api_secret'];
+  if (!cloudName || !cloudKey || !cloudSecret) throw new Error('Cloudinary not configured');
+
+  const { createHash } = await import('crypto');
+  const timestamp = Math.round(Date.now() / 1000);
+  const folder = 'preplarge/temp-audio';
+  const paramsToSign = `folder=${folder}&timestamp=${timestamp}`;
+  const signature = createHash('sha1').update(paramsToSign + cloudSecret).digest('hex');
+
+  const fd = new FormData();
+  fd.append('file', new Blob([new Uint8Array(audioBuffer)], { type: 'audio/mpeg' }), 'tts.mp3');
+  fd.append('timestamp', String(timestamp));
+  fd.append('signature', signature);
+  fd.append('api_key', cloudKey);
+  fd.append('folder', folder);
+  fd.append('resource_type', 'video');
+
+  const res = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/video/upload`, { method: 'POST', body: fd });
+  const data = await res.json() as any;
+  if (!data.secure_url) throw new Error('Audio upload to Cloudinary failed');
+  return data.secure_url;
+}
+
 // ── Pipeline ─────────────────────────────────────────────────────────────────
 
 async function runPipeline(
   job: SmartVideoJob,
   scenes: SceneData[],
   settings: Record<string, string>,
-  opts: { format: string; language: string; useAvatar: boolean; avatarUrl?: string; ttsProvider: string }
+  opts: { format: string; language: string; useAvatar: boolean; avatarUrl?: string; ttsProvider: string; voiceGender: string }
 ) {
   // Step 1: Resolve stock assets
   job.status = 'resolving_assets';
@@ -249,7 +278,10 @@ async function runPipeline(
     for (const providerId of providersToTry) {
       try {
         const provider = createTTSProvider(providerId, settings);
-        const result = await provider.generateSpeech(fullText, { language: opts.language });
+        const result = await provider.generateSpeech(fullText, {
+          language: opts.language,
+          voiceGender: opts.voiceGender as 'male' | 'female',
+        });
 
         ttsResult = {
           audioBase64: result.audio.toString('base64'),
@@ -280,29 +312,42 @@ async function runPipeline(
     job.status = 'generating_avatar';
     job.steps.push({ step: 'generate_avatar', status: 'running' });
 
-    const avatarProvider = createAvatarProvider(settings);
+    const avatarProvider = createAvatarProvider(settings) as any;
     const avatarScenes = scenes.filter(s => s.type === 'avatar');
 
-    if (avatarProvider && avatarScenes.length > 0 && ttsResult) {
+    if (avatarProvider && avatarScenes.length > 0) {
       let generated = 0;
       let fallbacks = 0;
+      const aspect = opts.format === '9:16' ? '9:16' as const : '16:9' as const;
 
       for (const scene of avatarScenes) {
         try {
-          const submitRes = await avatarProvider.generateVideo({
-            avatarId: opts.avatarUrl,
-            audioUrl: `data:audio/mp3;base64,${ttsResult.audioBase64}`,
-            aspectRatio: opts.format === '9:16' ? '9:16' : '16:9',
+          if (!scene.narration?.trim()) throw new Error('No narration for avatar scene');
+
+          const ttsProvider = createTTSProvider(
+            settings['elevenlabs_api_key'] ? 'elevenlabs' : opts.ttsProvider,
+            settings,
+          );
+          const sceneTts = await ttsProvider.generateSpeech(scene.narration, {
+            language: opts.language,
+            voiceGender: opts.voiceGender as 'male' | 'female',
           });
+
+          const audioUrl = await uploadAudioToCloudinary(settings, sceneTts.audio);
+
+          const submitRes = await avatarProvider.generateTalkingPhoto(
+            opts.avatarUrl,
+            audioUrl,
+            aspect,
+          );
 
           let status = 'processing';
           let attempts = 0;
-          while (status === 'processing' && attempts < 60) {
+          while (status !== 'completed' && status !== 'failed' && attempts < 8) {
             await new Promise(r => setTimeout(r, 5000));
-            const poll = await avatarProvider.pollVideo(submitRes.videoId);
+            const poll = await avatarProvider.pollTalkingPhoto(submitRes.videoId);
             status = poll.status;
             if (poll.videoUrl) {
-              scene.avatarVideoUrl = poll.videoUrl;
               scene.mediaUrl = poll.videoUrl;
               generated++;
               break;
@@ -310,8 +355,8 @@ async function runPipeline(
             attempts++;
           }
 
-          if (!scene.avatarVideoUrl) throw new Error('Avatar generation timed out');
-        } catch {
+          if (!scene.mediaUrl || scene.mediaUrl === '') throw new Error('Avatar generation timed out');
+        } catch (e: any) {
           scene.type = 'stock' as any;
           fallbacks++;
         }
@@ -321,6 +366,7 @@ async function runPipeline(
       job.steps[job.steps.length - 1].detail = `${generated} avatar clips${fallbacks > 0 ? `, ${fallbacks} fell back to stock` : ''}`;
     } else {
       job.steps[job.steps.length - 1].status = 'skipped';
+      job.steps[job.steps.length - 1].detail = avatarProvider ? 'No avatar scenes in plan' : 'HeyGen API key not configured';
     }
 
     job.progress = 65;
@@ -370,7 +416,7 @@ async function runPipeline(
 
         const clipPath = join(workDir, `clip-${i}.mp4`);
         const isImage = /^(jpg|jpeg|png|webp)$/i.test(ext);
-        const scaleFilter = `scale=${vWidth}:${vHeight}:force_original_aspect_ratio=decrease,pad=${vWidth}:${vHeight}:(ow-iw)/2:(oh-ih)/2:black,setsar=1`;
+        const scaleFilter = `scale=${vWidth}:${vHeight}:force_original_aspect_ratio=increase,crop=${vWidth}:${vHeight},setsar=1`;
 
         if (isImage) {
           execFileSync(ffmpegBin, [
@@ -421,11 +467,22 @@ async function runPipeline(
       const audioPath = join(workDir, 'audio.mp3');
       await writeFile(audioPath, Buffer.from(ttsResult.audioBase64, 'base64'));
 
+      const ttsDurationSec = Math.ceil(ttsResult.totalDurationMs / 1000);
+
+      const paddedPath = join(workDir, 'padded.mp4');
+      execFileSync(ffmpegBin, [
+        '-y', '-i', concatPath,
+        '-t', String(ttsDurationSec),
+        '-vf', `tpad=stop_mode=clone:stop=-1`,
+        '-c:v', 'libx264', '-preset', 'fast', '-crf', '23',
+        '-pix_fmt', 'yuv420p', '-an', paddedPath,
+      ], { timeout: 30_000 });
+
       outputPath = join(workDir, 'output.mp4');
       execFileSync(ffmpegBin, [
-        '-y', '-i', concatPath, '-i', audioPath,
+        '-y', '-i', paddedPath, '-i', audioPath,
         '-c:v', 'copy', '-c:a', 'aac', '-b:a', '128k',
-        '-map', '0:v:0', '-map', '1:a:0', '-shortest',
+        '-map', '0:v:0', '-map', '1:a:0',
         outputPath,
       ], { timeout: 30_000 });
     }

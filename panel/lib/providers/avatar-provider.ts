@@ -133,6 +133,61 @@ export class HeyGenProvider implements AvatarProvider {
       error: data.data?.failure_message,
     };
   }
+
+  async generateTalkingPhoto(
+    photoUrl: string,
+    audioUrl: string,
+    aspectRatio: '9:16' | '16:9' = '9:16',
+  ): Promise<AvatarGenerationResult> {
+    const width = aspectRatio === '9:16' ? 1080 : 1920;
+    const height = aspectRatio === '9:16' ? 1920 : 1080;
+
+    const res = await fetch(`${HEYGEN_BASE}/v2/video/generate`, {
+      method: 'POST',
+      headers: this.headers(),
+      body: JSON.stringify({
+        video_inputs: [{
+          character: { type: 'talking_photo', talking_photo_url: photoUrl },
+          voice: { type: 'audio', audio_url: audioUrl },
+        }],
+        dimension: { width, height },
+      }),
+    });
+
+    if (!res.ok) {
+      const err = await res.text().catch(() => '');
+      throw new Error(`HeyGen talking photo failed (${res.status}): ${err}`);
+    }
+
+    const data = await res.json();
+    const videoId = data.data?.video_id;
+    if (!videoId) throw new Error('HeyGen returned no video ID');
+    return { videoId, status: 'pending' };
+  }
+
+  async pollTalkingPhoto(videoId: string): Promise<AvatarGenerationResult> {
+    const res = await fetch(
+      `${HEYGEN_BASE}/v1/video_status.get?video_id=${videoId}`,
+      { headers: this.headers() },
+    );
+
+    if (!res.ok) {
+      return { videoId, status: 'failed', error: `Poll failed (${res.status})` };
+    }
+
+    const data = await res.json();
+    const status = data.data?.status as string;
+
+    return {
+      videoId,
+      status: status === 'completed' ? 'completed'
+            : status === 'failed' ? 'failed'
+            : 'processing',
+      videoUrl: data.data?.video_url,
+      durationSec: data.data?.duration,
+      error: data.data?.error,
+    };
+  }
 }
 
 // ── Factory ───────────────────────────────────────────────────────────────────

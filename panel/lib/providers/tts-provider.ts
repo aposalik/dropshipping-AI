@@ -14,6 +14,7 @@ export interface TTSResult {
 export interface TTSOptions {
   language: string;
   voice?: string;
+  voiceGender?: 'male' | 'female';
   speed?: number;
 }
 
@@ -25,13 +26,13 @@ export interface TTSProvider {
 
 // ── Google Cloud TTS Neural2 ──────────────────────────────────────────────────
 
-const GOOGLE_TTS_VOICES: Record<string, { name: string; ssmlGender: string }> = {
-  tr: { name: 'tr-TR-Neural2-B', ssmlGender: 'MALE' },
-  en: { name: 'en-US-Neural2-D', ssmlGender: 'MALE' },
-  de: { name: 'de-DE-Neural2-B', ssmlGender: 'MALE' },
-  fr: { name: 'fr-FR-Neural2-B', ssmlGender: 'MALE' },
-  es: { name: 'es-ES-Neural2-B', ssmlGender: 'MALE' },
-  ar: { name: 'ar-XA-Neural2-B', ssmlGender: 'MALE' },
+const GOOGLE_TTS_VOICES: Record<string, { male: { name: string }; female: { name: string } }> = {
+  tr: { male: { name: 'tr-TR-Neural2-B' }, female: { name: 'tr-TR-Neural2-C' } },
+  en: { male: { name: 'en-US-Neural2-D' }, female: { name: 'en-US-Neural2-F' } },
+  de: { male: { name: 'de-DE-Neural2-B' }, female: { name: 'de-DE-Neural2-A' } },
+  fr: { male: { name: 'fr-FR-Neural2-B' }, female: { name: 'fr-FR-Neural2-A' } },
+  es: { male: { name: 'es-ES-Neural2-B' }, female: { name: 'es-ES-Neural2-A' } },
+  ar: { male: { name: 'ar-XA-Neural2-B' }, female: { name: 'ar-XA-Neural2-A' } },
 };
 
 export class GoogleTTSProvider implements TTSProvider {
@@ -46,7 +47,9 @@ export class GoogleTTSProvider implements TTSProvider {
   async generateSpeech(text: string, options: TTSOptions): Promise<TTSResult> {
     const lang = options.language || 'tr';
     const voiceConfig = GOOGLE_TTS_VOICES[lang] || GOOGLE_TTS_VOICES['tr'];
-    const voiceName = options.voice || voiceConfig.name;
+    const gender = options.voiceGender || 'male';
+    const genderVoice = voiceConfig[gender];
+    const voiceName = options.voice || genderVoice.name;
 
     const res = await fetch(
       `https://texttospeech.googleapis.com/v1/text:synthesize?key=${this.apiKey}`,
@@ -58,7 +61,7 @@ export class GoogleTTSProvider implements TTSProvider {
           voice: {
             languageCode: voiceName.slice(0, 5),
             name: voiceName,
-            ssmlGender: voiceConfig.ssmlGender,
+            ssmlGender: gender === 'female' ? 'FEMALE' : 'MALE',
           },
           audioConfig: {
             audioEncoding: 'MP3',
@@ -91,21 +94,25 @@ export class GoogleTTSProvider implements TTSProvider {
 
 // ── ElevenLabs TTS ────────────────────────────────────────────────────────────
 
-const DEFAULT_ELEVEN_VOICE_ID = 'pNInz6obpgDQGcFmaJgB';
+const DEFAULT_ELEVEN_VOICE_MALE = 'pNInz6obpgDQGcFmaJgB';
+const DEFAULT_ELEVEN_VOICE_FEMALE = '21m00Tcm4TlvDq8ikWAM';
 
 export class ElevenLabsTTSProvider implements TTSProvider {
   id = 'elevenlabs';
   name = 'ElevenLabs';
   private apiKey: string;
-  private voiceId: string;
+  private voiceIdMale: string;
+  private voiceIdFemale: string;
 
-  constructor(apiKey: string, voiceId?: string) {
+  constructor(apiKey: string, voiceId?: string, femaleVoiceId?: string) {
     this.apiKey = apiKey;
-    this.voiceId = voiceId || DEFAULT_ELEVEN_VOICE_ID;
+    this.voiceIdMale = voiceId || DEFAULT_ELEVEN_VOICE_MALE;
+    this.voiceIdFemale = femaleVoiceId || DEFAULT_ELEVEN_VOICE_FEMALE;
   }
 
   async generateSpeech(text: string, options: TTSOptions): Promise<TTSResult> {
-    const voiceId = options.voice || this.voiceId;
+    const gender = options.voiceGender || 'male';
+    const voiceId = options.voice || (gender === 'female' ? this.voiceIdFemale : this.voiceIdMale);
 
     const res = await fetch(
       `https://api.elevenlabs.io/v1/text-to-speech/${voiceId}/with-timestamps`,
@@ -213,7 +220,7 @@ export function createTTSProvider(
     case 'elevenlabs': {
       const key = settings['elevenlabs_api_key'];
       if (!key) throw new Error('ElevenLabs API key not configured');
-      return new ElevenLabsTTSProvider(key, settings['elevenlabs_voice_id']);
+      return new ElevenLabsTTSProvider(key, settings['elevenlabs_voice_id'], settings['elevenlabs_female_voice_id']);
     }
     default:
       throw new Error(`Unknown TTS provider: ${providerId}`);

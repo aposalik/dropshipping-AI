@@ -80,6 +80,7 @@ export default function SmartVideoPage() {
   const [language, setLanguage] = useState('tr');
   const [useAvatar, setUseAvatar] = useState(false);
   const [ttsProvider, setTtsProvider] = useState('google-tts');
+  const [voiceGender, setVoiceGender] = useState<'male' | 'female'>('male');
 
   // Avatar state
   const [avatars, setAvatars] = useState<Array<{ url: string; publicId: string; name: string }>>([]);
@@ -172,6 +173,7 @@ export default function SmartVideoPage() {
           useAvatar,
           avatarUrl: useAvatar ? selectedAvatar : undefined,
           ttsProvider,
+          voiceGender,
         }),
       });
 
@@ -185,7 +187,7 @@ export default function SmartVideoPage() {
     } finally {
       setLoading(false);
     }
-  }, [prompt, format, duration, language, useAvatar, selectedAvatar, ttsProvider]);
+  }, [prompt, format, duration, language, useAvatar, selectedAvatar, ttsProvider, voiceGender]);
 
   // ── Step 2: Start generation ───────────────────────────────────────────────
 
@@ -206,6 +208,7 @@ export default function SmartVideoPage() {
           useAvatar,
           avatarUrl: useAvatar ? selectedAvatar : undefined,
           ttsProvider,
+          voiceGender,
         }),
       });
 
@@ -220,7 +223,7 @@ export default function SmartVideoPage() {
     } finally {
       setLoading(false);
     }
-  }, [estimate, format, language, useAvatar, selectedAvatar, ttsProvider]);
+  }, [estimate, format, language, useAvatar, selectedAvatar, ttsProvider, voiceGender]);
 
   // ── Poll job ───────────────────────────────────────────────────────────────
 
@@ -371,6 +374,23 @@ export default function SmartVideoPage() {
                   <option value="elevenlabs">ElevenLabs ($0.30/1K karakter)</option>
                 </select>
               </div>
+
+              {/* Voice Gender */}
+              <div>
+                <label style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 4, display: 'block' }}>Ses Cinsiyeti</label>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  {([['female', 'Kadın'], ['male', 'Erkek']] as const).map(([g, label]) => (
+                    <button
+                      key={g}
+                      onClick={() => setVoiceGender(g)}
+                      className={voiceGender === g ? 's-btn-primary' : 's-btn-ghost'}
+                      style={{ flex: 1, fontSize: 12, padding: '8px 0' }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
 
             {/* Avatar toggle */}
@@ -379,7 +399,11 @@ export default function SmartVideoPage() {
                 <input
                   type="checkbox"
                   checked={useAvatar}
-                  onChange={e => setUseAvatar(e.target.checked)}
+                  onChange={e => {
+                    const on = e.target.checked;
+                    setUseAvatar(on);
+                    if (on) { setVoiceGender('female'); setTtsProvider('elevenlabs'); }
+                  }}
                   style={{ width: 18, height: 18 }}
                 />
                 <div>
