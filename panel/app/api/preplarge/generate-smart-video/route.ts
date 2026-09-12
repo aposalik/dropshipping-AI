@@ -448,7 +448,7 @@ async function runPipeline(
             '-vf', scaleFilter,
             '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
             '-r', '30', clipPath,
-          ], { timeout: 15_000 });
+          ], { timeout: 30_000 });
         } else {
           execFileSync(ffmpegBin, [
             '-y', '-i', rawPath,
@@ -456,7 +456,7 @@ async function runPipeline(
             '-vf', scaleFilter,
             '-c:v', 'libx264', '-preset', 'ultrafast', '-an', '-pix_fmt', 'yuv420p',
             '-r', '30', clipPath,
-          ], { timeout: 15_000 });
+          ], { timeout: 30_000 });
         }
 
         clipPaths.push(clipPath);
@@ -477,9 +477,9 @@ async function runPipeline(
     const concatPath = join(workDir, 'concat.mp4');
     execFileSync(ffmpegBin, [
       '-y', '-f', 'concat', '-safe', '0', '-i', concatFile,
-      '-c:v', 'libx264', '-preset', 'fast', '-crf', '23',
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23',
       '-pix_fmt', 'yuv420p', concatPath,
-    ], { timeout: 30_000 });
+    ], { timeout: 120_000 });
 
     let outputPath = concatPath;
     if (ttsResult) {
@@ -498,12 +498,12 @@ async function runPipeline(
         '-stream_loop', '-1', '-i', concatPath,
         '-i', audioPath,
         '-t', String(ttsDurationSec),
-        '-c:v', 'libx264', '-preset', 'fast', '-crf', '23',
+        '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23',
         '-pix_fmt', 'yuv420p',
         '-c:a', 'aac', '-b:a', '128k',
         '-map', '0:v:0', '-map', '1:a:0',
         outputPath,
-      ], { timeout: 60_000 });
+      ], { timeout: 120_000 });
     }
 
     job.steps[job.steps.length - 1].detail = 'Cloudinary\'ye yükleniyor...';
@@ -545,8 +545,10 @@ async function runPipeline(
     job.videoUrl = videoUrl;
     job.progress = 95;
   } catch (e: any) {
+    console.error('[smart-video] Render failed:', e.message, e.stderr?.toString?.()?.slice(0, 500) || '');
     job.steps[job.steps.length - 1].status = 'failed';
     job.steps[job.steps.length - 1].detail = e.message;
+    job.error = `Render hatası: ${e.message}`;
     job.progress = 90;
   }
 
