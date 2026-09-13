@@ -1,5 +1,5 @@
 'use client';
-import { useState, useCallback, useEffect, useRef } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { useTranslation } from '@/lib/i18n';
 import { estimateSmartCost } from '@/lib/pipeline/smart-video-plan';
 import StockLibrary from '@/components/smart-video/StockLibrary';
@@ -722,7 +722,8 @@ export default function SmartVideoPage() {
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 {estimate.scenePlan.scenes.map((scene, i) => (
-                  <div key={scene.id || i} style={{ padding: 10, borderRadius: 6, background: 'var(--bg-alt)', border: '1px solid var(--border)' }}>
+                  <React.Fragment key={scene.id || i}>
+                  <div style={{ padding: 10, borderRadius: 6, background: 'var(--bg-alt)', border: '1px solid var(--border)' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
                       <span style={{ fontSize: 10, padding: '1px 6px', borderRadius: 10,
                         background: scene.type === 'stock' ? 'rgba(52,199,89,0.12)' : 'rgba(255,149,0,0.12)',
@@ -768,6 +769,34 @@ export default function SmartVideoPage() {
                       </select>
                     )}
                   </div>
+                  {i < estimate.scenePlan.scenes.length - 1 && (
+                    <div style={{ display: 'flex', justifyContent: 'center', padding: '4px 0' }}>
+                      <button
+                        onClick={() => {
+                          const newScenes = [...estimate.scenePlan.scenes];
+                          const current = newScenes[i];
+                          const next = newScenes[i + 1];
+                          const merged: SceneV2 = {
+                            ...current,
+                            duration: current.duration + next.duration,
+                            narration: [current.narration, next.narration].filter(Boolean).join(' '),
+                            stockQueries: [...(current.stockQueries || []), ...(next.stockQueries || [])],
+                            description: [current.description, next.description].filter(Boolean).join(' '),
+                            visualDescription: current.visualDescription || next.visualDescription,
+                          };
+                          newScenes.splice(i, 2, merged);
+                          const totalDuration = newScenes.reduce((s, sc) => s + sc.duration, 0);
+                          setEstimate({ ...estimate, scenePlan: { ...estimate.scenePlan, scenes: newScenes, totalDuration } });
+                        }}
+                        className="s-btn-ghost"
+                        style={{ fontSize: 10, padding: '2px 12px', color: 'var(--text-muted)' }}
+                        title="Bu sahneyi bir sonrakiyle birleştir"
+                      >
+                        ⊕ Birleştir
+                      </button>
+                    </div>
+                  )}
+                  </React.Fragment>
                 ))}
               </div>
             </div>

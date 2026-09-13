@@ -274,8 +274,8 @@ async function runPipeline(
     const primary = opts.voiceId?.startsWith('google:') ? 'google-tts' : opts.ttsProvider;
     const voice = opts.voiceId?.replace(/^google:/, '');
     const providers = [primary];
-    if (!opts.voiceId && primary !== 'elevenlabs' && settings.elevenlabs_api_key) providers.push('elevenlabs');
-    if (!opts.voiceId && primary !== 'google-tts' && (settings.google_cloud_tts_api_key || settings.gemini_api_key)) providers.push('google-tts');
+    if (primary !== 'elevenlabs' && settings.elevenlabs_api_key) providers.push('elevenlabs');
+    if (primary !== 'google-tts' && (settings.google_cloud_tts_api_key || settings.gemini_api_key)) providers.push('google-tts');
     const audioPaths = new Map<string, string>();
     for (let i = 0; i < scenes.length; i++) {
       const scene = scenes[i];
