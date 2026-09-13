@@ -393,7 +393,7 @@ export default function SmartVideoPage() {
     return (
       <>
         <TopBar title="Smart Video" subtitle="AI video olusturucu" />
-        <div style={{ ...css.page, textAlign: 'center', paddingTop: 60 }}>
+        <div style={{ maxWidth: 720, margin: '0 auto', padding: '60px 16px 24px', textAlign: 'center' }}>
           <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>Ayarlar yukleniyor...</div>
         </div>
       </>
