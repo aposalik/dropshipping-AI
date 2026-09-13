@@ -270,27 +270,24 @@ async function runPipeline(
   const perSceneAudio = new Map<string, { audio: Buffer; durationSec: number }>();
   const narrations = scenes.map(s => s.narration).filter(Boolean);
 
+  // Voice resolution — shared across Step 2 and Step 3 fallback
+  const isGoogleVoice = opts.voiceId?.startsWith('google:');
+  const effectiveTtsProvider = isGoogleVoice ? 'google-tts' : opts.ttsProvider;
+  const effectiveVoiceId = isGoogleVoice ? opts.voiceId!.slice(7) : opts.voiceId;
+
+  const providersToTry = [effectiveTtsProvider];
+  if (effectiveTtsProvider === 'google-tts' && settings['elevenlabs_api_key']) {
+    providersToTry.push('elevenlabs');
+  } else if (effectiveTtsProvider === 'elevenlabs' && settings['google_cloud_tts_api_key']) {
+    providersToTry.push('google-tts');
+  }
+
+  const ttsOptsBase = {
+    language: opts.language,
+    voiceGender: opts.voiceGender as 'male' | 'female',
+  };
+
   if (narrations.length > 0) {
-    // If voice ID starts with "google:", force Google TTS with that specific voice
-    let effectiveTtsProvider = opts.ttsProvider;
-    let effectiveVoiceId = opts.voiceId;
-    if (opts.voiceId?.startsWith('google:')) {
-      effectiveTtsProvider = 'google-tts';
-      effectiveVoiceId = opts.voiceId.slice(7); // strip "google:" prefix
-    }
-
-    const providersToTry = [effectiveTtsProvider];
-    if (effectiveTtsProvider === 'google-tts' && settings['elevenlabs_api_key']) {
-      providersToTry.push('elevenlabs');
-    } else if (effectiveTtsProvider === 'elevenlabs' && settings['google_cloud_tts_api_key']) {
-      providersToTry.push('google-tts');
-    }
-
-    const ttsOpts = {
-      language: opts.language,
-      voiceGender: opts.voiceGender as 'male' | 'female',
-      voice: effectiveVoiceId,
-    };
 
     if (opts.useAvatar) {
       // Per-scene TTS: generate audio for each non-avatar scene individually
@@ -303,7 +300,8 @@ async function runPipeline(
         for (const providerId of providersToTry) {
           try {
             const provider = createTTSProvider(providerId, settings);
-            const result = await provider.generateSpeech(scene.narration, ttsOpts);
+            const voiceForProvider = providerId === effectiveTtsProvider ? effectiveVoiceId : undefined;
+            const result = await provider.generateSpeech(scene.narration, { ...ttsOptsBase, voice: voiceForProvider });
             perSceneAudio.set(scene.id, { audio: result.audio, durationSec: result.durationMs / 1000 });
             totalChars += scene.narration.length;
             ttsProviderId = providerId;
@@ -324,7 +322,8 @@ async function runPipeline(
       for (const providerId of providersToTry) {
         try {
           const provider = createTTSProvider(providerId, settings);
-          const result = await provider.generateSpeech(fullText, ttsOpts);
+          const voiceForProvider = providerId === effectiveTtsProvider ? effectiveVoiceId : undefined;
+          const result = await provider.generateSpeech(fullText, { ...ttsOptsBase, voice: voiceForProvider });
 
           ttsResult = {
             audioBase64: result.audio.toString('base64'),
@@ -368,14 +367,14 @@ async function runPipeline(
         try {
           if (!scene.narration?.trim()) throw new Error('No narration for avatar scene');
 
-          const ttsProvider = createTTSProvider(
-            settings['elevenlabs_api_key'] ? 'elevenlabs' : opts.ttsProvider,
-            settings,
-          );
+          const avatarTtsProviderId = isGoogleVoice
+            ? 'google-tts'
+            : (settings['elevenlabs_api_key'] ? 'elevenlabs' : opts.ttsProvider);
+          const avatarTtsVoice = avatarTtsProviderId === effectiveTtsProvider ? effectiveVoiceId : undefined;
+          const ttsProvider = createTTSProvider(avatarTtsProviderId, settings);
           const sceneTts = await ttsProvider.generateSpeech(scene.narration, {
-            language: opts.language,
-            voiceGender: opts.voiceGender as 'male' | 'female',
-            voice: opts.voiceId,
+            ...ttsOptsBase,
+            voice: avatarTtsVoice,
           });
 
           const audioUrl = await uploadAudioToCloudinary(settings, sceneTts.audio);
@@ -426,6 +425,22 @@ async function runPipeline(
               scene.mediaUrl = r.mediaUrl;
               scene.thumbnailUrl = r.thumbnailUrl;
             }
+          }
+        }
+      }
+
+      // Generate TTS for avatar scenes that fell back to stock
+      if (fallbacks > 0) {
+        for (const scene of scenes) {
+          if (scene.type !== 'stock' || perSceneAudio.has(scene.id) || !scene.narration?.trim()) continue;
+          for (const providerId of providersToTry) {
+            try {
+              const provider = createTTSProvider(providerId, settings);
+              const voiceForProvider = providerId === effectiveTtsProvider ? effectiveVoiceId : undefined;
+              const result = await provider.generateSpeech(scene.narration, { ...ttsOptsBase, voice: voiceForProvider });
+              perSceneAudio.set(scene.id, { audio: result.audio, durationSec: result.durationMs / 1000 });
+              break;
+            } catch {}
           }
         }
       }
