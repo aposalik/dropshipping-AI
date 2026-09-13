@@ -381,7 +381,7 @@ async function runPipeline(
     for (let i = 0; i < scenes.length; i++) {
       const scene = scenes[i];
       if (!scene.mediaUrl) throw new Error(`${scene.label}: Görüntü eksik`);
-      const response = await fetch(scene.mediaUrl, { signal: AbortSignal.timeout(60000) });
+      const response = await fetch(scene.mediaUrl, { signal: AbortSignal.timeout(120000) });
       if (!response.ok) throw new Error(`${scene.label}: Medya indirilemedi (${response.status})`);
       const raw = join(workDir, `raw-${i}`);
       await writeFile(raw, Buffer.from(await response.arrayBuffer()));
@@ -416,7 +416,7 @@ async function runPipeline(
     fd.append('signature', signature);
     fd.append('api_key', settings.cloudinary_api_key);
     fd.append('folder', folder);
-    const response = await fetch(`https://api.cloudinary.com/v1_1/${settings.cloudinary_cloud_name}/video/upload`, { method: 'POST', body: fd, signal: AbortSignal.timeout(60000) });
+    const response = await fetch(`https://api.cloudinary.com/v1_1/${settings.cloudinary_cloud_name}/video/upload`, { method: 'POST', body: fd, signal: AbortSignal.timeout(180000) });
     const data = await response.json();
     if (!response.ok || !data.secure_url) throw new Error(data.error?.message || 'Cloudinary yükleme başarısız');
     job.videoUrl = data.secure_url;
