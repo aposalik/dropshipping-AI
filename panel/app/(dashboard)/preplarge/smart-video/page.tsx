@@ -78,6 +78,8 @@ const TEMPLATES = [
   { key: 'shipping', label: 'Hizli Kargo', prompt: 'PrepLarge hizli kargo avantaji. ABD ici 2-5 gunde teslimat, mutlu musteri deneyimi.' },
 ];
 
+const SV_SETTINGS_KEYS = ['sv_format', 'sv_duration', 'sv_language', 'sv_voiceGender', 'sv_ttsProvider', 'sv_ttsModel', 'sv_enhanceVoice', 'sv_subtitles', 'sv_useLibrary', 'sv_useAvatar', 'sv_selectedVoice'] as const;
+
 const css = {
   page: { maxWidth: 720, margin: '0 auto', padding: '24px 16px' } as React.CSSProperties,
   card: { padding: 20, marginBottom: 16 } as React.CSSProperties,
@@ -93,6 +95,9 @@ const css = {
 
 export default function SmartVideoPage() {
   const { tx } = useTranslation();
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [settingsSaved, setSettingsSaved] = useState(false);
 
   // Core settings
   const [prompt, setPrompt] = useState('');
@@ -142,18 +147,69 @@ export default function SmartVideoPage() {
   const pollGeneration = useRef(0);
   useEffect(() => () => { pollGeneration.current++; if (pollTimer.current) clearTimeout(pollTimer.current); }, []);
 
+  // ── Load saved settings on mount ──────────────────────────────────────────
+
+  useEffect(() => {
+    fetch('/api/settings')
+      .then(r => r.json())
+      .then(s => {
+        if (s.sv_format) setFormat(s.sv_format as VideoFormat);
+        if (s.sv_duration) setDuration(Number(s.sv_duration));
+        if (s.sv_language) setLanguage(s.sv_language);
+        if (s.sv_voiceGender) setVoiceGender(s.sv_voiceGender as 'male' | 'female');
+        if (s.sv_ttsProvider) setTtsProvider(s.sv_ttsProvider);
+        if (s.sv_ttsModel) setTtsModel(s.sv_ttsModel as 'eleven_v3' | 'eleven_multilingual_v2');
+        if (s.sv_enhanceVoice !== undefined) setEnhanceVoice(s.sv_enhanceVoice === 'true');
+        if (s.sv_subtitles !== undefined) setSubtitles(s.sv_subtitles === 'true');
+        if (s.sv_useLibrary !== undefined) setUseLibrary(s.sv_useLibrary === 'true');
+        if (s.sv_useAvatar !== undefined) setUseAvatar(s.sv_useAvatar === 'true');
+        if (s.sv_selectedVoice) setSelectedVoice(s.sv_selectedVoice);
+        setSettingsLoaded(true);
+      })
+      .catch(() => setSettingsLoaded(true));
+  }, []);
+
+  // ── Save settings ────────────────────────────────────────────────────────
+
+  const handleSaveSettings = useCallback(async () => {
+    setSavingSettings(true);
+    setSettingsSaved(false);
+    try {
+      await fetch('/api/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sv_format: format,
+          sv_duration: String(duration),
+          sv_language: language,
+          sv_voiceGender: voiceGender,
+          sv_ttsProvider: ttsProvider,
+          sv_ttsModel: ttsModel,
+          sv_enhanceVoice: String(enhanceVoice),
+          sv_subtitles: String(subtitles),
+          sv_useLibrary: String(useLibrary),
+          sv_useAvatar: String(useAvatar),
+          sv_selectedVoice: selectedVoice,
+        }),
+      });
+      setSettingsSaved(true);
+      setTimeout(() => setSettingsSaved(false), 2000);
+    } catch {}
+    finally { setSavingSettings(false); }
+  }, [format, duration, language, voiceGender, ttsProvider, ttsModel, enhanceVoice, subtitles, useLibrary, useAvatar, selectedVoice]);
+
   // ── Data loading ──────────────────────────────────────────────────────────
 
   useEffect(() => {
+    if (!settingsLoaded) return;
     let active = true;
-    setSelectedVoice('');
     setVoices([]);
     fetch(`/api/preplarge/voice-preview?language=${language}&model=${ttsModel}`)
       .then(r => r.json())
       .then(d => { if (active) { setVoices(d.voices || []); setVoiceError(d.error || ''); } })
       .catch(() => { if (active) { setVoices([]); setVoiceError('Ses listesi alinamadi'); } });
     return () => { active = false; };
-  }, [ttsProvider, language, ttsModel]);
+  }, [settingsLoaded, ttsProvider, language, ttsModel]);
 
   useEffect(() => {
     fetch('/api/preplarge/smart-video-library').then(async r => {
@@ -165,8 +221,11 @@ export default function SmartVideoPage() {
 
   useEffect(() => () => { previewAudioRef.current?.pause(); }, []);
 
+  // Always load avatars on mount (not just when useAvatar toggles)
+  const avatarsFetched = useRef(false);
   useEffect(() => {
-    if (!useAvatar) return;
+    if (!settingsLoaded || avatarsFetched.current) return;
+    avatarsFetched.current = true;
     setAvatarLoading(true);
     fetch('/api/preplarge/avatars')
       .then(r => r.json())
@@ -176,7 +235,7 @@ export default function SmartVideoPage() {
       })
       .catch(() => {})
       .finally(() => setAvatarLoading(false));
-  }, [useAvatar]);
+  }, [settingsLoaded]);
 
   // ── Handlers ──────────────────────────────────────────────────────────────
 
@@ -206,9 +265,10 @@ export default function SmartVideoPage() {
       const upRes = await fetch(`https://api.cloudinary.com/v1_1/${signData.cloudName}/image/upload`, { method: 'POST', body: fd });
       const upData = await upRes.json();
       if (!upData.secure_url) throw new Error('Upload failed');
-      const newAvatar = { url: upData.secure_url, publicId: upData.public_id, name: file.name };
+      const newAvatar: AvatarItem = { url: upData.secure_url, publicId: upData.public_id, name: file.name };
       setAvatars(prev => [newAvatar, ...prev]);
       setSelectedAvatar(upData.secure_url);
+      setAvatarIdInput('');
     } catch (e: any) { setError(e.message); }
     finally { setUploadingAvatar(false); }
   }, []);
@@ -326,8 +386,19 @@ export default function SmartVideoPage() {
 
   const filteredVoices = voices.filter(v => v.gender === voiceGender || v.gender === 'unknown');
   const selectedAvatarItem = avatars.find(a => a.url === selectedAvatar);
-  const avatarRegistered = selectedAvatarItem?.heygen?.status === 'completed';
+  const avatarHasId = selectedAvatarItem?.heygen?.status === 'completed';
   const canGenerate = prompt.trim() && (!useAvatar || selectedAvatar) && (ttsProvider !== 'elevenlabs' || selectedVoice);
+
+  if (!settingsLoaded) {
+    return (
+      <>
+        <TopBar title="Smart Video" subtitle="AI video olusturucu" />
+        <div style={{ ...css.page, textAlign: 'center', paddingTop: 60 }}>
+          <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>Ayarlar yukleniyor...</div>
+        </div>
+      </>
+    );
+  }
 
   // ── Render ────────────────────────────────────────────────────────────────
 
@@ -470,25 +541,21 @@ export default function SmartVideoPage() {
                     Henuz avatar yok. Fotograf yukleyin.
                   </div>
                 ) : (
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                     {avatars.map(a => {
                       const isSelected = selectedAvatar === a.url;
-                      const isRegistered = a.heygen?.status === 'completed';
+                      const hasId = a.heygen?.status === 'completed' && a.heygen?.avatarId;
                       return (
-                        <div key={a.publicId} style={{ textAlign: 'center' }}>
-                          <div onClick={() => { setSelectedAvatar(a.url); setAvatarIdInput(a.heygen?.avatarId || ''); }}
-                            style={{
-                              position: 'relative', cursor: 'pointer', borderRadius: 8, overflow: 'hidden',
-                              border: isSelected ? '2px solid var(--accent)' : '2px solid transparent',
-                              width: 64, height: 64,
-                            }}>
+                        <div key={a.publicId}
+                          onClick={() => { setSelectedAvatar(a.url); setAvatarIdInput(a.heygen?.avatarId || ''); }}
+                          style={{
+                            cursor: 'pointer', textAlign: 'center', padding: 6, borderRadius: 10,
+                            border: isSelected ? '2px solid var(--accent)' : '2px solid var(--border)',
+                            background: isSelected ? 'var(--accent-light)' : 'transparent',
+                            transition: 'all 0.15s',
+                          }}>
+                          <div style={{ position: 'relative', width: 64, height: 64, borderRadius: 8, overflow: 'hidden' }}>
                             <img src={a.url} alt={a.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                            {isRegistered && (
-                              <div style={{
-                                position: 'absolute', top: 2, left: 2, padding: '1px 4px', borderRadius: 4,
-                                background: '#34c759', color: '#fff', fontSize: 8, fontWeight: 700,
-                              }}>III</div>
-                            )}
                             <button onClick={e => { e.stopPropagation(); handleDeleteAvatar(a.publicId); }}
                               style={{
                                 position: 'absolute', bottom: 1, right: 1, width: 16, height: 16, borderRadius: '50%',
@@ -496,8 +563,13 @@ export default function SmartVideoPage() {
                                 display: 'flex', alignItems: 'center', justifyContent: 'center',
                               }}>x</button>
                           </div>
-                          <div style={{ fontSize: 9, color: isRegistered ? '#34c759' : 'var(--text-muted)', marginTop: 2 }}>
-                            {isRegistered ? 'Avatar III' : 'Talking Photo'}
+                          {/* Status badge — clearly visible */}
+                          <div style={{
+                            marginTop: 4, fontSize: 9, fontWeight: 600, padding: '2px 6px', borderRadius: 4,
+                            background: hasId ? 'rgba(52,199,89,0.15)' : 'rgba(255,149,0,0.15)',
+                            color: hasId ? '#34c759' : '#ff9500',
+                          }}>
+                            {hasId ? 'Avatar III' : 'ID Yok'}
                           </div>
                         </div>
                       );
@@ -505,29 +577,34 @@ export default function SmartVideoPage() {
                   </div>
                 )}
 
-                {/* HeyGen Avatar ID input */}
+                {/* HeyGen Avatar ID input for selected avatar */}
                 {selectedAvatarItem && (
-                  <div style={{ marginTop: 10 }}>
+                  <div style={{ marginTop: 12, padding: 10, borderRadius: 6, background: 'var(--bg-alt)' }}>
                     <label style={css.label}>
                       HeyGen Avatar ID
-                      {avatarRegistered && <span style={{ color: '#34c759', marginLeft: 6 }}>Kaydedildi</span>}
+                      {avatarHasId && (
+                        <span style={{ color: '#34c759', marginLeft: 6, fontWeight: 600 }}>
+                          Kayitli: {selectedAvatarItem.heygen?.avatarId}
+                        </span>
+                      )}
                     </label>
                     <div style={css.row}>
                       <input
-                        value={avatarIdInput || selectedAvatarItem.heygen?.avatarId || ''}
+                        value={avatarIdInput}
                         onChange={e => setAvatarIdInput(e.target.value)}
-                        placeholder="HeyGen'den aldiginiz Avatar ID'yi yapisirin"
-                        style={{ ...css.input, flex: 1 }}
+                        placeholder={avatarHasId ? 'Yeni ID ile degistir...' : 'heygen.com\'dan aldiginiz Avatar ID'}
+                        style={{ ...css.input, flex: 1, fontFamily: 'monospace', fontSize: 12 }}
                       />
                       <button onClick={() => handleSaveAvatarId(selectedAvatarItem, avatarIdInput)}
                         disabled={savingAvatarId || !avatarIdInput.trim()}
                         className="s-btn-primary"
-                        style={{ fontSize: 11, padding: '6px 12px', whiteSpace: 'nowrap' }}>
+                        style={{ fontSize: 11, padding: '6px 14px', whiteSpace: 'nowrap' }}>
                         {savingAvatarId ? '...' : 'Kaydet'}
                       </button>
                     </div>
                     <div style={css.hint}>
-                      heygen.com &rarr; Photo Avatars &rarr; Create &rarr; avatar ID&apos;yi buraya yapisirin. Opsiyoneldir, girilmezse Talking Photo modu kullanilir.
+                      heygen.com &rarr; Photo Avatars &rarr; Create &rarr; ID&apos;yi kopyalayip buraya yapisirin.
+                      {!avatarHasId && ' ID girilmezse Talking Photo modu kullanilir (daha dusuk kalite).'}
                     </div>
                   </div>
                 )}
@@ -578,6 +655,18 @@ export default function SmartVideoPage() {
                     <StockLibrary items={libraryVideos} onChange={setLibraryVideos} />
                   </div>
                 )}
+
+                {/* Save settings button */}
+                <div style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <button onClick={handleSaveSettings} disabled={savingSettings}
+                    className="s-btn-primary" style={{ fontSize: 12, padding: '6px 16px' }}>
+                    {savingSettings ? 'Kaydediliyor...' : 'Ayarlari Kaydet'}
+                  </button>
+                  {settingsSaved && <span style={{ fontSize: 11, color: '#34c759' }}>Kaydedildi!</span>}
+                  <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>
+                    Tum secimler (format, dil, ses, avatar, TTS) kaydedilir
+                  </span>
+                </div>
               </div>
             </details>
 
@@ -624,7 +713,6 @@ export default function SmartVideoPage() {
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 {estimate.scenePlan.scenes.map((scene, i) => (
                   <div key={scene.id || i} style={{ padding: 10, borderRadius: 6, background: 'var(--bg-alt)', border: '1px solid var(--border)' }}>
-                    {/* Scene header */}
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
                       <span style={{ fontSize: 10, padding: '1px 6px', borderRadius: 10,
                         background: scene.type === 'stock' ? 'rgba(52,199,89,0.12)' : 'rgba(255,149,0,0.12)',
@@ -649,22 +737,16 @@ export default function SmartVideoPage() {
                         }} className="s-btn-ghost" style={{ fontSize: 9, padding: '1px 4px', color: '#ff3b30' }}>x</button>
                       )}
                     </div>
-
-                    {/* Narration editor */}
                     <textarea value={scene.narration} onChange={e => {
                       const ns = [...estimate.scenePlan.scenes];
                       ns[i] = { ...ns[i], narration: e.target.value };
                       setEstimate({ ...estimate, scenePlan: { ...estimate.scenePlan, scenes: ns } });
                     }} rows={2} style={{ ...css.input, resize: 'vertical', fontSize: 12 }} />
-
-                    {/* Stock queries */}
                     <input value={(scene.stockQueries || []).join(', ')} onChange={e => {
                       const ns = [...estimate.scenePlan.scenes];
                       ns[i] = { ...scene, stockQueries: e.target.value.split(',').map(q => q.trim()) };
                       setEstimate({ ...estimate, scenePlan: { ...estimate.scenePlan, scenes: ns } });
                     }} placeholder="Stok arama (EN, virgul ile)" style={{ ...css.input, fontSize: 11, marginTop: 4 }} />
-
-                    {/* Library video selector */}
                     {useLibrary && libraryVideos.length > 0 && (
                       <select value={scene.libraryAssetId || ''} onChange={e => {
                         const ns = [...estimate.scenePlan.scenes];
@@ -680,7 +762,6 @@ export default function SmartVideoPage() {
               </div>
             </div>
 
-            {/* Actions */}
             <div style={{ display: 'flex', gap: 10 }}>
               <button onClick={() => { setStep('input'); setEstimate(null); }} className="s-btn-ghost" style={{ flex: 1, padding: '12px 0' }}>
                 Geri
@@ -697,14 +778,10 @@ export default function SmartVideoPage() {
         {step === 'generating' && jobStatus && (
           <div className="s-card" style={{ padding: 24 }}>
             <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 16 }}>Video Uretiliyor...</div>
-
             {error && <button className="s-btn-ghost" style={{ marginBottom: 12 }} onClick={() => { setError(''); pollJob(jobStatus.id); }}>Tekrar dene</button>}
-
-            {/* Progress bar */}
             <div style={{ height: 6, borderRadius: 3, background: 'var(--bg-alt)', marginBottom: 16, overflow: 'hidden' }}>
               <div style={{ height: '100%', borderRadius: 3, background: 'var(--accent)', width: `${jobStatus.progress}%`, transition: 'width 0.5s ease' }} />
             </div>
-
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               {(jobStatus.steps || []).map((s, i) => (
                 <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: 6 }}>
@@ -718,7 +795,6 @@ export default function SmartVideoPage() {
                 </div>
               ))}
             </div>
-
             <div style={{ textAlign: 'center', marginTop: 12, fontSize: 11, color: 'var(--text-muted)' }}>
               {jobStatus.status === 'failed' ? `Hata: ${jobStatus.error}` : `%${jobStatus.progress ?? 0}`}
             </div>
