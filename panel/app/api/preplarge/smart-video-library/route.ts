@@ -35,11 +35,16 @@ export async function POST(req: NextRequest) {
     const tags = String(body.tags || '').trim().slice(0, 500);
     if (!name || !description) throw new Error('Video adı ve içerik açıklaması gerekli');
     // Verify the uploaded resource on Cloudinary; never trust client URLs/metadata.
-    const res = await fetch(`https://api.cloudinary.com/v1_1/${cloud}/resources/video/upload/${encodeURIComponent(id)}`, {
-      headers: { Authorization: 'Basic ' + Buffer.from(`${key}:${secret}`).toString('base64') }, signal: AbortSignal.timeout(20000),
+    const verifyUrl = `https://api.cloudinary.com/v1_1/${cloud}/resources/video/upload/${id}`;
+    const res = await fetch(verifyUrl, {
+      headers: { Authorization: 'Basic ' + Buffer.from(`${key}:${secret}`).toString('base64') }, signal: AbortSignal.timeout(30000),
     });
     const data = await res.json();
-    if (!res.ok || data.public_id !== id || !data.secure_url || !data.width || !data.height || !(data.duration > 0)) throw new Error('Cloudinary video doğrulanamadı');
+    if (!res.ok) throw new Error(`Cloudinary API ${res.status}: ${JSON.stringify(data.error || data)}`);
+    if (data.public_id !== id) throw new Error(`public_id uyuşmuyor: beklenen="${id}", dönen="${data.public_id}"`);
+    if (!data.secure_url) throw new Error('Cloudinary secure_url bulunamadı');
+    if (!data.width || !data.height) throw new Error(`Video boyutları eksik (${data.width}x${data.height}) — Cloudinary henüz işliyor olabilir, birkaç saniye sonra tekrar deneyin`);
+    if (!(data.duration > 0)) throw new Error(`Video süresi geçersiz (${data.duration}) — Cloudinary henüz işliyor olabilir`);
     const item: LibraryVideo = { id, name, description, tags, url: data.secure_url,
       thumbnailUrl: data.secure_url.replace(/\.[^/.]+$/, '.jpg'), duration: data.duration, width: data.width, height: data.height };
     await execute('INSERT INTO smart_video_assets (public_id, user_id, payload) VALUES (?, ?, ?) ON CONFLICT(public_id) DO UPDATE SET payload = excluded.payload WHERE user_id = excluded.user_id', [id, session.userId, JSON.stringify(item)]);

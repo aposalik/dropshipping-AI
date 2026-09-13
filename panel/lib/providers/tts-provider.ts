@@ -36,6 +36,65 @@ export const GOOGLE_TTS_VOICES: Record<string, { male: { name: string }; female:
   ar: { male: { name: 'ar-XA-Wavenet-B' }, female: { name: 'ar-XA-Wavenet-A' } },
 };
 
+export interface GoogleVoiceEntry {
+  id: string; name: string; gender: 'male' | 'female'; tier: 'chirp3-hd' | 'wavenet' | 'standard';
+}
+
+export const GOOGLE_TTS_VOICE_CATALOG: Record<string, GoogleVoiceEntry[]> = {
+  tr: [
+    // Chirp 3 HD (Premium) — Female
+    { id: 'tr-TR-Chirp3-HD-Achernar', name: 'Achernar', gender: 'female', tier: 'chirp3-hd' },
+    { id: 'tr-TR-Chirp3-HD-Aoede', name: 'Aoede', gender: 'female', tier: 'chirp3-hd' },
+    { id: 'tr-TR-Chirp3-HD-Autonoe', name: 'Autonoe', gender: 'female', tier: 'chirp3-hd' },
+    { id: 'tr-TR-Chirp3-HD-Callirrhoe', name: 'Callirrhoe', gender: 'female', tier: 'chirp3-hd' },
+    { id: 'tr-TR-Chirp3-HD-Despina', name: 'Despina', gender: 'female', tier: 'chirp3-hd' },
+    { id: 'tr-TR-Chirp3-HD-Erinome', name: 'Erinome', gender: 'female', tier: 'chirp3-hd' },
+    { id: 'tr-TR-Chirp3-HD-Gacrux', name: 'Gacrux', gender: 'female', tier: 'chirp3-hd' },
+    { id: 'tr-TR-Chirp3-HD-Kore', name: 'Kore', gender: 'female', tier: 'chirp3-hd' },
+    { id: 'tr-TR-Chirp3-HD-Laomedeia', name: 'Laomedeia', gender: 'female', tier: 'chirp3-hd' },
+    { id: 'tr-TR-Chirp3-HD-Leda', name: 'Leda', gender: 'female', tier: 'chirp3-hd' },
+    { id: 'tr-TR-Chirp3-HD-Pulcherrima', name: 'Pulcherrima', gender: 'female', tier: 'chirp3-hd' },
+    { id: 'tr-TR-Chirp3-HD-Sulafat', name: 'Sulafat', gender: 'female', tier: 'chirp3-hd' },
+    { id: 'tr-TR-Chirp3-HD-Vindemiatrix', name: 'Vindemiatrix', gender: 'female', tier: 'chirp3-hd' },
+    { id: 'tr-TR-Chirp3-HD-Zephyr', name: 'Zephyr', gender: 'female', tier: 'chirp3-hd' },
+    // Chirp 3 HD (Premium) — Male
+    { id: 'tr-TR-Chirp3-HD-Achird', name: 'Achird', gender: 'male', tier: 'chirp3-hd' },
+    { id: 'tr-TR-Chirp3-HD-Algenib', name: 'Algenib', gender: 'male', tier: 'chirp3-hd' },
+    { id: 'tr-TR-Chirp3-HD-Algieba', name: 'Algieba', gender: 'male', tier: 'chirp3-hd' },
+    { id: 'tr-TR-Chirp3-HD-Alnilam', name: 'Alnilam', gender: 'male', tier: 'chirp3-hd' },
+    { id: 'tr-TR-Chirp3-HD-Charon', name: 'Charon', gender: 'male', tier: 'chirp3-hd' },
+    { id: 'tr-TR-Chirp3-HD-Enceladus', name: 'Enceladus', gender: 'male', tier: 'chirp3-hd' },
+    { id: 'tr-TR-Chirp3-HD-Fenrir', name: 'Fenrir', gender: 'male', tier: 'chirp3-hd' },
+    { id: 'tr-TR-Chirp3-HD-Iapetus', name: 'Iapetus', gender: 'male', tier: 'chirp3-hd' },
+    { id: 'tr-TR-Chirp3-HD-Orus', name: 'Orus', gender: 'male', tier: 'chirp3-hd' },
+    { id: 'tr-TR-Chirp3-HD-Puck', name: 'Puck', gender: 'male', tier: 'chirp3-hd' },
+    { id: 'tr-TR-Chirp3-HD-Rasalgethi', name: 'Rasalgethi', gender: 'male', tier: 'chirp3-hd' },
+    { id: 'tr-TR-Chirp3-HD-Sadachbia', name: 'Sadachbia', gender: 'male', tier: 'chirp3-hd' },
+    { id: 'tr-TR-Chirp3-HD-Sadaltager', name: 'Sadaltager', gender: 'male', tier: 'chirp3-hd' },
+    { id: 'tr-TR-Chirp3-HD-Schedar', name: 'Schedar', gender: 'male', tier: 'chirp3-hd' },
+    { id: 'tr-TR-Chirp3-HD-Umbriel', name: 'Umbriel', gender: 'male', tier: 'chirp3-hd' },
+    { id: 'tr-TR-Chirp3-HD-Zubenelgenubi', name: 'Zubenelgenubi', gender: 'male', tier: 'chirp3-hd' },
+    // Wavenet
+    { id: 'tr-TR-Wavenet-A', name: 'Wavenet A', gender: 'female', tier: 'wavenet' },
+    { id: 'tr-TR-Wavenet-B', name: 'Wavenet B', gender: 'male', tier: 'wavenet' },
+    { id: 'tr-TR-Wavenet-C', name: 'Wavenet C', gender: 'female', tier: 'wavenet' },
+    { id: 'tr-TR-Wavenet-D', name: 'Wavenet D', gender: 'female', tier: 'wavenet' },
+    { id: 'tr-TR-Wavenet-E', name: 'Wavenet E', gender: 'male', tier: 'wavenet' },
+    // Standard
+    { id: 'tr-TR-Standard-A', name: 'Standard A', gender: 'female', tier: 'standard' },
+    { id: 'tr-TR-Standard-B', name: 'Standard B', gender: 'male', tier: 'standard' },
+    { id: 'tr-TR-Standard-C', name: 'Standard C', gender: 'female', tier: 'standard' },
+    { id: 'tr-TR-Standard-D', name: 'Standard D', gender: 'female', tier: 'standard' },
+    { id: 'tr-TR-Standard-E', name: 'Standard E', gender: 'male', tier: 'standard' },
+  ],
+  en: [
+    { id: 'en-US-Chirp3-HD-Achernar', name: 'Achernar', gender: 'female', tier: 'chirp3-hd' },
+    { id: 'en-US-Chirp3-HD-Achird', name: 'Achird', gender: 'male', tier: 'chirp3-hd' },
+    { id: 'en-US-Neural2-D', name: 'Neural2 D', gender: 'male', tier: 'wavenet' },
+    { id: 'en-US-Neural2-F', name: 'Neural2 F', gender: 'female', tier: 'wavenet' },
+  ],
+};
+
 export class GoogleTTSProvider implements TTSProvider {
   id = 'google-tts';
   name = 'Google Cloud TTS';

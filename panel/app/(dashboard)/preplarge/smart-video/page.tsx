@@ -125,8 +125,6 @@ export default function SmartVideoPage() {
   const [selectedAvatar, setSelectedAvatar] = useState('');
   const [avatarLoading, setAvatarLoading] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
-  const [avatarIdInput, setAvatarIdInput] = useState('');
-  const [savingAvatarId, setSavingAvatarId] = useState(false);
   const avatarInputRef = useRef<HTMLInputElement>(null);
 
   // Voice preview
@@ -204,8 +202,8 @@ export default function SmartVideoPage() {
   useEffect(() => {
     if (!settingsLoaded) return;
     let active = true;
-    setVoices([]);
-    fetch(`/api/preplarge/voice-preview?language=${language}&model=${ttsModel}`)
+    setVoices([]); setSelectedVoice('');
+    fetch(`/api/preplarge/voice-preview?language=${language}&model=${ttsModel}&provider=${ttsProvider}`)
       .then(r => r.json())
       .then(d => { if (active) { setVoices(d.voices || []); setVoiceError(d.error || ''); } })
       .catch(() => { if (active) { setVoices([]); setVoiceError('Ses listesi alinamadi'); } });
@@ -245,13 +243,34 @@ export default function SmartVideoPage() {
   const handleVoicePreview = useCallback(async (voiceId: string, previewUrl?: string) => {
     if (previewAudioRef.current) { previewAudioRef.current.pause(); previewAudioRef.current = null; }
     if (previewingVoice === voiceId) { setPreviewingVoice(''); return; }
-    setPreviewingVoice(voiceId);
-    const audio = new Audio(previewUrl || `/api/preplarge/voice-preview?voice_id=${encodeURIComponent(voiceId)}&language=${language}&model=${ttsModel}`);
-    previewAudioRef.current = audio;
-    audio.onended = () => setPreviewingVoice('');
-    audio.onerror = () => { setPreviewingVoice(''); setVoiceError('Ses ornegi oynatilamadi'); };
-    audio.play().catch(() => setPreviewingVoice(''));
-  }, [previewingVoice, language, ttsModel]);
+    setPreviewingVoice(voiceId); setVoiceError('');
+    try {
+      const url = previewUrl || `/api/preplarge/voice-preview?voice_id=${encodeURIComponent(voiceId)}&language=${language}&model=${ttsModel}&provider=${ttsProvider}`;
+      if (previewUrl) {
+        const audio = new Audio(previewUrl);
+        previewAudioRef.current = audio;
+        audio.onended = () => setPreviewingVoice('');
+        audio.onerror = () => { setPreviewingVoice(''); setVoiceError('Ses ornegi oynatilamadi'); };
+        audio.play().catch(() => setPreviewingVoice(''));
+        return;
+      }
+      const res = await fetch(url);
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
+        throw new Error(err.error || `Preview failed (${res.status})`);
+      }
+      const blob = await res.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      const audio = new Audio(blobUrl);
+      previewAudioRef.current = audio;
+      audio.onended = () => { setPreviewingVoice(''); URL.revokeObjectURL(blobUrl); };
+      audio.onerror = () => { setPreviewingVoice(''); URL.revokeObjectURL(blobUrl); setVoiceError('Ses ornegi oynatilamadi'); };
+      audio.play().catch(() => { setPreviewingVoice(''); URL.revokeObjectURL(blobUrl); });
+    } catch (e) {
+      setPreviewingVoice('');
+      setVoiceError(e instanceof Error ? e.message : 'Preview failed');
+    }
+  }, [previewingVoice, language, ttsModel, ttsProvider]);
 
   const handleAvatarUpload = useCallback(async (file: File) => {
     setUploadingAvatar(true);
@@ -271,7 +290,6 @@ export default function SmartVideoPage() {
       const newAvatar: AvatarItem = { url: upData.secure_url, publicId: upData.public_id, name: file.name };
       setAvatars(prev => [newAvatar, ...prev]);
       setSelectedAvatar(upData.secure_url);
-      setAvatarIdInput('');
     } catch (e: any) { setError(e.message); }
     finally { setUploadingAvatar(false); }
   }, []);
@@ -287,25 +305,6 @@ export default function SmartVideoPage() {
     } catch {}
   }, [avatars, selectedAvatar]);
 
-  const handleSaveAvatarId = useCallback(async (avatar: AvatarItem, avatarId: string) => {
-    if (!avatarId.trim()) return;
-    setSavingAvatarId(true);
-    try {
-      const res = await fetch('/api/preplarge/avatars', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'save_avatar_id', publicId: avatar.publicId, imageUrl: avatar.url, avatarId: avatarId.trim(), name: avatar.name }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Save failed');
-      setAvatars(prev => prev.map(a => a.publicId === avatar.publicId
-        ? { ...a, heygen: { status: 'completed', avatarId: avatarId.trim() } }
-        : a
-      ));
-      setAvatarIdInput('');
-    } catch (e: any) { setError(e.message); }
-    finally { setSavingAvatarId(false); }
-  }, []);
 
   const handleEstimate = useCallback(async () => {
     if (!prompt.trim()) return;
@@ -388,9 +387,7 @@ export default function SmartVideoPage() {
   // ── Computed ──────────────────────────────────────────────────────────────
 
   const filteredVoices = voices.filter(v => v.gender === voiceGender || v.gender === 'unknown');
-  const selectedAvatarItem = avatars.find(a => a.url === selectedAvatar);
-  const avatarHasId = selectedAvatarItem?.heygen?.status === 'completed';
-  const canGenerate = prompt.trim() && (!useAvatar || selectedAvatar) && (ttsProvider !== 'elevenlabs' || selectedVoice);
+  const canGenerate = prompt.trim() && (!useAvatar || selectedAvatar) && !!selectedVoice;
 
   if (!settingsLoaded) {
     return (
@@ -473,37 +470,66 @@ export default function SmartVideoPage() {
 
             <hr style={css.divider} />
 
-            {/* ── Voice selection (dropdown) ── */}
+            {/* ── Voice selection ── */}
             <div>
               <label style={css.label}>Seslendirme</label>
-              <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
-                {([['male', 'Erkek'], ['female', 'Kadin']] as const).map(([g, l]) => (
-                  <button key={g} onClick={() => { setVoiceGender(g); setSelectedVoice(''); }}
-                    className={voiceGender === g ? 's-btn-primary' : 's-btn-ghost'}
-                    style={{ fontSize: 11, padding: '4px 12px' }}>
-                    {l}
-                  </button>
-                ))}
-              </div>
-              <div style={css.row}>
-                <select value={selectedVoice} onChange={e => setSelectedVoice(e.target.value)}
-                  style={{ ...css.select, flex: 1 }}>
-                  <option value="">Ses secin...</option>
-                  {filteredVoices.map(v => (
-                    <option key={v.id} value={v.id}>
-                      {v.name} {v.description ? `(${v.description})` : ''} {v.accent ? `- ${v.accent}` : ''}
-                    </option>
-                  ))}
+              {/* Provider + Gender row */}
+              <div style={{ display: 'flex', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
+                <select value={ttsProvider} onChange={e => { setTtsProvider(e.target.value); setSelectedVoice(''); }}
+                  style={{ ...css.select, width: 'auto', flex: '0 0 auto', minWidth: 140 }}>
+                  <option value="elevenlabs">ElevenLabs</option>
+                  <option value="google-tts">Google TTS</option>
                 </select>
-                {selectedVoice && (
-                  <button onClick={() => {
-                    const v = voices.find(v => v.id === selectedVoice);
-                    handleVoicePreview(selectedVoice, v?.previewUrl);
-                  }} className="s-btn-ghost" style={{ fontSize: 11, padding: '6px 10px', whiteSpace: 'nowrap' }}>
-                    {previewingVoice === selectedVoice ? 'Durdur' : 'Dinle'}
-                  </button>
+                <div style={{ display: 'flex', gap: 4 }}>
+                  {([['male', 'Erkek'], ['female', 'Kadin']] as const).map(([g, l]) => (
+                    <button key={g} onClick={() => { setVoiceGender(g); setSelectedVoice(''); }}
+                      className={voiceGender === g ? 's-btn-primary' : 's-btn-ghost'}
+                      style={{ fontSize: 11, padding: '4px 12px' }}>
+                      {l}
+                    </button>
+                  ))}
+                </div>
+                {ttsProvider === 'elevenlabs' && (
+                  <select value={ttsModel} onChange={e => setTtsModel(e.target.value as typeof ttsModel)}
+                    style={{ ...css.select, width: 'auto', flex: '0 0 auto', minWidth: 120 }}>
+                    <option value="eleven_v3">v3 (ifadeli)</option>
+                    <option value="eleven_multilingual_v2">Multilingual v2</option>
+                  </select>
                 )}
               </div>
+              {/* Voice list */}
+              {filteredVoices.length === 0 && !voiceError ? (
+                <div style={{ ...css.hint, padding: '8px 0' }}>Sesler yukleniyor...</div>
+              ) : (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: 6, maxHeight: 280, overflowY: 'auto', padding: '4px 0' }}>
+                  {filteredVoices.map(v => {
+                    const isActive = selectedVoice === v.id;
+                    const isPreviewing = previewingVoice === v.id;
+                    return (
+                      <div key={v.id} onClick={() => setSelectedVoice(v.id)}
+                        style={{
+                          padding: '8px 10px', borderRadius: 8, cursor: 'pointer', transition: 'all 0.15s',
+                          border: isActive ? '2px solid var(--accent)' : '1px solid var(--border)',
+                          background: isActive ? 'var(--accent-light)' : 'var(--bg-alt)',
+                          display: 'flex', alignItems: 'center', gap: 8,
+                        }}>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ fontSize: 12, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{v.name}</div>
+                          <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>
+                            {v.accent}{v.description ? ` · ${v.description}` : ''}
+                            {v.languageEvidence === 'Topluluk sesi' && <span style={{ marginLeft: 4, fontSize: 9, padding: '1px 4px', borderRadius: 4, background: 'var(--accent)', color: '#fff' }}>Topluluk</span>}
+                          </div>
+                        </div>
+                        <button onClick={e => { e.stopPropagation(); handleVoicePreview(v.id, v.previewUrl); }}
+                          className="s-btn-ghost"
+                          style={{ fontSize: 10, padding: '3px 8px', whiteSpace: 'nowrap', flexShrink: 0 }}>
+                          {isPreviewing ? '■' : '▶'}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
               {voiceError && <div style={{ ...css.hint, color: '#ff9500' }}>{voiceError}</div>}
             </div>
 
@@ -524,102 +550,58 @@ export default function SmartVideoPage() {
               </span>
             </div>
 
-            {/* Avatar picker — always visible so uploads persist across refreshes */}
-            <div style={{ marginTop: 10, padding: 14, borderRadius: 8, border: '1px solid var(--border)' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-                <span style={{ fontSize: 13, fontWeight: 600 }}>Avatarlar</span>
-                <button onClick={() => avatarInputRef.current?.click()} disabled={uploadingAvatar}
-                  className="s-btn-ghost" style={{ fontSize: 11, padding: '4px 10px' }}>
-                  {uploadingAvatar ? 'Yukleniyor...' : '+ Yukle'}
-                </button>
-                <input ref={avatarInputRef} type="file" accept="image/*" style={{ display: 'none' }}
-                  onChange={e => { const f = e.target.files?.[0]; if (f) handleAvatarUpload(f); e.target.value = ''; }} />
+            {/* Avatar picker — only visible when avatar mode is on */}
+            {useAvatar && (
+              <div style={{ marginTop: 10, padding: 14, borderRadius: 8, border: '1px solid var(--border)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                  <span style={{ fontSize: 13, fontWeight: 600 }}>Avatarlar</span>
+                  <button onClick={() => avatarInputRef.current?.click()} disabled={uploadingAvatar}
+                    className="s-btn-ghost" style={{ fontSize: 11, padding: '4px 10px' }}>
+                    {uploadingAvatar ? 'Yukleniyor...' : '+ Yukle'}
+                  </button>
+                  <input ref={avatarInputRef} type="file" accept="image/*" style={{ display: 'none' }}
+                    onChange={e => { const f = e.target.files?.[0]; if (f) handleAvatarUpload(f); e.target.value = ''; }} />
+                </div>
+
+                {avatarError && (
+                  <div style={{ fontSize: 11, color: '#ff3b30', padding: '6px 0' }}>{avatarError}</div>
+                )}
+
+                {avatarLoading ? (
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)', textAlign: 'center', padding: 12 }}>Yukleniyor...</div>
+                ) : avatars.length === 0 && !avatarError ? (
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)', textAlign: 'center', padding: 12 }}>
+                    Henuz avatar yok. Fotograf yukleyin.
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                    {avatars.map(a => {
+                      const isSelected = selectedAvatar === a.url;
+                      return (
+                        <div key={a.publicId}
+                          onClick={() => setSelectedAvatar(a.url)}
+                          style={{
+                            cursor: 'pointer', textAlign: 'center', padding: 6, borderRadius: 10,
+                            border: isSelected ? '2px solid var(--accent)' : '2px solid var(--border)',
+                            background: isSelected ? 'var(--accent-light)' : 'transparent',
+                            transition: 'all 0.15s',
+                          }}>
+                          <div style={{ position: 'relative', width: 64, height: 64, borderRadius: 8, overflow: 'hidden' }}>
+                            <img src={a.url} alt={a.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                            <button onClick={e => { e.stopPropagation(); handleDeleteAvatar(a.publicId); }}
+                              style={{
+                                position: 'absolute', bottom: 1, right: 1, width: 16, height: 16, borderRadius: '50%',
+                                background: 'rgba(0,0,0,0.5)', color: '#fff', fontSize: 9, border: 'none', cursor: 'pointer',
+                                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                              }}>x</button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
-
-              {avatarError && (
-                <div style={{ fontSize: 11, color: '#ff3b30', padding: '6px 0' }}>{avatarError}</div>
-              )}
-
-              {avatarLoading ? (
-                <div style={{ fontSize: 12, color: 'var(--text-muted)', textAlign: 'center', padding: 12 }}>Yukleniyor...</div>
-              ) : avatars.length === 0 && !avatarError ? (
-                <div style={{ fontSize: 12, color: 'var(--text-muted)', textAlign: 'center', padding: 12 }}>
-                  Henuz avatar yok. Fotograf yukleyin.
-                </div>
-              ) : (
-                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                  {avatars.map(a => {
-                    const isSelected = selectedAvatar === a.url;
-                    const hasId = a.heygen?.status === 'completed' && a.heygen?.avatarId;
-                    return (
-                      <div key={a.publicId}
-                        onClick={() => { setSelectedAvatar(a.url); setAvatarIdInput(a.heygen?.avatarId || ''); }}
-                        style={{
-                          cursor: 'pointer', textAlign: 'center', padding: 6, borderRadius: 10,
-                          border: isSelected ? '2px solid var(--accent)' : '2px solid var(--border)',
-                          background: isSelected ? 'var(--accent-light)' : 'transparent',
-                          transition: 'all 0.15s',
-                        }}>
-                        <div style={{ position: 'relative', width: 64, height: 64, borderRadius: 8, overflow: 'hidden' }}>
-                          <img src={a.url} alt={a.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                          <button onClick={e => { e.stopPropagation(); handleDeleteAvatar(a.publicId); }}
-                            style={{
-                              position: 'absolute', bottom: 1, right: 1, width: 16, height: 16, borderRadius: '50%',
-                              background: 'rgba(0,0,0,0.5)', color: '#fff', fontSize: 9, border: 'none', cursor: 'pointer',
-                              display: 'flex', alignItems: 'center', justifyContent: 'center',
-                            }}>x</button>
-                        </div>
-                        <div style={{
-                          marginTop: 4, fontSize: 9, fontWeight: 600, padding: '2px 6px', borderRadius: 4,
-                          background: hasId ? 'rgba(52,199,89,0.15)' : 'rgba(255,149,0,0.15)',
-                          color: hasId ? '#34c759' : '#ff9500',
-                        }}>
-                          {hasId ? 'Avatar III' : 'ID Yok'}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-
-              {/* HeyGen Avatar ID input for selected avatar */}
-              {selectedAvatarItem && useAvatar && (
-                <div style={{ marginTop: 12, padding: 10, borderRadius: 6, background: 'var(--bg-alt)' }}>
-                  <label style={css.label}>
-                    HeyGen Avatar ID
-                    {avatarHasId && (
-                      <span style={{ color: '#34c759', marginLeft: 6, fontWeight: 600 }}>
-                        Kayitli: {selectedAvatarItem.heygen?.avatarId}
-                      </span>
-                    )}
-                  </label>
-                  <div style={css.row}>
-                    <input
-                      value={avatarIdInput}
-                      onChange={e => setAvatarIdInput(e.target.value)}
-                      placeholder={avatarHasId ? 'Yeni ID ile degistir...' : 'heygen.com\'dan aldiginiz Avatar ID'}
-                      style={{ ...css.input, flex: 1, fontFamily: 'monospace', fontSize: 12 }}
-                    />
-                    <button onClick={() => handleSaveAvatarId(selectedAvatarItem, avatarIdInput)}
-                      disabled={savingAvatarId || !avatarIdInput.trim()}
-                      className="s-btn-primary"
-                      style={{ fontSize: 11, padding: '6px 14px', whiteSpace: 'nowrap' }}>
-                      {savingAvatarId ? '...' : 'Kaydet'}
-                    </button>
-                  </div>
-                  <div style={css.hint}>
-                    heygen.com &rarr; Photo Avatars &rarr; Create &rarr; ID&apos;yi kopyalayip buraya yapisirin.
-                    {!avatarHasId && ' ID girilmezse Talking Photo modu kullanilir (daha dusuk kalite).'}
-                  </div>
-                </div>
-              )}
-
-              {!useAvatar && avatars.length > 0 && (
-                <div style={{ ...css.hint, marginTop: 8 }}>
-                  Avatar modunu acarak bu fotograflari videoda sunucu olarak kullanabilirsiniz.
-                </div>
-              )}
-            </div>
+            )}
 
             <hr style={css.divider} />
 
@@ -629,28 +611,12 @@ export default function SmartVideoPage() {
                 Gelismis Ayarlar
               </summary>
               <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <div style={css.row}>
-                  <div style={{ flex: 1 }}>
-                    <label style={css.label}>TTS Saglayici</label>
-                    <select value={ttsProvider} onChange={e => setTtsProvider(e.target.value)} style={css.select}>
-                      <option value="elevenlabs">ElevenLabs</option>
-                      <option value="google-tts">Google TTS</option>
-                    </select>
-                  </div>
-                  {ttsProvider === 'elevenlabs' && (
-                    <div style={{ flex: 1 }}>
-                      <label style={css.label}>Model</label>
-                      <select value={ttsModel} onChange={e => setTtsModel(e.target.value as typeof ttsModel)} style={css.select}>
-                        <option value="eleven_v3">v3 (ifadeli)</option>
-                        <option value="eleven_multilingual_v2">Multilingual v2</option>
-                      </select>
-                    </div>
-                  )}
-                </div>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
-                  <input type="checkbox" checked={enhanceVoice} onChange={e => setEnhanceVoice(e.target.checked)} />
-                  AI ses iyilestirme
-                </label>
+                {ttsProvider === 'elevenlabs' && (
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
+                    <input type="checkbox" checked={enhanceVoice} onChange={e => setEnhanceVoice(e.target.checked)} />
+                    AI ses iyilestirme
+                  </label>
+                )}
                 <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
                   <input type="checkbox" checked={subtitles} onChange={e => setSubtitles(e.target.checked)} />
                   Altyazi ekle
