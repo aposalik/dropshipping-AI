@@ -80,6 +80,9 @@ export async function POST(req: NextRequest) {
     if (body.action === 'poll') {
       return handlePoll(body);
     }
+    if (body.action === 'save_avatar_id') {
+      return handleSaveAvatarId(body);
+    }
 
     return NextResponse.json({ error: 'Unknown action' }, { status: 400 });
   }
@@ -230,6 +233,29 @@ async function handlePoll(body: any) {
   } catch (e: any) {
     return NextResponse.json({ error: e.message }, { status: 500 });
   }
+}
+
+// Save a manually-obtained HeyGen avatar ID (user creates avatar on heygen.com, pastes ID here)
+async function handleSaveAvatarId(body: any) {
+  const { publicId, imageUrl, avatarId, name } = body;
+  if (!publicId || !imageUrl || !avatarId) {
+    return NextResponse.json({ error: 'publicId, imageUrl, and avatarId required' }, { status: 400 });
+  }
+
+  const existing = await execute('SELECT id FROM heygen_avatars WHERE cloudinary_id = ?', [publicId]);
+  if (existing.rows.length > 0) {
+    await execute(
+      `UPDATE heygen_avatars SET heygen_avatar_id = ?, status = 'completed', error = NULL, updated_at = datetime('now') WHERE cloudinary_id = ?`,
+      [avatarId.trim(), publicId]
+    );
+  } else {
+    await execute(
+      `INSERT INTO heygen_avatars (cloudinary_id, image_url, name, heygen_avatar_id, status) VALUES (?, ?, ?, ?, 'completed')`,
+      [publicId, imageUrl, name || '', avatarId.trim()]
+    );
+  }
+
+  return NextResponse.json({ status: 'completed', avatarId: avatarId.trim() });
 }
 
 // DELETE /api/preplarge/avatars?publicId=xxx
