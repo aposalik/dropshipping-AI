@@ -437,46 +437,34 @@ export default function SmartVideoPage() {
               </div>
             </div>
 
-            {/* ElevenLabs voice picker with preview */}
+            {/* ElevenLabs voice picker — compact dropdown + preview */}
             {ttsProvider === 'elevenlabs' && voices.length > 0 && (
-              <div style={{ marginTop: 12, padding: 16, borderRadius: 8, background: 'var(--bg-alt)', border: '1px solid var(--border)' }}>
-                <label style={{ fontSize: 13, fontWeight: 600, marginBottom: 10, display: 'block' }}>
-                  Ses Seç (ElevenLabs)
-                </label>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div style={{ marginTop: 12, display: 'flex', gap: 8, alignItems: 'center' }}>
+                <select
+                  value={selectedVoice}
+                  onChange={e => setSelectedVoice(e.target.value)}
+                  style={{
+                    flex: 1, padding: 8, fontSize: 13, borderRadius: 6,
+                    background: 'var(--bg-alt)', border: '1px solid var(--border)', color: 'var(--text)',
+                  }}
+                >
+                  <option value="">Varsayılan ses</option>
                   {voices
                     .filter(v => v.gender === voiceGender)
                     .map(v => (
-                    <div
-                      key={v.id}
-                      onClick={() => setSelectedVoice(v.id)}
-                      style={{
-                        display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px',
-                        borderRadius: 8, cursor: 'pointer',
-                        background: selectedVoice === v.id ? 'rgba(140,180,61,0.12)' : 'transparent',
-                        border: selectedVoice === v.id ? '1px solid var(--accent)' : '1px solid transparent',
-                      }}
-                    >
-                      <div style={{ flex: 1 }}>
-                        <span style={{ fontSize: 13, fontWeight: 600 }}>{v.name}</span>
-                        <span style={{ fontSize: 11, color: 'var(--text-muted)', marginLeft: 8 }}>
-                          {v.accent} · {v.description}
-                        </span>
-                      </div>
-                      <button
-                        onClick={e => { e.stopPropagation(); handleVoicePreview(v.id); }}
-                        className="s-btn-ghost"
-                        style={{ fontSize: 11, padding: '4px 10px', minWidth: 60 }}
-                      >
-                        {previewingVoice === v.id ? '⏹ Durdur' : '▶ Dinle'}
-                      </button>
-                    </div>
-                  ))}
-                </div>
-                {!voices.some(v => v.gender === voiceGender) && (
-                  <div style={{ fontSize: 12, color: 'var(--text-muted)', textAlign: 'center', padding: 8 }}>
-                    Bu cinsiyet için ses bulunamadı.
-                  </div>
+                      <option key={v.id} value={v.id}>
+                        {v.name} — {v.description} ({v.accent})
+                      </option>
+                    ))}
+                </select>
+                {selectedVoice && (
+                  <button
+                    onClick={() => handleVoicePreview(selectedVoice)}
+                    className="s-btn-ghost"
+                    style={{ fontSize: 12, padding: '8px 12px', whiteSpace: 'nowrap' }}
+                  >
+                    {previewingVoice === selectedVoice ? '⏹' : '▶'} Dinle
+                  </button>
                 )}
               </div>
             )}
@@ -624,7 +612,7 @@ export default function SmartVideoPage() {
               </div>
             </div>
 
-            {/* Scene plan preview */}
+            {/* Scene plan editor */}
             <div className="s-card" style={{ padding: 20, marginBottom: 16 }}>
               <h3 style={{ fontSize: 14, fontWeight: 700, marginBottom: 12 }}>
                 Sahne Planı ({estimate.scenePlan.scenes.length} sahne, {estimate.scenePlan.totalDuration}sn)
@@ -637,16 +625,35 @@ export default function SmartVideoPage() {
                     <div
                       key={scene.id || i}
                       style={{
-                        display: 'flex', alignItems: 'center', gap: 12, padding: 12,
-                        borderRadius: 8, background: 'var(--bg-alt)',
+                        padding: 12, borderRadius: 8, background: 'var(--bg-alt)',
+                        border: '1px solid var(--border)',
                       }}
                     >
-                      <span style={{ fontSize: 20 }}>{typeInfo.emoji}</span>
-                      <div style={{ flex: 1 }}>
-                        <div style={{ fontSize: 13, fontWeight: 600 }}>{scene.label}</div>
-                        <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{scene.narration}</div>
-                      </div>
-                      <div style={{ textAlign: 'right' }}>
+                      {/* Row 1: Type toggle + label + reorder + delete */}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+                        <span style={{ fontSize: 16 }}>{typeInfo.emoji}</span>
+
+                        {/* Type toggle: stock ↔ avatar */}
+                        {useAvatar && (
+                          <button
+                            onClick={() => {
+                              const newScenes = [...estimate.scenePlan.scenes];
+                              newScenes[i] = {
+                                ...newScenes[i],
+                                type: scene.type === 'avatar' ? 'stock' : 'avatar',
+                              };
+                              setEstimate({
+                                ...estimate,
+                                scenePlan: { ...estimate.scenePlan, scenes: newScenes },
+                              });
+                            }}
+                            className="s-btn-ghost"
+                            style={{ fontSize: 10, padding: '2px 8px' }}
+                          >
+                            {scene.type === 'avatar' ? '→ Stok' : '→ Avatar'}
+                          </button>
+                        )}
+
                         <span style={{
                           fontSize: 10, padding: '2px 8px', borderRadius: 12,
                           background: scene.type === 'stock' || scene.type === 'graphic'
@@ -654,12 +661,64 @@ export default function SmartVideoPage() {
                           color: scene.type === 'stock' || scene.type === 'graphic'
                             ? '#34c759' : '#ff9500',
                         }}>
-                          {typeInfo.label} • {typeInfo.cost}
+                          {typeInfo.label}
                         </span>
-                        <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 4 }}>
-                          {scene.duration}sn • {scene.transition}
-                        </div>
+
+                        <div style={{ flex: 1 }} />
+
+                        {/* Reorder buttons */}
+                        <button
+                          disabled={i === 0}
+                          onClick={() => {
+                            const newScenes = [...estimate.scenePlan.scenes];
+                            [newScenes[i - 1], newScenes[i]] = [newScenes[i], newScenes[i - 1]];
+                            setEstimate({ ...estimate, scenePlan: { ...estimate.scenePlan, scenes: newScenes } });
+                          }}
+                          className="s-btn-ghost"
+                          style={{ fontSize: 10, padding: '2px 6px', opacity: i === 0 ? 0.3 : 1 }}
+                        >↑</button>
+                        <button
+                          disabled={i === estimate.scenePlan.scenes.length - 1}
+                          onClick={() => {
+                            const newScenes = [...estimate.scenePlan.scenes];
+                            [newScenes[i], newScenes[i + 1]] = [newScenes[i + 1], newScenes[i]];
+                            setEstimate({ ...estimate, scenePlan: { ...estimate.scenePlan, scenes: newScenes } });
+                          }}
+                          className="s-btn-ghost"
+                          style={{ fontSize: 10, padding: '2px 6px', opacity: i === estimate.scenePlan.scenes.length - 1 ? 0.3 : 1 }}
+                        >↓</button>
+
+                        {/* Delete scene */}
+                        {estimate.scenePlan.scenes.length > 1 && (
+                          <button
+                            onClick={() => {
+                              const newScenes = estimate.scenePlan.scenes.filter((_, idx) => idx !== i);
+                              const totalDuration = newScenes.reduce((s, sc) => s + sc.duration, 0);
+                              setEstimate({ ...estimate, scenePlan: { ...estimate.scenePlan, scenes: newScenes, totalDuration } });
+                            }}
+                            className="s-btn-ghost"
+                            style={{ fontSize: 10, padding: '2px 6px', color: '#ff3b30' }}
+                          >✕</button>
+                        )}
+
+                        <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>{scene.duration}sn</span>
                       </div>
+
+                      {/* Row 2: Editable narration */}
+                      <textarea
+                        value={scene.narration}
+                        onChange={e => {
+                          const newScenes = [...estimate.scenePlan.scenes];
+                          newScenes[i] = { ...newScenes[i], narration: e.target.value };
+                          setEstimate({ ...estimate, scenePlan: { ...estimate.scenePlan, scenes: newScenes } });
+                        }}
+                        rows={2}
+                        style={{
+                          width: '100%', padding: 8, fontSize: 12, borderRadius: 6,
+                          background: 'var(--bg)', border: '1px solid var(--border)',
+                          color: 'var(--text)', resize: 'vertical',
+                        }}
+                      />
                     </div>
                   );
                 })}
@@ -737,14 +796,26 @@ export default function SmartVideoPage() {
                   style={{ maxWidth: '100%', maxHeight: 500, borderRadius: 12 }}
                 />
                 <div style={{ display: 'flex', gap: 12, justifyContent: 'center', marginTop: 20 }}>
-                  <a
-                    href={jobStatus.videoUrl}
-                    download
+                  <button
+                    onClick={async () => {
+                      try {
+                        const res = await fetch(jobStatus.videoUrl!);
+                        const blob = await res.blob();
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = `smart-video-${Date.now()}.mp4`;
+                        document.body.appendChild(a);
+                        a.click();
+                        document.body.removeChild(a);
+                        URL.revokeObjectURL(url);
+                      } catch { window.open(jobStatus.videoUrl!, '_blank'); }
+                    }}
                     className="s-btn-ghost"
                     style={{ padding: '12px 24px' }}
                   >
                     Videoyu İndir
-                  </a>
+                  </button>
                   <button
                     onClick={() => { setStep('input'); setEstimate(null); setJobStatus(null); }}
                     className="s-btn-primary"

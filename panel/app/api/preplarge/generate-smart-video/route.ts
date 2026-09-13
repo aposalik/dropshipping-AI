@@ -259,16 +259,18 @@ async function runPipeline(
   job.progress = 30;
   await saveJob(job);
 
-  // Step 2: Generate TTS (with fallback: Google → ElevenLabs)
+  // Step 2: Generate TTS
+  // Avatar mode: per-scene TTS (each clip gets its own audio)
+  // Non-avatar mode: single continuous TTS (overlaid on the whole video)
   job.status = 'generating_tts';
   job.steps.push({ step: 'generate_tts', status: 'running' });
   await saveJob(job);
 
   let ttsResult: { audioBase64: string; wordTimings: any[]; totalDurationMs: number } | null = null;
+  const perSceneAudio = new Map<string, Buffer>();
   const narrations = scenes.map(s => s.narration).filter(Boolean);
 
   if (narrations.length > 0) {
-    const fullText = narrations.join(' ');
     const providersToTry = [opts.ttsProvider];
     if (opts.ttsProvider === 'google-tts' && settings['elevenlabs_api_key']) {
       providersToTry.push('elevenlabs');
@@ -276,29 +278,61 @@ async function runPipeline(
       providersToTry.push('google-tts');
     }
 
-    for (const providerId of providersToTry) {
-      try {
-        const provider = createTTSProvider(providerId, settings);
-        const result = await provider.generateSpeech(fullText, {
-          language: opts.language,
-          voiceGender: opts.voiceGender as 'male' | 'female',
-          voice: opts.voiceId,
-        });
+    const ttsOpts = {
+      language: opts.language,
+      voiceGender: opts.voiceGender as 'male' | 'female',
+      voice: opts.voiceId,
+    };
 
-        ttsResult = {
-          audioBase64: result.audio.toString('base64'),
-          wordTimings: result.wordTimings,
-          totalDurationMs: result.durationMs,
-        };
+    if (opts.useAvatar) {
+      // Per-scene TTS: generate audio for each non-avatar scene individually
+      // Avatar scenes get their own TTS in Step 3 (sent to HeyGen for lip sync)
+      let totalChars = 0;
+      let ttsProviderId = opts.ttsProvider;
 
-        const usedFallback = providerId !== opts.ttsProvider;
-        job.steps[job.steps.length - 1].status = 'done';
-        job.steps[job.steps.length - 1].detail = `${fullText.length} chars, ${Math.round(result.durationMs / 1000)}s via ${providerId}${usedFallback ? ' (fallback)' : ''}`;
-        break;
-      } catch (e: any) {
-        if (providerId === providersToTry[providersToTry.length - 1]) {
-          job.steps[job.steps.length - 1].status = 'failed';
-          job.steps[job.steps.length - 1].detail = e.message;
+      for (const scene of scenes) {
+        if (scene.type === 'avatar' || !scene.narration?.trim()) continue;
+        for (const providerId of providersToTry) {
+          try {
+            const provider = createTTSProvider(providerId, settings);
+            const result = await provider.generateSpeech(scene.narration, ttsOpts);
+            perSceneAudio.set(scene.id, result.audio);
+            totalChars += scene.narration.length;
+            ttsProviderId = providerId;
+            break;
+          } catch (e: any) {
+            if (providerId === providersToTry[providersToTry.length - 1]) {
+              console.error(`[smart-video] Per-scene TTS failed for ${scene.id}:`, e.message);
+            }
+          }
+        }
+      }
+
+      job.steps[job.steps.length - 1].status = 'done';
+      job.steps[job.steps.length - 1].detail = `${totalChars} chars, ${perSceneAudio.size} scenes via ${ttsProviderId}`;
+    } else {
+      // Single continuous TTS for all narrations
+      const fullText = narrations.join(' ');
+      for (const providerId of providersToTry) {
+        try {
+          const provider = createTTSProvider(providerId, settings);
+          const result = await provider.generateSpeech(fullText, ttsOpts);
+
+          ttsResult = {
+            audioBase64: result.audio.toString('base64'),
+            wordTimings: result.wordTimings,
+            totalDurationMs: result.durationMs,
+          };
+
+          const usedFallback = providerId !== opts.ttsProvider;
+          job.steps[job.steps.length - 1].status = 'done';
+          job.steps[job.steps.length - 1].detail = `${fullText.length} chars, ${Math.round(result.durationMs / 1000)}s via ${providerId}${usedFallback ? ' (fallback)' : ''}`;
+          break;
+        } catch (e: any) {
+          if (providerId === providersToTry[providersToTry.length - 1]) {
+            job.steps[job.steps.length - 1].status = 'failed';
+            job.steps[job.steps.length - 1].detail = e.message;
+          }
         }
       }
     }
@@ -447,7 +481,20 @@ async function runPipeline(
         const scaleFilter = `scale=${vWidth}:${vHeight}:force_original_aspect_ratio=increase,crop=${vWidth}:${vHeight},setsar=1`;
         const isAvatarClip = scene.type === 'avatar' && hasAvatarAudio;
 
-        if (isImage) {
+        if (isImage && perSceneAudio.has(scene.id)) {
+          const sceneAudioPath = join(workDir, `scene-audio-${i}.mp3`);
+          await writeFile(sceneAudioPath, perSceneAudio.get(scene.id)!);
+          execFileSync(ffmpegBin, [
+            '-y', '-loop', '1', '-i', rawPath,
+            '-i', sceneAudioPath,
+            '-t', String(scene.duration),
+            '-vf', scaleFilter,
+            '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
+            '-c:a', 'aac', '-b:a', '128k',
+            '-map', '0:v:0', '-map', '1:a:0',
+            '-r', '30', '-shortest', clipPath,
+          ], { timeout: 30_000 });
+        } else if (isImage) {
           execFileSync(ffmpegBin, [
             '-y', '-loop', '1', '-i', rawPath,
             '-f', 'lavfi', '-i', `anullsrc=r=44100:cl=mono`,
@@ -467,8 +514,22 @@ async function runPipeline(
             '-c:a', 'aac', '-b:a', '128k',
             '-r', '30', clipPath,
           ], { timeout: 30_000 });
+        } else if (perSceneAudio.has(scene.id)) {
+          // Stock clip with per-scene narration audio
+          const sceneAudioPath = join(workDir, `scene-audio-${i}.mp3`);
+          await writeFile(sceneAudioPath, perSceneAudio.get(scene.id)!);
+          execFileSync(ffmpegBin, [
+            '-y', '-i', rawPath,
+            '-i', sceneAudioPath,
+            '-t', String(scene.duration),
+            '-vf', scaleFilter,
+            '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
+            '-c:a', 'aac', '-b:a', '128k',
+            '-map', '0:v:0', '-map', '1:a:0',
+            '-r', '30', '-shortest', clipPath,
+          ], { timeout: 30_000 });
         } else {
-          // Stock clip: add silent audio track for consistent concat
+          // Stock clip without narration: add silent audio for consistent concat
           execFileSync(ffmpegBin, [
             '-y', '-i', rawPath,
             '-f', 'lavfi', '-i', `anullsrc=r=44100:cl=mono`,
