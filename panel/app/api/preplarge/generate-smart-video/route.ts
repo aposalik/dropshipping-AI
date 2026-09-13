@@ -361,11 +361,15 @@ async function runPipeline(
     if (avatarProvider && avatarScenes.length > 0) {
       let generated = 0;
       let fallbacks = 0;
+      let lastError = '';
       const aspect = opts.format === '9:16' ? '9:16' as const : '16:9' as const;
 
       for (const scene of avatarScenes) {
         try {
           if (!scene.narration?.trim()) throw new Error('No narration for avatar scene');
+
+          job.steps[job.steps.length - 1].detail = `[${scene.id}] TTS üretiliyor...`;
+          await saveJob(job);
 
           const avatarTtsProviderId = isGoogleVoice
             ? 'google-tts'
@@ -377,7 +381,13 @@ async function runPipeline(
             voice: avatarTtsVoice,
           });
 
+          job.steps[job.steps.length - 1].detail = `[${scene.id}] Ses Cloudinary'ye yükleniyor...`;
+          await saveJob(job);
+
           const audioUrl = await uploadAudioToCloudinary(settings, sceneTts.audio);
+
+          job.steps[job.steps.length - 1].detail = `[${scene.id}] HeyGen'e gönderiliyor...`;
+          await saveJob(job);
 
           const submitRes = await avatarProvider.generateTalkingPhoto(
             opts.avatarUrl,
@@ -385,12 +395,17 @@ async function runPipeline(
             aspect,
           );
 
-          let status = 'processing';
+          job.steps[job.steps.length - 1].detail = `[${scene.id}] HeyGen işliyor (video: ${submitRes.videoId})...`;
+          await saveJob(job);
+
+          let pollStatus = 'processing';
           let attempts = 0;
-          while (status !== 'completed' && status !== 'failed' && attempts < 12) {
+          let pollError = '';
+          while (pollStatus !== 'completed' && pollStatus !== 'failed' && attempts < 12) {
             await new Promise(r => setTimeout(r, 8000));
             const poll = await avatarProvider.pollTalkingPhoto(submitRes.videoId);
-            status = poll.status;
+            pollStatus = poll.status;
+            pollError = poll.error || '';
             if (poll.videoUrl) {
               scene.mediaUrl = poll.videoUrl;
               generated++;
@@ -399,8 +414,10 @@ async function runPipeline(
             attempts++;
           }
 
-          if (!scene.mediaUrl || scene.mediaUrl === '') throw new Error('Avatar generation timed out');
+          if (pollStatus === 'failed') throw new Error(`HeyGen failed: ${pollError || 'unknown reason'}`);
+          if (!scene.mediaUrl || scene.mediaUrl === '') throw new Error('Avatar generation timed out (96s)');
         } catch (e: any) {
+          lastError = e.message;
           console.error(`[avatar] Scene ${scene.id} failed:`, e.message);
           scene.type = 'stock' as any;
           fallbacks++;
@@ -446,7 +463,7 @@ async function runPipeline(
       }
 
       job.steps[job.steps.length - 1].status = 'done';
-      job.steps[job.steps.length - 1].detail = `${generated} avatar clips${fallbacks > 0 ? `, ${fallbacks} fell back to stock` : ''}`;
+      job.steps[job.steps.length - 1].detail = `${generated} avatar clips${fallbacks > 0 ? `, ${fallbacks} fell back to stock${lastError ? ` (${lastError})` : ''}` : ''}`;
     } else {
       job.steps[job.steps.length - 1].status = 'skipped';
       job.steps[job.steps.length - 1].detail = avatarProvider ? 'No avatar scenes in plan' : 'HeyGen API key not configured';
