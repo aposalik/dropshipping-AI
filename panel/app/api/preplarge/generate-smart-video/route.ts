@@ -481,6 +481,11 @@ async function runPipeline(
         const scaleFilter = `scale=${vWidth}:${vHeight}:force_original_aspect_ratio=increase,crop=${vWidth}:${vHeight},setsar=1`;
         const isAvatarClip = scene.type === 'avatar' && hasAvatarAudio;
 
+        // Uniform audio format for ALL clips: stereo 44100Hz AAC 128k
+        // This is CRITICAL — concat demuxer requires identical codec params
+        // or audio gets garbled/overlapped between clips.
+        const audioNorm = 'aresample=44100,aformat=channel_layouts=stereo';
+
         if (isImage && perSceneAudio.has(scene.id)) {
           const sceneAudioPath = join(workDir, `scene-audio-${i}.mp3`);
           await writeFile(sceneAudioPath, perSceneAudio.get(scene.id)!);
@@ -488,55 +493,52 @@ async function runPipeline(
             '-y', '-loop', '1', '-i', rawPath,
             '-i', sceneAudioPath,
             '-t', String(scene.duration),
-            '-vf', scaleFilter,
+            '-vf', scaleFilter, '-af', audioNorm,
             '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
-            '-c:a', 'aac', '-b:a', '128k',
+            '-c:a', 'aac', '-ar', '44100', '-ac', '2', '-b:a', '128k',
             '-map', '0:v:0', '-map', '1:a:0',
             '-r', '30', '-shortest', clipPath,
           ], { timeout: 30_000 });
         } else if (isImage) {
           execFileSync(ffmpegBin, [
             '-y', '-loop', '1', '-i', rawPath,
-            '-f', 'lavfi', '-i', `anullsrc=r=44100:cl=mono`,
+            '-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=stereo',
             '-t', String(scene.duration),
             '-vf', scaleFilter,
             '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
-            '-c:a', 'aac', '-b:a', '64k',
+            '-c:a', 'aac', '-ar', '44100', '-ac', '2', '-b:a', '128k',
             '-r', '30', '-shortest', clipPath,
           ], { timeout: 30_000 });
         } else if (isAvatarClip) {
-          // Avatar clip: KEEP HeyGen's baked-in audio (lip-synced)
           execFileSync(ffmpegBin, [
             '-y', '-i', rawPath,
             '-t', String(scene.duration),
-            '-vf', scaleFilter,
+            '-vf', scaleFilter, '-af', audioNorm,
             '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
-            '-c:a', 'aac', '-b:a', '128k',
+            '-c:a', 'aac', '-ar', '44100', '-ac', '2', '-b:a', '128k',
             '-r', '30', clipPath,
           ], { timeout: 30_000 });
         } else if (perSceneAudio.has(scene.id)) {
-          // Stock clip with per-scene narration audio
           const sceneAudioPath = join(workDir, `scene-audio-${i}.mp3`);
           await writeFile(sceneAudioPath, perSceneAudio.get(scene.id)!);
           execFileSync(ffmpegBin, [
             '-y', '-i', rawPath,
             '-i', sceneAudioPath,
             '-t', String(scene.duration),
-            '-vf', scaleFilter,
+            '-vf', scaleFilter, '-af', audioNorm,
             '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
-            '-c:a', 'aac', '-b:a', '128k',
+            '-c:a', 'aac', '-ar', '44100', '-ac', '2', '-b:a', '128k',
             '-map', '0:v:0', '-map', '1:a:0',
             '-r', '30', '-shortest', clipPath,
           ], { timeout: 30_000 });
         } else {
-          // Stock clip without narration: add silent audio for consistent concat
           execFileSync(ffmpegBin, [
             '-y', '-i', rawPath,
-            '-f', 'lavfi', '-i', `anullsrc=r=44100:cl=mono`,
+            '-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=stereo',
             '-t', String(scene.duration),
             '-vf', scaleFilter,
             '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
-            '-c:a', 'aac', '-b:a', '64k',
+            '-c:a', 'aac', '-ar', '44100', '-ac', '2', '-b:a', '128k',
             '-r', '30', '-shortest', clipPath,
           ], { timeout: 30_000 });
         }
@@ -559,9 +561,7 @@ async function runPipeline(
     const concatPath = join(workDir, 'concat.mp4');
     execFileSync(ffmpegBin, [
       '-y', '-f', 'concat', '-safe', '0', '-i', concatFile,
-      '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23',
-      '-pix_fmt', 'yuv420p',
-      '-c:a', 'aac', '-b:a', '128k',
+      '-c', 'copy',
       concatPath,
     ], { timeout: 120_000 });
 
