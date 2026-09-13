@@ -150,7 +150,7 @@ export class HeyGenProvider implements AvatarProvider {
     };
 
     if (options.audioUrl) {
-      body.audio = { type: 'url', url: options.audioUrl };
+      body.audio_url = options.audioUrl;
     } else if (options.script && options.voiceId) {
       body.script = options.script;
       body.voice_id = options.voiceId;
