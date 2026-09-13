@@ -1,6 +1,6 @@
 export interface StockResult {
   id: string;
-  provider: 'pexels' | 'pixabay';
+  provider: 'pexels' | 'pixabay' | 'coverr';
   type: 'video' | 'image';
   url: string;
   previewUrl: string;

@@ -110,16 +110,28 @@ export default function SmartVideoPage() {
   const [jobStatus, setJobStatus] = useState<JobStatus | null>(null);
   const [error, setError] = useState('');
 
-  // Load ElevenLabs voices
+  // Load voices (ElevenLabs + Google TTS native Turkish)
   useEffect(() => {
-    if (ttsProvider !== 'elevenlabs') { setVoices([]); return; }
-    fetch('/api/preplarge/voice-preview')
-      .then(r => r.json())
-      .then(d => {
-        if (d.voices) setVoices(d.voices);
-      })
-      .catch(() => {});
-  }, [ttsProvider]);
+    const googleTurkishVoices: VoiceOption[] = [
+      { id: 'google:tr-TR-Neural2-B', name: 'Mehmet', gender: 'male', accent: 'Türkçe Ana Dil', description: 'Doğal, profesyonel' },
+      { id: 'google:tr-TR-Neural2-C', name: 'Ayşe', gender: 'female', accent: 'Türkçe Ana Dil', description: 'Doğal, sıcak' },
+      { id: 'google:tr-TR-Neural2-D', name: 'Ali', gender: 'male', accent: 'Türkçe Ana Dil', description: 'Genç, enerjik' },
+      { id: 'google:tr-TR-Neural2-E', name: 'Elif', gender: 'female', accent: 'Türkçe Ana Dil', description: 'Canlı, samimi' },
+    ];
+    if (ttsProvider === 'elevenlabs') {
+      fetch('/api/preplarge/voice-preview')
+        .then(r => r.json())
+        .then(d => {
+          const elVoices = d.voices || [];
+          setVoices(language === 'tr' ? [...googleTurkishVoices, ...elVoices] : elVoices);
+        })
+        .catch(() => setVoices(language === 'tr' ? googleTurkishVoices : []));
+    } else if (ttsProvider === 'google-tts' && language === 'tr') {
+      setVoices(googleTurkishVoices);
+    } else {
+      setVoices([]);
+    }
+  }, [ttsProvider, language]);
 
   const handleVoicePreview = useCallback(async (voiceId: string) => {
     if (previewAudioRef.current) {
@@ -437,8 +449,8 @@ export default function SmartVideoPage() {
               </div>
             </div>
 
-            {/* ElevenLabs voice picker — compact dropdown + preview */}
-            {ttsProvider === 'elevenlabs' && voices.length > 0 && (
+            {/* Voice picker — dropdown + preview */}
+            {voices.length > 0 && (
               <div style={{ marginTop: 12, display: 'flex', gap: 8, alignItems: 'center' }}>
                 <select
                   value={selectedVoice}
@@ -457,7 +469,7 @@ export default function SmartVideoPage() {
                       </option>
                     ))}
                 </select>
-                {selectedVoice && (
+                {selectedVoice && !selectedVoice.startsWith('google:') && (
                   <button
                     onClick={() => handleVoicePreview(selectedVoice)}
                     className="s-btn-ghost"
@@ -618,12 +630,12 @@ export default function SmartVideoPage() {
                 Sahne Planı ({estimate.scenePlan.scenes.length} sahne, {estimate.scenePlan.totalDuration}sn)
               </h3>
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 0 }}>
                 {estimate.scenePlan.scenes.map((scene, i) => {
                   const typeInfo = SCENE_TYPE_LABELS[scene.type] || SCENE_TYPE_LABELS.stock;
                   return (
+                    <div key={scene.id || i}>
                     <div
-                      key={scene.id || i}
                       style={{
                         padding: 12, borderRadius: 8, background: 'var(--bg-alt)',
                         border: '1px solid var(--border)',
@@ -719,6 +731,36 @@ export default function SmartVideoPage() {
                           color: 'var(--text)', resize: 'vertical',
                         }}
                       />
+                    </div>
+
+                    {/* Merge with next scene button */}
+                    {i < estimate.scenePlan.scenes.length - 1 && (
+                      <div style={{ display: 'flex', justifyContent: 'center', padding: '4px 0' }}>
+                        <button
+                          onClick={() => {
+                            const newScenes = [...estimate.scenePlan.scenes];
+                            const current = newScenes[i];
+                            const next = newScenes[i + 1];
+                            const merged: SceneV2 = {
+                              ...current,
+                              duration: current.duration + next.duration,
+                              narration: [current.narration, next.narration].filter(Boolean).join(' '),
+                              stockQueries: [...(current.stockQueries || []), ...(next.stockQueries || [])],
+                              description: [current.description, next.description].filter(Boolean).join(' '),
+                              visualDescription: current.visualDescription || next.visualDescription,
+                            };
+                            newScenes.splice(i, 2, merged);
+                            const totalDuration = newScenes.reduce((s, sc) => s + sc.duration, 0);
+                            setEstimate({ ...estimate, scenePlan: { ...estimate.scenePlan, scenes: newScenes, totalDuration } });
+                          }}
+                          className="s-btn-ghost"
+                          style={{ fontSize: 10, padding: '2px 12px', color: 'var(--text-muted)' }}
+                          title="Bu sahneyi bir sonrakiyle birleştir"
+                        >
+                          ⊕ Birleştir
+                        </button>
+                      </div>
+                    )}
                     </div>
                   );
                 })}

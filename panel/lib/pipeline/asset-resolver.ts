@@ -80,13 +80,13 @@ async function resolveOne(
     for (const query of scene.stockQueries) {
       const videos = await searchAllProviders(providers, query, 'video', {
         orientation,
-        perPage: 3,
+        perPage: 10,
         minDuration: Math.max(scene.duration - 2, 2),
-        maxDuration: scene.duration + 10,
+        maxDuration: scene.duration + 30,
       }).catch(() => [] as StockResult[]);
 
       if (videos.length > 0) {
-        const best = videos[0];
+        const best = videos[Math.floor(Math.random() * Math.min(videos.length, 5))];
         return {
           sceneId: scene.id,
           mediaUrl: best.url,
@@ -109,11 +109,11 @@ async function resolveOne(
     for (const query of scene.stockQueries) {
       const images = await searchAllProviders(providers, query, 'image', {
         orientation,
-        perPage: 3,
+        perPage: 10,
       }).catch(() => [] as StockResult[]);
 
       if (images.length > 0) {
-        const best = images[0];
+        const best = images[Math.floor(Math.random() * Math.min(images.length, 5))];
         return {
           sceneId: scene.id,
           mediaUrl: best.url,

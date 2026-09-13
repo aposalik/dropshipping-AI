@@ -271,17 +271,25 @@ async function runPipeline(
   const narrations = scenes.map(s => s.narration).filter(Boolean);
 
   if (narrations.length > 0) {
-    const providersToTry = [opts.ttsProvider];
-    if (opts.ttsProvider === 'google-tts' && settings['elevenlabs_api_key']) {
+    // If voice ID starts with "google:", force Google TTS with that specific voice
+    let effectiveTtsProvider = opts.ttsProvider;
+    let effectiveVoiceId = opts.voiceId;
+    if (opts.voiceId?.startsWith('google:')) {
+      effectiveTtsProvider = 'google-tts';
+      effectiveVoiceId = opts.voiceId.slice(7); // strip "google:" prefix
+    }
+
+    const providersToTry = [effectiveTtsProvider];
+    if (effectiveTtsProvider === 'google-tts' && settings['elevenlabs_api_key']) {
       providersToTry.push('elevenlabs');
-    } else if (opts.ttsProvider === 'elevenlabs' && settings['google_cloud_tts_api_key']) {
+    } else if (effectiveTtsProvider === 'elevenlabs' && settings['google_cloud_tts_api_key']) {
       providersToTry.push('google-tts');
     }
 
     const ttsOpts = {
       language: opts.language,
       voiceGender: opts.voiceGender as 'male' | 'female',
-      voice: opts.voiceId,
+      voice: effectiveVoiceId,
     };
 
     if (opts.useAvatar) {
