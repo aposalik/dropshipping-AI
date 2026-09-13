@@ -15,23 +15,23 @@ export async function GET(req: NextRequest) {
   const apiSecret = settings['cloudinary_api_secret'];
 
   if (!cloudName || !apiKey || !apiSecret) {
-    return NextResponse.json({ items: [] });
+    return NextResponse.json({ items: [], error: 'Cloudinary ayarlari eksik (Settings > Cloudinary)' });
   }
 
   try {
     const authHeader = 'Basic ' + Buffer.from(`${apiKey}:${apiSecret}`).toString('base64');
     const allResources: any[] = [];
 
-    for (const type of ['image'] as const) {
-      const url = `https://api.cloudinary.com/v1_1/${cloudName}/resources/${type}?prefix=preplarge/avatars/&type=upload&max_results=50`;
-      const res = await fetch(url, {
-        headers: { 'Authorization': authHeader },
-      });
-      if (res.ok) {
-        const data = await res.json();
-        allResources.push(...(data.resources || []));
-      }
+    const url = `https://api.cloudinary.com/v1_1/${cloudName}/resources/image?prefix=preplarge/avatars/&type=upload&max_results=50`;
+    const res = await fetch(url, {
+      headers: { 'Authorization': authHeader },
+    });
+    if (!res.ok) {
+      const errBody = await res.text().catch(() => '');
+      return NextResponse.json({ items: [], error: `Cloudinary listesi alinamadi (${res.status}): ${errBody.slice(0, 200)}` });
     }
+    const data = await res.json();
+    allResources.push(...(data.resources || []));
 
     allResources.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
 

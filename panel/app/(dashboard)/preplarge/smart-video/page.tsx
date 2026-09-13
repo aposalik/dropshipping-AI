@@ -121,6 +121,7 @@ export default function SmartVideoPage() {
 
   // Avatar
   const [avatars, setAvatars] = useState<AvatarItem[]>([]);
+  const [avatarError, setAvatarError] = useState('');
   const [selectedAvatar, setSelectedAvatar] = useState('');
   const [avatarLoading, setAvatarLoading] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
@@ -221,19 +222,21 @@ export default function SmartVideoPage() {
 
   useEffect(() => () => { previewAudioRef.current?.pause(); }, []);
 
-  // Always load avatars on mount (not just when useAvatar toggles)
+  // Always load avatars on mount
   const avatarsFetched = useRef(false);
   useEffect(() => {
     if (!settingsLoaded || avatarsFetched.current) return;
     avatarsFetched.current = true;
     setAvatarLoading(true);
+    setAvatarError('');
     fetch('/api/preplarge/avatars')
       .then(r => r.json())
       .then(d => {
         setAvatars(d.items || []);
+        if (d.error) setAvatarError(d.error);
         if (d.items?.length && !selectedAvatar) setSelectedAvatar(d.items[0].url);
       })
-      .catch(() => {})
+      .catch(e => setAvatarError(e.message || 'Avatar listesi alinamadi'))
       .finally(() => setAvatarLoading(false));
   }, [settingsLoaded]);
 
@@ -533,9 +536,13 @@ export default function SmartVideoPage() {
                   onChange={e => { const f = e.target.files?.[0]; if (f) handleAvatarUpload(f); e.target.value = ''; }} />
               </div>
 
+              {avatarError && (
+                <div style={{ fontSize: 11, color: '#ff3b30', padding: '6px 0' }}>{avatarError}</div>
+              )}
+
               {avatarLoading ? (
                 <div style={{ fontSize: 12, color: 'var(--text-muted)', textAlign: 'center', padding: 12 }}>Yukleniyor...</div>
-              ) : avatars.length === 0 ? (
+              ) : avatars.length === 0 && !avatarError ? (
                 <div style={{ fontSize: 12, color: 'var(--text-muted)', textAlign: 'center', padding: 12 }}>
                   Henuz avatar yok. Fotograf yukleyin.
                 </div>
