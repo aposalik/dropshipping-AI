@@ -94,10 +94,12 @@ Her "stock" sahnesi için İngilizce 3-4 arama sorgusu üret.
 - KÖTÜ: "business" (çok genel)
 - İYİ: "warehouse worker scanning barcode", "delivery truck loading dock", "customer unboxing package at home"
 
-## SESLENDİRME KURALLARI
-- HER sahne için ${langLabel} seslendirme metni ZORUNLU
+## SESLENDİRME KURALLARI (ÇOK ÖNEMLİ)
+- HER sahne için ${langLabel} seslendirme metni ZORUNLU — BOŞ BIRAKILAMAZ
+- Boş narration = hata. Her sahnede doğal seslendirme cümlesi yaz.
 - Sahne süresi × 2 = maksimum kelime sayısı
 - Net, kısa, doğal cümleler
+- Örnek narration: "PrepLarge ile ürünlerinizi hızlıca depoya gönderin ve satışa başlayın."
 
 ## JSON FORMATI
 SADECE JSON döndür (markdown yok):
@@ -112,7 +114,7 @@ SADECE JSON döndür (markdown yok):
       "stockQueries": ["specific search query 1", "query 2", "query 3"],
       "imagePrompt": "English image prompt (only for type image/video)",
       "videoPrompt": "English video prompt (only for type video)",
-      "narration": "${langLabel} seslendirme metni — ZORUNLU",
+      "narration": "Bu alana ${langLabel} seslendirme metni ZORUNLU yazılmalı, BOŞ BIRAKILAMAZ",
       "transition": "crossDissolve"
     }
   ],
@@ -223,6 +225,15 @@ export async function POST(req: NextRequest) {
 
     const text = block.text.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
     const scenePlan = JSON.parse(text);
+
+    // Post-validation: fill empty narrations from description
+    if (scenePlan.scenes) {
+      for (const s of scenePlan.scenes) {
+        if (!s.narration?.trim() && s.description?.trim()) {
+          s.narration = s.description;
+        }
+      }
+    }
 
     // Validate: ensure at least 60% of scenes are stock/graphic
     const scenes = scenePlan.scenes || [];

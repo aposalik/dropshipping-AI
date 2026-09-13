@@ -110,27 +110,14 @@ export default function SmartVideoPage() {
   const [jobStatus, setJobStatus] = useState<JobStatus | null>(null);
   const [error, setError] = useState('');
 
-  // Load voices (ElevenLabs + Google TTS native Turkish)
+  // Load voices dynamically (fetches from ElevenLabs API + Google TTS native Turkish)
   useEffect(() => {
-    const googleTurkishVoices: VoiceOption[] = [
-      { id: 'google:tr-TR-Neural2-B', name: 'Mehmet', gender: 'male', accent: 'Türkçe Ana Dil', description: 'Doğal, profesyonel' },
-      { id: 'google:tr-TR-Neural2-C', name: 'Ayşe', gender: 'female', accent: 'Türkçe Ana Dil', description: 'Doğal, sıcak' },
-      { id: 'google:tr-TR-Neural2-D', name: 'Ali', gender: 'male', accent: 'Türkçe Ana Dil', description: 'Genç, enerjik' },
-      { id: 'google:tr-TR-Neural2-E', name: 'Elif', gender: 'female', accent: 'Türkçe Ana Dil', description: 'Canlı, samimi' },
-    ];
-    if (ttsProvider === 'elevenlabs') {
-      fetch('/api/preplarge/voice-preview')
-        .then(r => r.json())
-        .then(d => {
-          const elVoices = d.voices || [];
-          setVoices(language === 'tr' ? [...googleTurkishVoices, ...elVoices] : elVoices);
-        })
-        .catch(() => setVoices(language === 'tr' ? googleTurkishVoices : []));
-    } else if (ttsProvider === 'google-tts' && language === 'tr') {
-      setVoices(googleTurkishVoices);
-    } else {
-      setVoices([]);
-    }
+    fetch(`/api/preplarge/voice-preview?language=${language}`)
+      .then(r => r.json())
+      .then(d => {
+        if (d.voices) setVoices(d.voices);
+      })
+      .catch(() => setVoices([]));
   }, [ttsProvider, language]);
 
   const handleVoicePreview = useCallback(async (voiceId: string) => {

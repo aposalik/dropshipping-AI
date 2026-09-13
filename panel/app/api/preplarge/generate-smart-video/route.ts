@@ -742,11 +742,16 @@ ${avatarInstruction}
   Her stockQuery, o sahnenin narration metnindeki KONUYLA BİREBİR eşleşmeli.
 - stockQueries dizisinde 3-4 farklı sorgu ver (ilki en spesifik, sonuncusu en genel).
 
+ÇOK ÖNEMLİ — HER SAHNE İÇİN "narration" ALANI DOLU OLMALI:
+- narration BOŞ BIRAKILAMAZ. Boş narration = hata.
+- Her sahne için doğal, akıcı ${langLabel} seslendirme cümlesi yaz.
+- Örnek: "PrepLarge ile ürünlerinizi hızlıca depoya gönderin ve satışa başlayın."
+
 SADECE JSON döndür:
 {
-  "scenes": [{"label":"","type":"stock","duration":5,"description":"","visualDescription":"","stockQueries":["specific query","medium query","general query"],"imagePrompt":"","videoPrompt":"","narration":"","transition":"crossDissolve"}],
+  "scenes": [{"label":"Sahne adı","type":"stock","duration":5,"description":"Sahnede ne gösterilecek","visualDescription":"What the scene looks like","stockQueries":["specific query","medium query","general query"],"imagePrompt":"","videoPrompt":"","narration":"Burada seslendirme metni ZORUNLU yazılmalı","transition":"crossDissolve"}],
   "totalDuration": ${targetDuration},
-  "musicSuggestion": ""
+  "musicSuggestion": "müzik önerisi"
 }
 transition: "cut", "crossDissolve", "fade", "slideLeft", "slideRight"`;
 
@@ -776,7 +781,7 @@ transition: "cut", "crossDissolve", "fade", "slideLeft", "slideRight"`;
     body: JSON.stringify({
       model: 'claude-haiku-4-5-20251001',
       max_tokens: 4096,
-      temperature: 0.7,
+      temperature: 0.4,
       messages: [{ role: 'user', content: userContent }],
     }),
   });
@@ -795,5 +800,16 @@ transition: "cut", "crossDissolve", "fade", "slideLeft", "slideRight"`;
   if (!block?.text) throw new Error('Empty response from Claude');
 
   const text = block.text.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
-  return JSON.parse(text);
+  const plan = JSON.parse(text);
+
+  // Post-validation: fill empty narrations from description
+  if (plan.scenes) {
+    for (const scene of plan.scenes) {
+      if (!scene.narration?.trim() && scene.description?.trim()) {
+        scene.narration = scene.description;
+      }
+    }
+  }
+
+  return plan;
 }
