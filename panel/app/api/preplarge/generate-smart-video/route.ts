@@ -312,13 +312,15 @@ async function runPipeline(
     // Check if avatar is registered with HeyGen (Avatar III)
     let heygenAvatarId: string | null = null;
     if (opts.avatarUrl) {
-      const heygenRows = await execute(
-        `SELECT heygen_avatar_id FROM heygen_avatars WHERE image_url = ? AND status = 'completed'`,
-        [opts.avatarUrl]
-      );
-      if (heygenRows.rows.length > 0) {
-        heygenAvatarId = heygenRows.rows[0]['heygen_avatar_id'] as string;
-      }
+      try {
+        const heygenRows = await execute(
+          `SELECT heygen_avatar_id FROM heygen_avatars WHERE image_url = ? AND status = 'completed'`,
+          [opts.avatarUrl]
+        );
+        if (heygenRows.rows.length > 0) {
+          heygenAvatarId = heygenRows.rows[0]['heygen_avatar_id'] as string;
+        }
+      } catch {}
     }
 
     for (const scene of scenes.filter(s => s.type === 'avatar')) {

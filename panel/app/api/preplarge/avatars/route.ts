@@ -4,6 +4,22 @@ import { getSession } from '@/lib/auth';
 import { execute, getSettings } from '@/lib/db';
 import { createAvatarProvider } from '@/lib/providers/avatar-provider';
 
+async function ensureHeygenTable() {
+  await execute(`CREATE TABLE IF NOT EXISTS heygen_avatars (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    cloudinary_id   TEXT NOT NULL,
+    image_url       TEXT NOT NULL,
+    name            TEXT NOT NULL DEFAULT '',
+    heygen_group_id TEXT,
+    heygen_avatar_id TEXT,
+    heygen_look_id  TEXT,
+    status          TEXT NOT NULL DEFAULT 'pending',
+    error           TEXT,
+    created_at      TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at      TEXT NOT NULL DEFAULT (datetime('now'))
+  )`, []);
+}
+
 // GET /api/preplarge/avatars — list saved avatars with HeyGen registration status
 export async function GET(req: NextRequest) {
   const session = await getSession();
@@ -36,6 +52,7 @@ export async function GET(req: NextRequest) {
     allResources.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
 
     // Get HeyGen registration data for all avatars
+    await ensureHeygenTable();
     const heygenRows = await execute('SELECT * FROM heygen_avatars', []);
     const heygenMap = new Map<string, any>();
     for (const row of heygenRows.rows) {
@@ -121,7 +138,7 @@ async function handleRegister(body: any) {
     return NextResponse.json({ error: 'HeyGen API key not configured in Settings' }, { status: 400 });
   }
 
-  // Check if already registered
+  await ensureHeygenTable();
   const existing = await execute(
     'SELECT * FROM heygen_avatars WHERE cloudinary_id = ?',
     [publicId]
@@ -170,6 +187,7 @@ async function handlePoll(body: any) {
     return NextResponse.json({ error: 'publicId required' }, { status: 400 });
   }
 
+  await ensureHeygenTable();
   const row = await execute(
     'SELECT * FROM heygen_avatars WHERE cloudinary_id = ?',
     [publicId]
@@ -242,6 +260,7 @@ async function handleSaveAvatarId(body: any) {
     return NextResponse.json({ error: 'publicId, imageUrl, and avatarId required' }, { status: 400 });
   }
 
+  await ensureHeygenTable();
   const existing = await execute('SELECT id FROM heygen_avatars WHERE cloudinary_id = ?', [publicId]);
   if (existing.rows.length > 0) {
     await execute(
@@ -293,7 +312,7 @@ export async function DELETE(req: NextRequest) {
     const data = await res.json();
     if (data.result !== 'ok') throw new Error('Delete failed');
 
-    // Also remove HeyGen registration
+    await ensureHeygenTable();
     await execute('DELETE FROM heygen_avatars WHERE cloudinary_id = ?', [publicId]);
 
     return NextResponse.json({ ok: true });
