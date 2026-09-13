@@ -521,95 +521,98 @@ export default function SmartVideoPage() {
               </span>
             </div>
 
-            {/* Avatar picker */}
-            {useAvatar && (
-              <div style={{ marginTop: 10, padding: 14, borderRadius: 8, border: '1px solid var(--border)' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-                  <span style={{ fontSize: 13, fontWeight: 600 }}>Avatar Sec</span>
-                  <button onClick={() => avatarInputRef.current?.click()} disabled={uploadingAvatar}
-                    className="s-btn-ghost" style={{ fontSize: 11, padding: '4px 10px' }}>
-                    {uploadingAvatar ? 'Yukleniyor...' : '+ Yukle'}
-                  </button>
-                  <input ref={avatarInputRef} type="file" accept="image/*" style={{ display: 'none' }}
-                    onChange={e => { const f = e.target.files?.[0]; if (f) handleAvatarUpload(f); e.target.value = ''; }} />
-                </div>
-
-                {avatarLoading ? (
-                  <div style={{ fontSize: 12, color: 'var(--text-muted)', textAlign: 'center', padding: 12 }}>Yukleniyor...</div>
-                ) : avatars.length === 0 ? (
-                  <div style={{ fontSize: 12, color: 'var(--text-muted)', textAlign: 'center', padding: 12 }}>
-                    Henuz avatar yok. Fotograf yukleyin.
-                  </div>
-                ) : (
-                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                    {avatars.map(a => {
-                      const isSelected = selectedAvatar === a.url;
-                      const hasId = a.heygen?.status === 'completed' && a.heygen?.avatarId;
-                      return (
-                        <div key={a.publicId}
-                          onClick={() => { setSelectedAvatar(a.url); setAvatarIdInput(a.heygen?.avatarId || ''); }}
-                          style={{
-                            cursor: 'pointer', textAlign: 'center', padding: 6, borderRadius: 10,
-                            border: isSelected ? '2px solid var(--accent)' : '2px solid var(--border)',
-                            background: isSelected ? 'var(--accent-light)' : 'transparent',
-                            transition: 'all 0.15s',
-                          }}>
-                          <div style={{ position: 'relative', width: 64, height: 64, borderRadius: 8, overflow: 'hidden' }}>
-                            <img src={a.url} alt={a.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                            <button onClick={e => { e.stopPropagation(); handleDeleteAvatar(a.publicId); }}
-                              style={{
-                                position: 'absolute', bottom: 1, right: 1, width: 16, height: 16, borderRadius: '50%',
-                                background: 'rgba(0,0,0,0.5)', color: '#fff', fontSize: 9, border: 'none', cursor: 'pointer',
-                                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                              }}>x</button>
-                          </div>
-                          {/* Status badge — clearly visible */}
-                          <div style={{
-                            marginTop: 4, fontSize: 9, fontWeight: 600, padding: '2px 6px', borderRadius: 4,
-                            background: hasId ? 'rgba(52,199,89,0.15)' : 'rgba(255,149,0,0.15)',
-                            color: hasId ? '#34c759' : '#ff9500',
-                          }}>
-                            {hasId ? 'Avatar III' : 'ID Yok'}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {/* HeyGen Avatar ID input for selected avatar */}
-                {selectedAvatarItem && (
-                  <div style={{ marginTop: 12, padding: 10, borderRadius: 6, background: 'var(--bg-alt)' }}>
-                    <label style={css.label}>
-                      HeyGen Avatar ID
-                      {avatarHasId && (
-                        <span style={{ color: '#34c759', marginLeft: 6, fontWeight: 600 }}>
-                          Kayitli: {selectedAvatarItem.heygen?.avatarId}
-                        </span>
-                      )}
-                    </label>
-                    <div style={css.row}>
-                      <input
-                        value={avatarIdInput}
-                        onChange={e => setAvatarIdInput(e.target.value)}
-                        placeholder={avatarHasId ? 'Yeni ID ile degistir...' : 'heygen.com\'dan aldiginiz Avatar ID'}
-                        style={{ ...css.input, flex: 1, fontFamily: 'monospace', fontSize: 12 }}
-                      />
-                      <button onClick={() => handleSaveAvatarId(selectedAvatarItem, avatarIdInput)}
-                        disabled={savingAvatarId || !avatarIdInput.trim()}
-                        className="s-btn-primary"
-                        style={{ fontSize: 11, padding: '6px 14px', whiteSpace: 'nowrap' }}>
-                        {savingAvatarId ? '...' : 'Kaydet'}
-                      </button>
-                    </div>
-                    <div style={css.hint}>
-                      heygen.com &rarr; Photo Avatars &rarr; Create &rarr; ID&apos;yi kopyalayip buraya yapisirin.
-                      {!avatarHasId && ' ID girilmezse Talking Photo modu kullanilir (daha dusuk kalite).'}
-                    </div>
-                  </div>
-                )}
+            {/* Avatar picker — always visible so uploads persist across refreshes */}
+            <div style={{ marginTop: 10, padding: 14, borderRadius: 8, border: '1px solid var(--border)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                <span style={{ fontSize: 13, fontWeight: 600 }}>Avatarlar</span>
+                <button onClick={() => avatarInputRef.current?.click()} disabled={uploadingAvatar}
+                  className="s-btn-ghost" style={{ fontSize: 11, padding: '4px 10px' }}>
+                  {uploadingAvatar ? 'Yukleniyor...' : '+ Yukle'}
+                </button>
+                <input ref={avatarInputRef} type="file" accept="image/*" style={{ display: 'none' }}
+                  onChange={e => { const f = e.target.files?.[0]; if (f) handleAvatarUpload(f); e.target.value = ''; }} />
               </div>
-            )}
+
+              {avatarLoading ? (
+                <div style={{ fontSize: 12, color: 'var(--text-muted)', textAlign: 'center', padding: 12 }}>Yukleniyor...</div>
+              ) : avatars.length === 0 ? (
+                <div style={{ fontSize: 12, color: 'var(--text-muted)', textAlign: 'center', padding: 12 }}>
+                  Henuz avatar yok. Fotograf yukleyin.
+                </div>
+              ) : (
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                  {avatars.map(a => {
+                    const isSelected = selectedAvatar === a.url;
+                    const hasId = a.heygen?.status === 'completed' && a.heygen?.avatarId;
+                    return (
+                      <div key={a.publicId}
+                        onClick={() => { setSelectedAvatar(a.url); setAvatarIdInput(a.heygen?.avatarId || ''); }}
+                        style={{
+                          cursor: 'pointer', textAlign: 'center', padding: 6, borderRadius: 10,
+                          border: isSelected ? '2px solid var(--accent)' : '2px solid var(--border)',
+                          background: isSelected ? 'var(--accent-light)' : 'transparent',
+                          transition: 'all 0.15s',
+                        }}>
+                        <div style={{ position: 'relative', width: 64, height: 64, borderRadius: 8, overflow: 'hidden' }}>
+                          <img src={a.url} alt={a.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                          <button onClick={e => { e.stopPropagation(); handleDeleteAvatar(a.publicId); }}
+                            style={{
+                              position: 'absolute', bottom: 1, right: 1, width: 16, height: 16, borderRadius: '50%',
+                              background: 'rgba(0,0,0,0.5)', color: '#fff', fontSize: 9, border: 'none', cursor: 'pointer',
+                              display: 'flex', alignItems: 'center', justifyContent: 'center',
+                            }}>x</button>
+                        </div>
+                        <div style={{
+                          marginTop: 4, fontSize: 9, fontWeight: 600, padding: '2px 6px', borderRadius: 4,
+                          background: hasId ? 'rgba(52,199,89,0.15)' : 'rgba(255,149,0,0.15)',
+                          color: hasId ? '#34c759' : '#ff9500',
+                        }}>
+                          {hasId ? 'Avatar III' : 'ID Yok'}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* HeyGen Avatar ID input for selected avatar */}
+              {selectedAvatarItem && useAvatar && (
+                <div style={{ marginTop: 12, padding: 10, borderRadius: 6, background: 'var(--bg-alt)' }}>
+                  <label style={css.label}>
+                    HeyGen Avatar ID
+                    {avatarHasId && (
+                      <span style={{ color: '#34c759', marginLeft: 6, fontWeight: 600 }}>
+                        Kayitli: {selectedAvatarItem.heygen?.avatarId}
+                      </span>
+                    )}
+                  </label>
+                  <div style={css.row}>
+                    <input
+                      value={avatarIdInput}
+                      onChange={e => setAvatarIdInput(e.target.value)}
+                      placeholder={avatarHasId ? 'Yeni ID ile degistir...' : 'heygen.com\'dan aldiginiz Avatar ID'}
+                      style={{ ...css.input, flex: 1, fontFamily: 'monospace', fontSize: 12 }}
+                    />
+                    <button onClick={() => handleSaveAvatarId(selectedAvatarItem, avatarIdInput)}
+                      disabled={savingAvatarId || !avatarIdInput.trim()}
+                      className="s-btn-primary"
+                      style={{ fontSize: 11, padding: '6px 14px', whiteSpace: 'nowrap' }}>
+                      {savingAvatarId ? '...' : 'Kaydet'}
+                    </button>
+                  </div>
+                  <div style={css.hint}>
+                    heygen.com &rarr; Photo Avatars &rarr; Create &rarr; ID&apos;yi kopyalayip buraya yapisirin.
+                    {!avatarHasId && ' ID girilmezse Talking Photo modu kullanilir (daha dusuk kalite).'}
+                  </div>
+                </div>
+              )}
+
+              {!useAvatar && avatars.length > 0 && (
+                <div style={{ ...css.hint, marginTop: 8 }}>
+                  Avatar modunu acarak bu fotograflari videoda sunucu olarak kullanabilirsiniz.
+                </div>
+              )}
+            </div>
 
             <hr style={css.divider} />
 
