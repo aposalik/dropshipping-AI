@@ -371,15 +371,21 @@ async function runPipeline(
           job.steps[job.steps.length - 1].detail = `[${scene.id}] TTS üretiliyor...`;
           await saveJob(job);
 
-          const avatarTtsProviderId = isGoogleVoice
-            ? 'google-tts'
-            : (settings['elevenlabs_api_key'] ? 'elevenlabs' : opts.ttsProvider);
-          const avatarTtsVoice = avatarTtsProviderId === effectiveTtsProvider ? effectiveVoiceId : undefined;
-          const ttsProvider = createTTSProvider(avatarTtsProviderId, settings);
-          const sceneTts = await ttsProvider.generateSpeech(scene.narration, {
-            ...ttsOptsBase,
-            voice: avatarTtsVoice,
-          });
+          let sceneTts: { audio: Buffer; durationMs: number } | null = null;
+          for (const providerId of providersToTry) {
+            try {
+              const provider = createTTSProvider(providerId, settings);
+              const voiceForProvider = providerId === effectiveTtsProvider ? effectiveVoiceId : undefined;
+              sceneTts = await provider.generateSpeech(scene.narration, {
+                ...ttsOptsBase,
+                voice: voiceForProvider,
+              });
+              break;
+            } catch (ttsErr: any) {
+              console.error(`[avatar] TTS via ${providerId} failed for ${scene.id}:`, ttsErr.message);
+            }
+          }
+          if (!sceneTts) throw new Error(`TTS failed on all providers (${providersToTry.join(', ')})`);
 
           job.steps[job.steps.length - 1].detail = `[${scene.id}] Ses Cloudinary'ye yükleniyor...`;
           await saveJob(job);
