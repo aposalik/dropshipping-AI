@@ -9,21 +9,48 @@ interface VoiceInfo {
   gender: 'male' | 'female';
   accent: string;
   description: string;
+  lang?: string;
 }
 
 const GOOGLE_TURKISH_VOICES: VoiceInfo[] = [
-  { id: 'google:tr-TR-Neural2-B', name: 'Mehmet', gender: 'male', accent: 'Türkçe Ana Dil', description: 'Doğal, profesyonel' },
-  { id: 'google:tr-TR-Neural2-C', name: 'Ayşe', gender: 'female', accent: 'Türkçe Ana Dil', description: 'Doğal, sıcak' },
-  { id: 'google:tr-TR-Neural2-D', name: 'Ali', gender: 'male', accent: 'Türkçe Ana Dil', description: 'Genç, enerjik' },
-  { id: 'google:tr-TR-Neural2-E', name: 'Elif', gender: 'female', accent: 'Türkçe Ana Dil', description: 'Canlı, samimi' },
+  { id: 'google:tr-TR-Neural2-B', name: 'Mehmet', gender: 'male', accent: 'Türkçe Ana Dil', description: 'Doğal, profesyonel', lang: 'tr' },
+  { id: 'google:tr-TR-Neural2-C', name: 'Ayşe', gender: 'female', accent: 'Türkçe Ana Dil', description: 'Doğal, sıcak', lang: 'tr' },
+  { id: 'google:tr-TR-Neural2-D', name: 'Ali', gender: 'male', accent: 'Türkçe Ana Dil', description: 'Genç, enerjik', lang: 'tr' },
+  { id: 'google:tr-TR-Neural2-E', name: 'Elif', gender: 'female', accent: 'Türkçe Ana Dil', description: 'Canlı, samimi', lang: 'tr' },
 ];
+
+const GOOGLE_ENGLISH_VOICES: VoiceInfo[] = [
+  { id: 'google:en-US-Neural2-D', name: 'James', gender: 'male', accent: 'American English', description: 'Natural, professional', lang: 'en' },
+  { id: 'google:en-US-Neural2-F', name: 'Sarah', gender: 'female', accent: 'American English', description: 'Natural, warm', lang: 'en' },
+  { id: 'google:en-US-Neural2-A', name: 'Michael', gender: 'male', accent: 'American English', description: 'Young, energetic', lang: 'en' },
+  { id: 'google:en-US-Neural2-C', name: 'Emma', gender: 'female', accent: 'American English', description: 'Clear, friendly', lang: 'en' },
+];
+
+function detectLang(v: any): string {
+  const labels = v.labels || {};
+  const accent = (labels.accent || '').toLowerCase();
+  const language = (labels.language || '').toLowerCase();
+  const ftLang = v.fine_tuning?.language || '';
+
+  if (accent.includes('turk') || language.includes('turk') || ftLang === 'tr') return 'tr';
+  if (accent.includes('americ') || accent.includes('british') || accent.includes('english')
+    || accent.includes('australian') || accent.includes('irish')
+    || language.includes('english') || ftLang === 'en') return 'en';
+
+  if (accent.includes('german') || ftLang === 'de') return 'de';
+  if (accent.includes('french') || ftLang === 'fr') return 'fr';
+  if (accent.includes('spanish') || ftLang === 'es') return 'es';
+  if (accent.includes('arab') || ftLang === 'ar') return 'ar';
+
+  return 'en';
+}
 
 async function fetchElevenLabsVoices(apiKey: string): Promise<VoiceInfo[]> {
   try {
     const res = await fetch('https://api.elevenlabs.io/v1/voices', {
       headers: { 'xi-api-key': apiKey },
     });
-    if (!res.ok) return ELEVENLABS_VOICES.map(v => ({ ...v }));
+    if (!res.ok) return ELEVENLABS_VOICES.map(v => ({ ...v, lang: 'en' }));
 
     const data = await res.json();
     const voices: VoiceInfo[] = [];
@@ -33,22 +60,21 @@ async function fetchElevenLabsVoices(apiKey: string): Promise<VoiceInfo[]> {
       const gender = labels.gender === 'female' ? 'female' as const : 'male' as const;
       const accent = labels.accent || labels.language || 'Unknown';
       const desc = labels.description || labels.use_case || v.category || '';
-      const isTurkish = accent.toLowerCase().includes('turk') ||
-        (v.fine_tuning?.language === 'tr') ||
-        labels.language?.toLowerCase().includes('turk');
+      const lang = detectLang(v);
 
       voices.push({
         id: v.voice_id,
         name: v.name,
         gender,
-        accent: isTurkish ? `${accent} (Türkçe)` : accent,
-        description: desc || (isTurkish ? 'Türkçe uyumlu' : ''),
+        accent,
+        description: desc,
+        lang,
       });
     }
 
-    return voices.length > 0 ? voices : ELEVENLABS_VOICES.map(v => ({ ...v }));
+    return voices.length > 0 ? voices : ELEVENLABS_VOICES.map(v => ({ ...v, lang: 'en' }));
   } catch {
-    return ELEVENLABS_VOICES.map(v => ({ ...v }));
+    return ELEVENLABS_VOICES.map(v => ({ ...v, lang: 'en' }));
   }
 }
 
@@ -65,13 +91,17 @@ export async function GET(req: NextRequest) {
     const settings = await getSettings();
     const apiKey = settings['elevenlabs_api_key'];
 
-    let elVoices: VoiceInfo[] = apiKey
+    const elVoices: VoiceInfo[] = apiKey
       ? await fetchElevenLabsVoices(apiKey)
-      : ELEVENLABS_VOICES.map(v => ({ ...v }));
+      : ELEVENLABS_VOICES.map(v => ({ ...v, lang: 'en' }));
 
-    const voices = lang === 'tr'
-      ? [...GOOGLE_TURKISH_VOICES, ...elVoices]
-      : elVoices;
+    const googleVoices = lang === 'tr' ? GOOGLE_TURKISH_VOICES
+      : lang === 'en' ? GOOGLE_ENGLISH_VOICES
+      : [];
+
+    const filteredEl = elVoices.filter(v => v.lang === lang);
+
+    const voices = [...googleVoices, ...filteredEl].map(({ lang: _lang, ...rest }) => rest);
 
     return NextResponse.json({ voices });
   }
