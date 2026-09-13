@@ -267,7 +267,7 @@ async function runPipeline(
   await saveJob(job);
 
   let ttsResult: { audioBase64: string; wordTimings: any[]; totalDurationMs: number } | null = null;
-  const perSceneAudio = new Map<string, Buffer>();
+  const perSceneAudio = new Map<string, { audio: Buffer; durationSec: number }>();
   const narrations = scenes.map(s => s.narration).filter(Boolean);
 
   if (narrations.length > 0) {
@@ -296,7 +296,7 @@ async function runPipeline(
           try {
             const provider = createTTSProvider(providerId, settings);
             const result = await provider.generateSpeech(scene.narration, ttsOpts);
-            perSceneAudio.set(scene.id, result.audio);
+            perSceneAudio.set(scene.id, { audio: result.audio, durationSec: result.durationMs / 1000 });
             totalChars += scene.narration.length;
             ttsProviderId = providerId;
             break;
@@ -487,17 +487,19 @@ async function runPipeline(
         const audioNorm = 'aresample=44100,aformat=channel_layouts=stereo';
 
         if (isImage && perSceneAudio.has(scene.id)) {
+          const sceneAudioData = perSceneAudio.get(scene.id)!;
           const sceneAudioPath = join(workDir, `scene-audio-${i}.mp3`);
-          await writeFile(sceneAudioPath, perSceneAudio.get(scene.id)!);
+          await writeFile(sceneAudioPath, sceneAudioData.audio);
+          const clipDur = Math.max(sceneAudioData.durationSec, scene.duration);
           execFileSync(ffmpegBin, [
             '-y', '-loop', '1', '-i', rawPath,
             '-i', sceneAudioPath,
-            '-t', String(scene.duration),
+            '-t', String(clipDur),
             '-vf', scaleFilter, '-af', audioNorm,
             '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
             '-c:a', 'aac', '-ar', '44100', '-ac', '2', '-b:a', '128k',
             '-map', '0:v:0', '-map', '1:a:0',
-            '-r', '30', '-shortest', clipPath,
+            '-r', '30', clipPath,
           ], { timeout: 30_000 });
         } else if (isImage) {
           execFileSync(ffmpegBin, [
@@ -512,24 +514,25 @@ async function runPipeline(
         } else if (isAvatarClip) {
           execFileSync(ffmpegBin, [
             '-y', '-i', rawPath,
-            '-t', String(scene.duration),
             '-vf', scaleFilter, '-af', audioNorm,
             '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
             '-c:a', 'aac', '-ar', '44100', '-ac', '2', '-b:a', '128k',
             '-r', '30', clipPath,
           ], { timeout: 30_000 });
         } else if (perSceneAudio.has(scene.id)) {
+          const sceneAudioData = perSceneAudio.get(scene.id)!;
           const sceneAudioPath = join(workDir, `scene-audio-${i}.mp3`);
-          await writeFile(sceneAudioPath, perSceneAudio.get(scene.id)!);
+          await writeFile(sceneAudioPath, sceneAudioData.audio);
+          const clipDur = Math.max(sceneAudioData.durationSec, scene.duration);
           execFileSync(ffmpegBin, [
-            '-y', '-i', rawPath,
+            '-y', '-stream_loop', '-1', '-i', rawPath,
             '-i', sceneAudioPath,
-            '-t', String(scene.duration),
+            '-t', String(clipDur),
             '-vf', scaleFilter, '-af', audioNorm,
             '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
             '-c:a', 'aac', '-ar', '44100', '-ac', '2', '-b:a', '128k',
             '-map', '0:v:0', '-map', '1:a:0',
-            '-r', '30', '-shortest', clipPath,
+            '-r', '30', clipPath,
           ], { timeout: 30_000 });
         } else {
           execFileSync(ffmpegBin, [
