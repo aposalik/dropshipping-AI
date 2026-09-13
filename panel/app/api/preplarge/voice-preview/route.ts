@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { getSettings } from '@/lib/db';
-import { ELEVENLABS_VOICES } from '@/lib/providers/tts-provider';
+import { GOOGLE_TTS_VOICES } from '@/lib/providers/tts-provider';
+
+import { nativeElevenVoices } from '@/lib/providers/eleven-voices';
 
 interface VoiceInfo {
   id: string;
@@ -12,98 +14,44 @@ interface VoiceInfo {
   lang?: string;
 }
 
-const GOOGLE_TURKISH_VOICES: VoiceInfo[] = [
-  { id: 'google:tr-TR-Neural2-B', name: 'Mehmet', gender: 'male', accent: 'Türkçe Ana Dil', description: 'Doğal, profesyonel', lang: 'tr' },
-  { id: 'google:tr-TR-Neural2-C', name: 'Ayşe', gender: 'female', accent: 'Türkçe Ana Dil', description: 'Doğal, sıcak', lang: 'tr' },
-  { id: 'google:tr-TR-Neural2-D', name: 'Ali', gender: 'male', accent: 'Türkçe Ana Dil', description: 'Genç, enerjik', lang: 'tr' },
-  { id: 'google:tr-TR-Neural2-E', name: 'Elif', gender: 'female', accent: 'Türkçe Ana Dil', description: 'Canlı, samimi', lang: 'tr' },
-];
-
-const GOOGLE_ENGLISH_VOICES: VoiceInfo[] = [
-  { id: 'google:en-US-Neural2-D', name: 'James', gender: 'male', accent: 'American English', description: 'Natural, professional', lang: 'en' },
-  { id: 'google:en-US-Neural2-F', name: 'Sarah', gender: 'female', accent: 'American English', description: 'Natural, warm', lang: 'en' },
-  { id: 'google:en-US-Neural2-A', name: 'Michael', gender: 'male', accent: 'American English', description: 'Young, energetic', lang: 'en' },
-  { id: 'google:en-US-Neural2-C', name: 'Emma', gender: 'female', accent: 'American English', description: 'Clear, friendly', lang: 'en' },
-];
-
-function detectLang(v: any): string {
-  const labels = v.labels || {};
-  const accent = (labels.accent || '').toLowerCase();
-  const language = (labels.language || '').toLowerCase();
-  const ftLang = v.fine_tuning?.language || '';
-
-  if (accent.includes('turk') || language.includes('turk') || ftLang === 'tr') return 'tr';
-  if (accent.includes('americ') || accent.includes('british') || accent.includes('english')
-    || accent.includes('australian') || accent.includes('irish')
-    || language.includes('english') || ftLang === 'en') return 'en';
-
-  if (accent.includes('german') || ftLang === 'de') return 'de';
-  if (accent.includes('french') || ftLang === 'fr') return 'fr';
-  if (accent.includes('spanish') || ftLang === 'es') return 'es';
-  if (accent.includes('arab') || ftLang === 'ar') return 'ar';
-
-  return 'en';
-}
-
-async function fetchElevenLabsVoices(apiKey: string): Promise<VoiceInfo[]> {
-  try {
-    const res = await fetch('https://api.elevenlabs.io/v1/voices', {
-      headers: { 'xi-api-key': apiKey },
-    });
-    if (!res.ok) return ELEVENLABS_VOICES.map(v => ({ ...v, lang: 'en' }));
-
-    const data = await res.json();
-    const voices: VoiceInfo[] = [];
-
-    for (const v of (data.voices || [])) {
-      const labels = v.labels || {};
-      const gender = labels.gender === 'female' ? 'female' as const : 'male' as const;
-      const accent = labels.accent || labels.language || 'Unknown';
-      const desc = labels.description || labels.use_case || v.category || '';
-      const lang = detectLang(v);
-
-      voices.push({
-        id: v.voice_id,
-        name: v.name,
-        gender,
-        accent,
-        description: desc,
-        lang,
-      });
-    }
-
-    return voices.length > 0 ? voices : ELEVENLABS_VOICES.map(v => ({ ...v, lang: 'en' }));
-  } catch {
-    return ELEVENLABS_VOICES.map(v => ({ ...v, lang: 'en' }));
-  }
-}
-
 export async function GET(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   const { searchParams } = new URL(req.url);
   const voiceId = searchParams.get('voice_id');
-  const text = searchParams.get('text') || 'Merhaba, ben sizin yapay zeka asistanınızım. Bu ses nasıl görünüyor?';
   const lang = searchParams.get('language') || 'tr';
+  const samples: Record<string, string> = {
+    tr: 'Merhaba! İşinizi büyütürken, ürünlerinizin hazırlığını ve gönderimini bize bırakın.',
+    en: 'Hello! While you grow your business, let us take care of preparing and shipping your products.',
+    de: 'Hallo! Während Sie Ihr Unternehmen ausbauen, kümmern wir uns um Ihre Produkte.',
+    fr: 'Bonjour ! Développez votre activité, nous nous occupons de vos produits.',
+    es: '¡Hola! Mientras haces crecer tu negocio, nosotros cuidamos de tus productos.',
+    ar: 'مرحباً! بينما تعمل على تنمية أعمالك، دعنا نهتم بتجهيز منتجاتك وشحنها.',
+  };
+  if (!samples[lang]) return NextResponse.json({ error: 'Unsupported language' }, { status: 400 });
+  const text = (searchParams.get('text') || samples[lang]).slice(0, 500);
+  const model = searchParams.get('model') === 'eleven_multilingual_v2' ? 'eleven_multilingual_v2' : 'eleven_v3';
 
   if (!voiceId) {
     const settings = await getSettings();
     const apiKey = settings['elevenlabs_api_key'];
 
-    const elVoices: VoiceInfo[] = apiKey
-      ? await fetchElevenLabsVoices(apiKey)
-      : ELEVENLABS_VOICES.map(v => ({ ...v, lang: 'en' }));
+    let elVoices: Awaited<ReturnType<typeof nativeElevenVoices>> = [];
+    let error = '';
+    if (apiKey) {
+      try { elVoices = await nativeElevenVoices(apiKey, lang, model); }
+      catch (e) { error = e instanceof Error ? e.message : 'Ses listesi alınamadı'; }
+    } else { error = 'ElevenLabs API anahtarı ayarlanmamış'; }
 
-    const googleVoices = lang === 'tr' ? GOOGLE_TURKISH_VOICES
-      : lang === 'en' ? GOOGLE_ENGLISH_VOICES
-      : [];
+    const googleConfig = GOOGLE_TTS_VOICES[lang];
+    const googleVoices: VoiceInfo[] = googleConfig ? (['male', 'female'] as const).map(gender => ({
+      id: `google:${googleConfig[gender].name}`, name: googleConfig[gender].name,
+      gender, accent: lang.toUpperCase(), description: 'Google TTS', lang,
+    })) : [];
 
-    const filteredEl = elVoices.filter(v => v.lang === lang);
-
-    const voices = [...googleVoices, ...filteredEl].map(({ lang: _lang, ...rest }) => rest);
-
-    return NextResponse.json({ voices });
+    const voices = [...googleVoices, ...elVoices];
+    return NextResponse.json({ voices, error });
   }
 
   // Preview a specific voice
@@ -124,12 +72,12 @@ export async function GET(req: NextRequest) {
     },
     body: JSON.stringify({
       text,
-      model_id: 'eleven_multilingual_v2',
+      model_id: model,
+      language_code: lang,
       voice_settings: {
         stability: 0.5,
         similarity_boost: 0.75,
-        style: 0.3,
-        use_speaker_boost: true,
+        ...(model === 'eleven_v3' ? {} : { style: 0.15, use_speaker_boost: true }),
       },
     }),
   });

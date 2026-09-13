@@ -653,6 +653,14 @@ const SCHEMA = `
 
   CREATE INDEX IF NOT EXISTS idx_stock_cache_expires ON stock_cache(expires_at);
 
+  CREATE TABLE IF NOT EXISTS smart_video_assets (
+    public_id TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    payload TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX IF NOT EXISTS idx_smart_video_assets_user ON smart_video_assets(user_id);
+
   CREATE TABLE IF NOT EXISTS smart_video_jobs (
     job_id     TEXT PRIMARY KEY,
     status     TEXT NOT NULL DEFAULT 'pending',
@@ -678,6 +686,21 @@ const SCHEMA = `
   );
 
   CREATE INDEX IF NOT EXISTS idx_stock_usage_job ON stock_usage(job_id);
+
+  CREATE TABLE IF NOT EXISTS heygen_avatars (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    cloudinary_id   TEXT NOT NULL,
+    image_url       TEXT NOT NULL,
+    name            TEXT NOT NULL DEFAULT '',
+    heygen_group_id TEXT,
+    heygen_avatar_id TEXT,
+    heygen_look_id  TEXT,
+    status          TEXT NOT NULL DEFAULT 'pending',
+    error           TEXT,
+    created_at      TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at      TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX IF NOT EXISTS idx_heygen_avatars_cloudinary ON heygen_avatars(cloudinary_id);
 `;
 
 /* ─── Additive migrations ────────────────────────────────────────

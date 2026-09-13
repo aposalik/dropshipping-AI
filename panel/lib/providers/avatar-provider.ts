@@ -19,6 +19,14 @@ export interface AvatarGenerationOptions {
   callbackUrl?: string;
 }
 
+export interface PhotoAvatarResult {
+  groupId: string;
+  status: 'pending' | 'processing' | 'completed' | 'failed';
+  avatarId?: string;
+  lookId?: string;
+  error?: string;
+}
+
 export interface AvatarProvider {
   id: string;
   name: string;
@@ -68,6 +76,69 @@ export class HeyGenProvider implements AvatarProvider {
     if (!avatarId) throw new Error('HeyGen returned no avatar ID');
     return { avatarId };
   }
+
+  // ── Photo Avatar Registration (v2 API) ──────────────────────────
+
+  async registerPhotoAvatar(photoUrl: string): Promise<PhotoAvatarResult> {
+    const res = await fetch(`${HEYGEN_BASE}/v2/photo_avatar`, {
+      method: 'POST',
+      headers: this.headers(),
+      body: JSON.stringify({
+        image_url: photoUrl,
+      }),
+    });
+
+    if (!res.ok) {
+      const err = await res.text().catch(() => '');
+      throw new Error(`HeyGen register photo avatar failed (${res.status}): ${err}`);
+    }
+
+    const data = await res.json();
+    const groupId = data.data?.avatar_id;
+    if (!groupId) throw new Error('HeyGen returned no photo avatar group ID');
+
+    return {
+      groupId,
+      status: 'pending',
+    };
+  }
+
+  async pollPhotoAvatar(groupId: string): Promise<PhotoAvatarResult> {
+    const res = await fetch(`${HEYGEN_BASE}/v2/photo_avatar/${groupId}`, {
+      headers: this.headers(),
+    });
+
+    if (!res.ok) {
+      return { groupId, status: 'failed', error: `Poll failed (${res.status})` };
+    }
+
+    const data = await res.json();
+    const avatarData = data.data;
+    const status = avatarData?.status as string;
+
+    if (status === 'completed' || status === 'ready') {
+      const looks = avatarData?.looks || [];
+      const firstLook = looks[0];
+      return {
+        groupId,
+        status: 'completed',
+        avatarId: avatarData?.avatar_id || groupId,
+        lookId: firstLook?.id,
+      };
+    }
+
+    if (status === 'failed' || status === 'error') {
+      return {
+        groupId,
+        status: 'failed',
+        error: avatarData?.error_message || avatarData?.error || 'Registration failed',
+      };
+    }
+
+    return { groupId, status: 'processing' };
+  }
+
+  // ── Avatar III Video Generation ─────────────────────────────────
 
   async generateVideo(options: AvatarGenerationOptions): Promise<AvatarGenerationResult> {
     const body: Record<string, any> = {
@@ -134,6 +205,8 @@ export class HeyGenProvider implements AvatarProvider {
     };
   }
 
+  // ── Talking Photo (legacy, used as fallback) ────────────────────
+
   async generateTalkingPhoto(
     photoUrl: string,
     audioUrl: string,
@@ -162,33 +235,13 @@ export class HeyGenProvider implements AvatarProvider {
   }
 
   async pollTalkingPhoto(videoId: string): Promise<AvatarGenerationResult> {
-    const res = await fetch(
-      `${HEYGEN_BASE}/v3/videos/${videoId}`,
-      { headers: this.headers() },
-    );
-
-    if (!res.ok) {
-      return { videoId, status: 'failed', error: `Poll failed (${res.status})` };
-    }
-
-    const data = await res.json();
-    const status = data.data?.status as string;
-
-    return {
-      videoId,
-      status: status === 'completed' ? 'completed'
-            : status === 'failed' ? 'failed'
-            : 'processing',
-      videoUrl: data.data?.video_url,
-      durationSec: data.data?.duration,
-      error: data.data?.error,
-    };
+    return this.pollVideo(videoId);
   }
 }
 
 // ── Factory ───────────────────────────────────────────────────────────────────
 
-export function createAvatarProvider(settings: Record<string, string>): AvatarProvider | null {
+export function createAvatarProvider(settings: Record<string, string>): HeyGenProvider | null {
   const key = settings['heygen_api_key'];
   if (!key) return null;
   return new HeyGenProvider(key);

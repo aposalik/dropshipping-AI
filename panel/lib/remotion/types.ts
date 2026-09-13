@@ -13,6 +13,7 @@ export interface SceneData {
   transition: TransitionType;
 
   // Media URLs (resolved by the asset resolver)
+  libraryAssetId?: string;
   mediaUrl?: string; // primary video/image for the scene
   thumbnailUrl?: string;
 

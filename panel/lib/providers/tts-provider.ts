@@ -16,6 +16,7 @@ export interface TTSOptions {
   voice?: string;
   voiceGender?: 'male' | 'female';
   speed?: number;
+  model?: 'eleven_v3' | 'eleven_multilingual_v2';
 }
 
 export interface TTSProvider {
@@ -26,13 +27,13 @@ export interface TTSProvider {
 
 // ── Google Cloud TTS Neural2 ──────────────────────────────────────────────────
 
-const GOOGLE_TTS_VOICES: Record<string, { male: { name: string }; female: { name: string } }> = {
-  tr: { male: { name: 'tr-TR-Neural2-B' }, female: { name: 'tr-TR-Neural2-C' } },
+export const GOOGLE_TTS_VOICES: Record<string, { male: { name: string }; female: { name: string } }> = {
+  tr: { male: { name: 'tr-TR-Wavenet-B' }, female: { name: 'tr-TR-Wavenet-C' } },
   en: { male: { name: 'en-US-Neural2-D' }, female: { name: 'en-US-Neural2-F' } },
-  de: { male: { name: 'de-DE-Neural2-B' }, female: { name: 'de-DE-Neural2-A' } },
-  fr: { male: { name: 'fr-FR-Neural2-B' }, female: { name: 'fr-FR-Neural2-A' } },
-  es: { male: { name: 'es-ES-Neural2-B' }, female: { name: 'es-ES-Neural2-A' } },
-  ar: { male: { name: 'ar-XA-Neural2-B' }, female: { name: 'ar-XA-Neural2-A' } },
+  de: { male: { name: 'de-DE-Neural2-H' }, female: { name: 'de-DE-Neural2-G' } },
+  fr: { male: { name: 'fr-FR-Neural2-G' }, female: { name: 'fr-FR-Neural2-F' } },
+  es: { male: { name: 'es-ES-Neural2-F' }, female: { name: 'es-ES-Neural2-A' } },
+  ar: { male: { name: 'ar-XA-Wavenet-B' }, female: { name: 'ar-XA-Wavenet-A' } },
 };
 
 export class GoogleTTSProvider implements TTSProvider {
@@ -140,12 +141,12 @@ export class ElevenLabsTTSProvider implements TTSProvider {
         },
         body: JSON.stringify({
           text,
-          model_id: 'eleven_multilingual_v2',
+          model_id: options.model || 'eleven_multilingual_v2',
+          language_code: options.language,
           voice_settings: {
             stability: 0.5,
             similarity_boost: 0.75,
-            style: 0.3,
-            use_speaker_boost: true,
+            ...(options.model === 'eleven_v3' ? {} : { style: 0.15, use_speaker_boost: true }),
           },
         }),
       }

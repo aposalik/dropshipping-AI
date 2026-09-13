@@ -7,6 +7,11 @@ const nextConfig: NextConfig = {
   // all binaries makes sure the Linux binary is bundled on Vercel regardless of
   // where the build ran.
   outputFileTracingIncludes: {
+    '/api/preplarge/generate-smart-video': [
+      './public/fonts/*.ttf',
+      './node_modules/ffmpeg-static/ffmpeg',
+      './node_modules/ffprobe-static/bin/**',
+    ],
     '/api/ad-videos/merge-video': [
       './node_modules/ffmpeg-static/ffmpeg',
       './node_modules/ffprobe-static/bin/**',
