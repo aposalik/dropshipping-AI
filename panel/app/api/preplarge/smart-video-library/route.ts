@@ -4,8 +4,6 @@ import { getSession } from '@/lib/auth';
 import { execute, getSettings } from '@/lib/db';
 import { listLibraryVideos, type LibraryVideo } from '@/lib/pipeline/smart-video-library';
 
-export const maxDuration = 30;
-
 export async function GET() {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
