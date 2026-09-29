@@ -1,1260 +1,194 @@
 'use client';
-import { useState, useCallback, useEffect, Fragment } from 'react';
-import { useTranslation, StaticText } from '@/lib/i18n';
+
+/* Sellora Niche Scraper — V2
+   Problem-first product intelligence engine.
+
+   Two tabs at the top:
+     Explore Products  →  V2 pipeline (this rewrite)
+     TrendTrack        →  WinningProductsPanel (unchanged)
+
+   The Explore tab is stateful — it drives a research_run through the /v2/run
+   state machine, polls status until the pipeline lands on COMPLETED / FAILED /
+   CANCELLED, then reads /v2/products for scored opportunities.
+
+   Score presentation follows the dropshipping-sellora-ai-mentor rubric:
+   every product carries a 0-100 final score, per-gate 1-5 (with nulls
+   labelled "pending Phase X"), hard-stops surfaced, and a mentor verdict
+   (TEST_NOW / STRONG_TEST / WATCH / REJECT). */
+
+import { useState, useCallback, useEffect, useRef, Fragment } from 'react';
+import { useTranslation } from '@/lib/i18n';
 import TopBar from '@/components/TopBar';
-/* Shared with the overnight review page so a verdict never reads one
-   colour on one screen and another elsewhere. */
-import { VERDICT_CONFIG, FLAG } from '@/lib/market-display';
-/* Pure, no server imports — safe in a client component. */
-import { buildAdLibraryUrl } from '@/lib/ad-sources/types';
 import WinningProductsPanel from '@/components/niche-scraper/WinningProductsPanel';
-import { ProductImage, SignalBadge, SIGNAL_CONFIG } from '@/components/niche-scraper/ExploreResultPrimitives';
-
-/* ─── Types ─────────────────────────────────────────────────── */
-interface MetaProduct {
-  id: string;
-  name: string;
-  image: string;
-  score: number;
-  why: string;
-  signal: 'test' | 'investigate' | 'watch' | 'skip';
-  adCount: number;
-  adVariants: number;
-  daysRunning: number;
-  storeLink: string;
-  storeDomain: string;
-  currentMarketplace: string;
-  recommendedMarketplace: string;
-  pageName: string;
-  pageLikes: number;
-  hasVideo: boolean;
-  adCopy: string;
-  adLibraryUrl: string;
-  ctaText: string;
-  distinctDomains: number;
-  domains: string[];
-  euReach: number | null;
-  collationDelta: number | null;
-  supplier?: SupplierMatch | null;
-  /* Present only after ?action=crossref. A product that came from TikTok
-     alone still arrives in this shape — its ad-side numbers are zeros,
-     which mean "not applicable", not "measured zero". */
-  sources?: ProductSource[];
-  sourceTag?: SourceTag;
-  tiktok?: TikTokSummary | null;
-  /* Which TAB this row lives in, as opposed to `sources`, which is the
-     badge. A cross-validated product is two rows — one per tab — and
-     they differ only here. */
-  platform?: ProductSource;
-}
-
-type ProductSource = 'facebook' | 'tiktok';
-type SourceTag = '[FB only]' | '[TT only]' | '[FB+TT ✓]';
-
-/* The TikTok fields worth surfacing; mirrors TikTokProduct in
-   lib/tiktok-analyze.ts (the rest of it isn't rendered). */
-interface TikTokSummary {
-  distinctCreators: number;
-  videoCount: number;
-  totalPlays: number;
-  maxPlays: number;
-  medianPlays?: number;
-  medianEngagementRate?: number;
-  productConfidence?: number;
-  productCategory?: string;
-  productFunction?: string;
-  problemSolved?: string;
-  productEvidence?: string[];
-  /* Two clocks. `first` is when the trend started (what the freshness
-     bonus scores); `newest` is whether it is still alive. */
-  daysSinceFirst: number | null;
-  daysSinceNewest: number | null;
-  hashtags: string[];
-  topVideoUrl: string;
-}
-
-/* Mirrors SupplierMatch in lib/supplier-match.ts. `null` means the
-   supplier pass hasn't reached this product yet (deadline); `matched:
-   false` means it looked and found nothing. */
-interface SupplierMatch {
-  matched: boolean;
-  supplier: 'cj' | null;
-  pid: string | null;
-  title: string | null;
-  cogs: number | null;
-  image: string | null;
-  url: string | null;
-  confidence: number;
-  method: 'image' | 'title-strong' | 'title-weak' | 'none';
-  reason: string | null;
-  query: string;
-  candidates: number;
-}
-
-/* Mirrors CountryVerdict / MarketScan in lib/market-gap.ts.
-   `adCount: null` means the lookup FAILED — never render it as "0 ads",
-   which would read as an opportunity. */
-interface CountryVerdict {
-  country: string;
-  adCount: number | null;
-  distinctAdvertisers: number | null;
-  imageMatches: number;
-  trendIndex: number | null;
-  trendDirection: 'rising' | 'flat' | 'declining' | null;
-  feasibility: number;
-  score: number | null;
-  verdict: 'go' | 'early' | 'saturated' | 'skip' | 'unknown';
-  confidence: 'high' | 'medium' | 'low';
-  reasons: string[];
-  gpsr: boolean;
-  adLibraryUrl: string;
-  queriesUsed: string[];
-  /* Sub-scores behind `score`. Absent on rows scanned before the
-     opportunity model shipped, and null when the lookup failed. */
-  opportunity?: {
-    demand: number;
-    competition: number;
-    saturation: number;
-    headroom: number;
-  } | null;
-}
-
-interface MarketScan {
-  scannedAt: string;
-  sourceCountry: string;
-  productName: string;
-  best: string | null;
-  verdicts: CountryVerdict[];
-  cost: { apifyAds: number; apifyUsd: number };
-}
-
-/* Live progress while the client walks the country list. */
-interface ScanProgress {
-  done: number;
-  total: number;
-  current: string;
-}
-
-interface RejectionStats {
-  domain: number;
-  offerType: Record<string, number>;
-}
-
-interface RunStats {
-  totalAdsScraped: number;
-  distinctAdvertisers: number;
-  productsFound: number;
-  multiSellerProducts: number;
-  testNow: number;
-  investigate: number;
-  watch: number;
-  rejected?: RejectionStats;
-}
-
-/* Returned by ?action=crossref. Kept separate from RunStats because it
-   counts products by provenance, not ads by outcome. `crossValidated`
-   counts PRODUCTS, not rows — each one appears in both tabs. */
-interface CrossrefStats {
-  facebookOnly: number;
-  tiktokOnly: number;
-  crossValidated: number;
-  productsFound: number;
-}
-
-interface TikTokRunStats {
-  totalVideosScraped: number;
-  productQualifiedVideos: number;
-  productsFound: number;
-  rejected: {
-    notPhysicalProduct: number;
-    multipleProducts: number;
-    lowProductConfidence: number;
-    visionUnavailable: number;
-  };
-}
-
-type Signal = 'all' | 'test' | 'investigate' | 'watch' | 'skip';
 
 /* ─── Constants ─────────────────────────────────────────────── */
-/* NL and BR were removed on request — they are out of the operating
-   footprint, so offering them as a source market produced research
-   nobody would act on. The six market-gap TARGET_COUNTRIES never
-   included them, so a scrape sourced from NL could never be scored
-   against its own market either. */
-const MARKETPLACES = [
+
+const COUNTRIES = [
   { code: 'US', label: 'United States', flag: '🇺🇸' },
   { code: 'GB', label: 'United Kingdom', flag: '🇬🇧' },
-  { code: 'DE', label: 'Germany', flag: '🇩🇪' },
-  { code: 'FR', label: 'France', flag: '🇫🇷' },
-  { code: 'AU', label: 'Australia', flag: '🇦🇺' },
-  { code: 'CA', label: 'Canada', flag: '🇨🇦' },
-  { code: 'IT', label: 'Italy', flag: '🇮🇹' },
-  { code: 'ES', label: 'Spain', flag: '🇪🇸' },
+  { code: 'DE', label: 'Germany',        flag: '🇩🇪' },
+  { code: 'FR', label: 'France',         flag: '🇫🇷' },
+  { code: 'AU', label: 'Australia',      flag: '🇦🇺' },
+  { code: 'CA', label: 'Canada',         flag: '🇨🇦' },
+  { code: 'IT', label: 'Italy',          flag: '🇮🇹' },
+  { code: 'ES', label: 'Spain',          flag: '🇪🇸' },
+  { code: 'TR', label: 'Türkiye',        flag: '🇹🇷' },
 ];
 
-/* TikTok item budget for the whole run (both passes combined), not per
-   pass — see splitTikTokBudget. The actor bills per run AND per result,
-   so this is the user's cost dial. */
-const TIKTOK_LIMITS = [50, 100, 200];
-
+/* Approved niches from the mentor skill — banned categories are omitted. */
 const NICHES = [
-  'All Niches', 'Pet Care', 'Baby & New Parents', 'Home Gadgets', 'Kitchen',
-  'Beauty & Wellness', 'Fitness', 'Car Accessories', 'Travel',
-  'Cleaning & Organization', 'Garden & Outdoor', 'Pain Relief & Comfort',
-  'Kids & Education', 'Personal Safety',
+  'pets', 'baby', 'maternity', 'parenting',
+  'pain-relief', 'orthopedics',
+  'beauty-tools', 'skincare',
+  'home', 'kitchen', 'home-gadgets',
+  'fitness', 'wfh-ergonomics',
+  'automotive', 'car-accessories',
+  'travel', 'gardening', 'garden-outdoor',
+  'kids-education', 'educational-toys',
 ];
 
-/* ─── Source Badge ──────────────────────────────────────────────
-   Provenance, not quality. Rendered for every product once the crossref
-   step has run so a high score is always readable against the evidence
-   behind it: a [TT only] row has no ad-library history at all, and its
-   ad-side columns are zeros by construction.
+const DEPTHS: Array<{ value: 1 | 2 | 3; label: string; hint: string }> = [
+  { value: 1, label: 'Fast',   hint: '~4 problems/niche · 3 queries/problem · 10 ads/probe' },
+  { value: 2, label: 'Normal', hint: '~8 problems/niche · 4-6 queries · 15 ads/probe' },
+  { value: 3, label: 'Deep',   hint: '~14 problems/niche · 8 queries · 20 ads/probe' },
+];
 
-   [FB+TT ✓] carries NO score change. It is evidence for the reader, not
-   a ranking input — the two tabs score on different measurements (ad
-   domains vs creators and plays) and a bonus on one side would be
-   scored against numbers it does not share.
-   ────────────────────────────────────────────────────────────────── */
-const SOURCE_CONFIG: Record<SourceTag, { color: string; bg: string; title: string }> = {
-  '[FB only]':  { color: '#3b82f6', bg: 'rgba(59,130,246,0.12)',  title: 'Found in the Meta Ad Library only' },
-  '[TT only]':  { color: '#ec4899', bg: 'rgba(236,72,153,0.12)',  title: 'Found on TikTok only — no ad-library history, ad metrics are N/A' },
-  '[FB+TT ✓]':  { color: '#10b981', bg: 'rgba(16,185,129,0.14)',  title: 'Cross-platform validated — the same product appears in both tabs. Score unchanged.' },
+const BUDGET_MARKS = [0.5, 1, 2, 5];
+
+/* ─── Types (mirror /v2/products + /v2/run shapes) ─────────── */
+
+type StageStatus = 'pending' | 'running' | 'done' | 'failed' | 'skipped';
+type Verdict = 'TEST_NOW' | 'STRONG_TEST' | 'WATCH' | 'REJECT' | 'PENDING';
+
+interface StageRow {
+  run_id: number;
+  stage: string;
+  status: StageStatus;
+  started_at: string | null;
+  completed_at: string | null;
+  progress: Record<string, unknown>;
+  cost_usd: number;
+  error: string | null;
+  attempts: number;
+}
+
+interface RunRow {
+  id: number;
+  country: string;
+  niches: string[];
+  depth: 1 | 2 | 3;
+  budget_usd: number;
+  spent_usd: number;
+  reserved_usd: number;
+  state: string;
+  current_stage: string | null;
+  error: string | null;
+  created_at: string;
+  completed_at: string | null;
+}
+
+interface BudgetState { budget: number; spent: number; reserved: number; remaining: number; }
+type CostsByProvider = Record<string, number>;
+
+/* /v2/run/details response shape. Small tables the UI renders directly
+   under the stage stepper so the user can see what each stage produced. */
+interface PipelineProblem {
+  id: number; niche: string; name: string; summary: string;
+  painLevel: number; commercialPotential: number;
+  trendDirection: string | null; confidence: number;
+  accepted: boolean; rejectReason: string | null;
+}
+interface PipelineQuery {
+  id: number; query: string; type: string; priority: number;
+  language: string; problem: string; niche: string;
+}
+interface PipelineCluster {
+  id: number; name: string; adCount: number;
+  distinctDomains: number; distinctPages: number;
+  medianAdAge: number | null; shortlisted: boolean; image: string | null;
+}
+interface PipelineDetails {
+  counts: { problems: number; queries: number; clusters: number; shortlisted: number };
+  probeSummary: Record<string, { count: number; spent: number; ads: number }>;
+  problems: PipelineProblem[];
+  queries: PipelineQuery[];
+  clusters: PipelineCluster[];
+}
+
+interface ScoredProduct {
+  id: number;
+  name: string;
+  category: string | null;
+  cjPid: string | null;
+  image: string | null;
+  storeUrl: string | null;
+  metaAdLibraryUrl: string;
+  adCount: number;
+  distinctDomains: number;
+  distinctPages: number;
+  medianAdAge: number | null;
+  clusterConfidence: number;
+  adAgeSample: number[];
+  score: {
+    final: number | null;
+    raw: number | null;
+    saturationPenalty: number;
+    verdict: Verdict;
+    gates: Record<'g1'|'g2'|'g3'|'g4'|'g5'|'g6'|'g7', number | null>;
+    hardStops: string[];
+    topReasons: string[];
+    evidence: Record<string, unknown>;
+    nextAction: string | null;
+  };
+  supplier: { cogs: number; method: string; url: string } | null;
+  economics: { sellPrice: number; markup: number | null; contribution: number | null; maxCac: number | null } | null;
+  problem: { name: string; summary: string; painLevel: number | null; trendDirection: string | null } | null;
+}
+
+/* ─── Verdict styling ──────────────────────────────────────── */
+
+const VERDICT_STYLE: Record<Verdict, { bg: string; color: string; label: string; emoji: string }> = {
+  TEST_NOW:    { bg: 'rgba(16,185,129,0.15)', color: '#10b981', label: 'TEST NOW',    emoji: '🔥' },
+  STRONG_TEST: { bg: 'rgba(59,130,246,0.15)', color: '#3b82f6', label: 'STRONG TEST', emoji: '🟢' },
+  WATCH:       { bg: 'rgba(245,158,11,0.15)', color: '#f59e0b', label: 'WATCH',       emoji: '🟡' },
+  REJECT:      { bg: 'rgba(239,68,68,0.15)',  color: '#ef4444', label: 'REJECT',      emoji: '🔴' },
+  PENDING:     { bg: 'rgba(148,163,184,0.15)', color: '#64748b', label: 'PENDING',    emoji: '⏳' },
 };
 
-function SourceBadge({ tag, tiktok }: { tag?: SourceTag; tiktok?: TikTokSummary | null }) {
-  const { tx } = useTranslation();
-  if (!tag) return null;
-  const cfg = SOURCE_CONFIG[tag];
-  const detail = tiktok
-    ? ` · ${tiktok.distinctCreators} ${tx('creators')}, ${fmtPlays(tiktok.totalPlays)} ${tx('plays')}`
-    : '';
-  return (
-    <span
-      title={tx(cfg.title) + detail}
-      className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-bold font-mono"
-      style={{ background: cfg.bg, color: cfg.color }}
-    >
-      {tag}
-    </span>
-  );
-}
+/* Human-readable stage labels for the stepper. */
+const STAGE_LABELS: Record<string, string> = {
+  PROBLEM_RESEARCH:    '1. Problem Research',
+  SEARCH_PACK:         '2. Search Terms',
+  META_PROBE:          '3. Scraping Meta Ads',
+  NORMALIZATION:       '4. Cleanup + Blocklist',
+  CLUSTERING:          '5. Grouping Products',
+  BRAND_FILTER:        '6. Filtering Brands',
+  RISK_ANALYSIS:       '7. Landing + Shopify Pull',
+  SUPPLIER_ANALYSIS:   '8. Supplier Match',
+  ECONOMICS_ANALYSIS:  '9. Economics',
+  SCORING:             '10. Ranking',
+  MOMENTUM_SNAPSHOT:   '11. Snapshot',
+};
 
-function fmtPlays(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-  if (n >= 1_000) return `${Math.round(n / 1_000)}K`;
-  return String(n);
-}
+/* ─── Page ──────────────────────────────────────────────────── */
 
-/* ─── Marketplace Selector Cards ────────────────────────────── */
-function MarketplaceSelector({
-  selected,
-  onSelect,
-}: {
-  selected: string;
-  onSelect: (code: string) => void;
-}) {
-  const { tx } = useTranslation();
-  return (
-    <div className="flex flex-wrap gap-2">
-      {MARKETPLACES.map(m => (
-        <button
-          key={m.code}
-          onClick={() => onSelect(m.code)}
-          className="flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium transition-all cursor-pointer"
-          style={{
-            background: selected === m.code ? 'var(--accent-light)' : 'var(--surface)',
-            border: `1.5px solid ${selected === m.code ? 'var(--accent)' : 'var(--border)'}`,
-            color: selected === m.code ? 'var(--accent)' : 'var(--text-secondary)',
-          }}
-        >
-          <span className="text-base">{m.flag}</span>
-          <span>{tx(m.label)}</span>
-        </button>
-      ))}
-    </div>
-  );
-}
-
-/* ─── Stat Card ─────────────────────────────────────────────── */
-function StatCard({ label, value, accent }: { label: string; value: number | string; accent?: boolean }) {
-  return (
-    <div
-      className="rounded-xl px-5 py-3.5"
-      style={{
-        background: accent ? 'var(--accent-light)' : 'var(--surface)',
-        border: `1px solid ${accent ? 'var(--accent)' : 'var(--border)'}`,
-      }}
-    >
-      <div className="text-[11px] font-medium uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>
-        {label}
-      </div>
-      <div
-        className="text-xl font-bold mt-0.5"
-        style={{ color: accent ? 'var(--accent)' : 'var(--text)' }}
-      >
-        {value}
-      </div>
-    </div>
-  );
-}
-
-/* ─── Best-market cell ──────────────────────────────────────────
-   Four states, and keeping them visually distinct is the point of the
-   whole feature: not scanned, scanning, scanned-with-a-winner, and
-   scanned-with-no-winner. The last one is a real result — "we checked
-   every market and none of them are worth it" — so it must not look
-   like the first.
-   ─────────────────────────────────────────────────────────────── */
-function BestMarketCell({
-  scan, progress, fallback, onScan,
-}: {
-  scan?: MarketScan;
-  progress?: ScanProgress;
-  fallback: string;
-  onScan: () => void;
-}) {
-  const { tx } = useTranslation();
-  if (progress) {
-    return (
-      <div className="text-xs" style={{ color: 'var(--accent)' }}>
-        <div className="font-medium">{FLAG[progress.current] ?? ''} {progress.current}…</div>
-        <div style={{ color: 'var(--text-muted)' }}>{progress.done}/{progress.total}</div>
-      </div>
-    );
-  }
-
-  if (!scan) {
-    return (
-      <div>
-        <button
-          onClick={e => { e.stopPropagation(); onScan(); }}
-          className="s-btn s-btn-xs s-btn-accent-outline"
-          title={tx("Score every other market on demand, competition, saturation and creative headroom — then recommend the best opportunity, not the busiest market")}
-        >
-          <StaticText text={"🎯 Find Best Market"} /></button>
-        {fallback && (
-          <div className="text-[10px] mt-1" style={{ color: 'var(--text-muted)' }}>
-            {fallback}
-          </div>
-        )}
-      </div>
-    );
-  }
-
-  if (!scan.best) {
-    const allUnknown = scan.verdicts.every(v => v.verdict === 'unknown');
-    return (
-      <div
-        className="text-xs"
-        title={allUnknown
-          ? 'Every lookup failed — this is not a result, retry it'
-          : scan.verdicts.map(v => `${v.country}: ${v.verdict}`).join(', ')}
-      >
-        <span style={{ color: allUnknown ? 'var(--text-muted)' : '#ef4444' }}>
-          {allUnknown ? tx("⚪ lookup failed") : tx("🔴 no gap found")}
-        </span>
-        {/* A failed scan is the case that most needs a retry, and the
-            old cell offered none — the row was stuck on its worst
-            result until the whole search was re-run. */}
-        <button
-          onClick={e => { e.stopPropagation(); onScan(); }}
-          className="block text-[10px] mt-1 underline"
-          style={{ color: 'var(--text-muted)' }}
-          title={tx("Run the market scan again (costs another Apify lookup per country)")}
-        >
-          <StaticText text={"re-scan"} /></button>
-      </div>
-    );
-  }
-
-  const top = scan.verdicts.find(v => v.country === scan.best)!;
-  const cfg = VERDICT_CONFIG[top.verdict] ?? VERDICT_CONFIG.unknown;
-  const o = top.opportunity;
-
-  return (
-    <div title={[
-      ...top.reasons,
-      o && `${tx('Opportunity')} — ${tx('demand')} ${o.demand} · ${tx('competition')} ${o.competition} · ${tx('saturation')} ${o.saturation} · ${tx('headroom')} ${o.headroom}`,
-    ].filter(Boolean).join(' · ')}>
-      <div
-        className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold"
-        style={{ background: cfg.bg, color: cfg.color }}
-      >
-        {FLAG[top.country] ?? ''} {top.country} {tx(cfg.label)}
-      </div>
-      <div className="text-[10px] mt-1 flex items-center gap-1" style={{ color: 'var(--text-muted)' }}>
-        <span>{top.score}</span>
-        {/* Confidence is surfaced, not hidden: a GO built on an
-            untranslated query is exactly the false gap this warns about. */}
-        {top.confidence !== 'high' && (
-          <span title={tx("Lower confidence — see reasons")} style={{ color: '#f59e0b' }}>
-            ⚠ {top.confidence}
-          </span>
-        )}
-        {top.gpsr && <span title={tx("EU GPSR: Responsible Person required")}>⚖</span>}
-        <button
-          onClick={e => { e.stopPropagation(); onScan(); }}
-          className="underline"
-          title={tx("Run the market scan again (costs another Apify lookup per country)")}
-        >
-          ↻
-        </button>
-      </div>
-    </div>
-  );
-}
-
-/* ─── Supplier match cell ───────────────────────────────────── */
-function SupplierCell({ match }: { match?: SupplierMatch | null }) {
-  const { tx } = useTranslation();
-  // Undefined/null = the supplier pass never reached this row (deadline
-  // or the pass failed). Distinct from a confirmed no-match.
-  if (!match) {
-    return <span className="text-xs" style={{ color: 'var(--text-muted)' }}>—</span>;
-  }
-
-  if (!match.matched) {
-    return (
-      <span
-        className="text-xs font-medium"
-        style={{ color: 'var(--danger, #ef4444)' }}
-        title={match.reason ? `${match.reason} (${tx('searched')} "${match.query}")` : `${tx('searched')} "${match.query}"`}
-      >
-        <StaticText text={"none"} /></span>
-    );
-  }
-
-  /* Image-confirmed is the only tier worth trusting on its own: the
-     seller is running the supplier's own photo. Title-only matches are
-     shown but visually demoted. */
-  const confirmed = match.method === 'image';
-  const cogs = match.cogs !== null ? `$${match.cogs.toFixed(2)}` : '—';
-
-  return (
-    <a
-      href={match.url ?? '#'}
-      target="_blank"
-      rel="noopener noreferrer"
-      onClick={e => e.stopPropagation()}
-      className="inline-block"
-      title={`${match.title ?? ''}\n${match.method} match · confidence ${match.confidence} · ${match.candidates} listings`}
-      style={{ textDecoration: 'none' }}
-    >
-      <div
-        className="text-sm font-semibold"
-        style={{ color: confirmed ? 'var(--success)' : 'var(--text)' }}
-      >
-        {cogs}
-      </div>
-      <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-        {confirmed ? tx("📷 confirmed") : `${Math.round(match.confidence * 100)}% title`}
-      </div>
-    </a>
-  );
-}
-
-/* ─── Progress Steps ────────────────────────────────────────── */
-function ScrapeProgress({ step, twoPass, tiktok }: { step: number; twoPass: boolean; tiktok: boolean }) {
-  const { tx } = useTranslation();
-  const steps = twoPass
-    ? [
-        { label: 'Building search queries', icon: '🔍' },
-        { label: 'Pass 1: Scraping ads', icon: '📡' },
-        { label: 'Pass 2: Product noun search', icon: '🎯' },
-        { label: 'Clustering & scoring', icon: '📊' },
-        { label: 'Matching suppliers', icon: '📦' },
-      ]
-    : [
-        { label: 'Building search queries', icon: '🔍' },
-        { label: 'Scraping Meta Ad Library', icon: '📡' },
-        { label: 'Filtering & hashing', icon: '🧠' },
-        { label: 'Clustering & scoring', icon: '📊' },
-        { label: 'Matching suppliers', icon: '📦' },
-      ];
-
-  /* TikTok runs in parallel with the Meta leg but is polled after it,
-     so its steps land between scoring and the supplier pass. Inserted
-     rather than appended to keep "Matching suppliers" last — it runs
-     over the merged list. */
-  if (tiktok) {
-    steps.splice(4, 0,
-      { label: 'TikTok product validation', icon: '🎵' },
-      { label: 'Cross-platform reference', icon: '🔗' },
-    );
-  }
-
-  return (
-    <div
-      className="rounded-xl p-8 flex flex-col items-center gap-6"
-      style={{ background: 'var(--surface)', border: '1px solid var(--border)' }}
-    >
-      <div className="s-spinner" style={{ width: 40, height: 40 }} />
-      <div className="text-center">
-        <div className="text-base font-semibold mb-1" style={{ color: 'var(--text)' }}>
-          <StaticText text={"Discovering winning products..."} /></div>
-        <div className="text-sm" style={{ color: 'var(--text-muted)' }}>
-          <StaticText text={"This may take 2-4 minutes. Quality over speed."} /></div>
-      </div>
-      <div className="flex gap-3 mt-2">
-        {steps.map((s, i) => (
-          <div
-            key={i}
-            className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium transition-all"
-            style={{
-              background: i <= step ? 'var(--accent-light)' : 'var(--surface-2)',
-              color: i <= step ? 'var(--accent)' : 'var(--text-muted)',
-              border: `1px solid ${i === step ? 'var(--accent)' : 'transparent'}`,
-            }}
-          >
-            <span>{s.icon}</span>
-            {tx(s.label)}
-            {i < step && <span className="text-green-500">✓</span>}
-            {i === step && <span className="s-spinner" style={{ width: 14, height: 14 }} />}
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-/* Product name is the ad headline — long, brand-laden, and useless as a
-   search term. Take the leading noun phrase, which is what the Ad
-   Library actually matches on. Shared by the market scan and the
-   "View All Product Ads" link so the two never search different things
-   for the same row. */
-function productSearchQuery(p: Pick<MetaProduct, 'name'>): string {
-  return p.name.split(/[|,–—-]/)[0].trim().slice(0, 60) || p.name;
-}
-
-/* ─── Product Row (expanded detail) ─────────────────────────── */
-function ProductDetail({ product, market, onClose }: {
-  product: MetaProduct; market: string; onClose: () => void;
-}) {
-  const { locale, tx } = useTranslation();
-  /* The row's OWN market when known — a product discovered in the UK
-     should open its competitor search in the UK, not in whatever the
-     dropdown happens to say now. */
-  const country = product.currentMarketplace || market || 'US';
-  const allAdsUrl = buildAdLibraryUrl(productSearchQuery(product), country);
-
-  return (
-    <tr>
-      <td colSpan={11} style={{ padding: 0 }}>
-        <div
-          className="p-5 flex gap-5"
-          style={{ background: 'var(--surface-2)', borderBottom: '1px solid var(--border)' }}
-        >
-          {/* Image */}
-          {product.image && (
-            <img
-              src={product.image}
-              alt={product.name}
-              className="rounded-lg object-cover"
-              style={{ width: 120, height: 120, flexShrink: 0 }}
-            />
-          )}
-
-          {/* Info */}
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-3 mb-3">
-              <span className="text-base font-bold" style={{ color: 'var(--text)' }}>{product.pageName}</span>
-              <SignalBadge signal={product.signal} />
-              <SourceBadge tag={product.sourceTag} tiktok={product.tiktok} />
-              {product.pageLikes > 0 && (
-                <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                  {product.pageLikes.toLocaleString(locale === 'tr' ? 'tr-TR' : 'en-US')} {' '}<StaticText text={"page likes"} /></span>
-              )}
-            </div>
-
-            {/* Ad copy preview */}
-            {product.adCopy && (
-              <div
-                className="text-sm leading-relaxed mb-3 rounded-lg p-3"
-                style={{ color: 'var(--text-secondary)', background: 'var(--surface)', maxWidth: 600 }}
-              >
-                &ldquo;{product.adCopy.slice(0, 200)}{product.adCopy.length > 200 ? '...' : ''}&rdquo;
-              </div>
-            )}
-
-            {/* TikTok evidence — the organic side of the same product.
-                Creator count, not video count, is the signal: one
-                creator posting ten times is spam, ten creators posting
-                once each is demand. */}
-            {product.tiktok && (
-              <div
-                className="text-xs rounded-lg p-3 mb-3"
-                style={{ background: 'rgba(236,72,153,0.07)', border: '1px solid rgba(236,72,153,0.25)', maxWidth: 600 }}
-              >
-                <div className="font-semibold mb-1 flex items-center gap-2" style={{ color: '#ec4899' }}>
-                  <span><StaticText text={"🎵 TikTok product signal"} /></span>
-                  {product.tiktok.productConfidence !== undefined && (
-                    <span
-                      className="rounded-full px-2 py-0.5 text-[10px]"
-                      style={{ background: 'rgba(16,185,129,0.14)', color: '#10b981' }}
-                    >
-                      {product.tiktok.productConfidence}<StaticText text={"% product confidence"} /></span>
-                  )}
-                </div>
-                {(product.tiktok.productFunction || product.tiktok.problemSolved) && (
-                  <div className="mb-1.5" style={{ color: 'var(--text)' }}>
-                    {product.tiktok.productCategory && <strong>{product.tiktok.productCategory}: </strong>}
-                    {product.tiktok.productFunction}
-                    {product.tiktok.problemSolved && ` · ${tx('Solves:')} ${product.tiktok.problemSolved}`}
-                  </div>
-                )}
-                <div style={{ color: 'var(--text-secondary)' }}>
-                  {product.tiktok.distinctCreators} {' '}<StaticText text={"creators ·"} />{' '}{product.tiktok.videoCount} {' '}<StaticText text={"videos ·"} />{' '}
-                  {product.tiktok.medianPlays !== undefined
-                    ? `${fmtPlays(product.tiktok.medianPlays)} ${tx('median plays')}`
-                    : `${fmtPlays(product.tiktok.totalPlays)} ${tx('total plays')}`}
-                  {' '}<StaticText text={"(top"} />{' '}{fmtPlays(product.tiktok.maxPlays)})
-                  {product.tiktok.medianEngagementRate !== undefined
-                    && ` · ${product.tiktok.medianEngagementRate.toFixed(1)}% ${tx('median engagement')}`}
-                  {product.tiktok.daysSinceFirst !== null
-                    && product.tiktok.daysSinceFirst !== undefined
-                    && ` · ${tx('started')} ${product.tiktok.daysSinceFirst}${tx('d')} ${tx('ago')}`}
-                  {product.tiktok.daysSinceNewest !== null
-                    && product.tiktok.daysSinceNewest !== undefined
-                    && ` · ${tx('last post')} ${product.tiktok.daysSinceNewest}${tx('d')} ${tx('ago')}`}
-                </div>
-                {product.tiktok.productEvidence && product.tiktok.productEvidence.length > 0 && (
-                  <div className="mt-1" style={{ color: 'var(--text-muted)' }}>
-                    <StaticText text={"Evidence:"} />{' '}{product.tiktok.productEvidence.join(' · ')}
-                  </div>
-                )}
-                {/* Both clocks, because they answer different questions:
-                    "started" is how early we are, "last post" is whether
-                    the trend is still alive. A 20-day-old trend with no
-                    post in 70 days is over, not new. */}
-                {product.tiktok.hashtags?.length > 0 && (
-                  <div className="mt-1 font-mono" style={{ color: 'var(--text-muted)' }}>
-                    {product.tiktok.hashtags.slice(0, 8).map(h => `#${h}`).join(' ')}
-                  </div>
-                )}
-                {product.tiktok.topVideoUrl && (
-                  <a
-                    href={product.tiktok.topVideoUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-block mt-1.5"
-                    style={{ color: '#ec4899' }}
-                  >
-                    <StaticText text={"▶ Top video"} /></a>
-                )}
-              </div>
-            )}
-
-            {/* Meta pills */}
-            <div className="flex gap-2 flex-wrap">
-              <span className="s-badge s-badge-accent">
-                {product.adVariants}<StaticText text={"× ad variants"} /></span>
-              <span className="s-badge s-badge-muted">
-                {product.daysRunning} {' '}<StaticText text={"days running"} /></span>
-              <span className="s-badge s-badge-muted">
-                {product.adCount} {' '}<StaticText text={"ad"} />{product.adCount !== 1 ? 's' : ''}
-              </span>
-              {product.distinctDomains >= 2 && (
-                <span className="s-badge s-badge-accent">
-                  {product.distinctDomains} {' '}<StaticText text={"stores"} /></span>
-              )}
-              {product.euReach !== null && product.euReach > 0 && (
-                <span className="s-badge s-badge-accent">
-                  {product.euReach >= 1000 ? `${Math.round(product.euReach / 1000)}K` : product.euReach} {' '}<StaticText text={"EU reach"} /></span>
-              )}
-              {product.collationDelta !== null && product.collationDelta > 0 && (
-                <span className="s-badge s-badge-accent">
-                  +{product.collationDelta} {' '}<StaticText text={"stores vs last scan"} /></span>
-              )}
-              {product.hasVideo && (
-                <span className="s-badge s-badge-muted"><StaticText text={"📹 Video ad"} /></span>
-              )}
-              {product.ctaText && (
-                <span className="s-badge s-badge-muted"><StaticText text={"CTA:"} />{' '}{product.ctaText}</span>
-              )}
-            </div>
-
-            {/* Domains list */}
-            {product.domains && product.domains.length > 0 && (
-              <div className="flex gap-1.5 flex-wrap mt-2">
-                {product.domains.map(d => (
-                  <span
-                    key={d}
-                    className="text-[10px] rounded px-1.5 py-0.5 font-mono"
-                    style={{ background: 'var(--surface)', color: 'var(--text-secondary)', border: '1px solid var(--border)' }}
-                  >
-                    {d}
-                  </span>
-                ))}
-              </div>
-            )}
-
-            {/* Links */}
-            <div className="flex gap-3 mt-3">
-              {product.storeLink && (
-                <a
-                  href={product.storeLink}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="s-btn s-btn-sm s-btn-secondary"
-                >
-                  <StaticText text={"🔗 Visit Store"} /></a>
-              )}
-              {product.adLibraryUrl && (
-                <a
-                  href={product.adLibraryUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="s-btn s-btn-sm s-btn-ghost"
-                  title={tx("The one ad this row was built from")}
-                >
-                  <StaticText text={"📢 View Ad"} /></a>
-              )}
-              {/* A different question from "View Ad": that opens the single
-                  creative we scored, this opens the whole competitive set
-                  for the product — every seller, offer, hook and variant
-                  currently running. Keyword search, not the ad permalink. */}
-              <a
-                href={allAdsUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="s-btn s-btn-sm s-btn-secondary"
-                title={`Search the Ad Library in ${country} for every ad running for "${productSearchQuery(product)}" — competitors, creatives, offers and variants`}
-              >
-                <StaticText text={"🔎 View All Product Ads"} /></a>
-              <button onClick={onClose} className="s-btn s-btn-sm s-btn-ghost ml-auto">
-                <StaticText text={"Close"} /></button>
-            </div>
-          </div>
-        </div>
-      </td>
-    </tr>
-  );
-}
-
-/* ─── Main Page ──────────────────────────────────────────────── */
 export default function NicheScraperPage() {
-  const { tx } = useTranslation();
   const { t } = useTranslation();
   const [libraryTab, setLibraryTab] = useState<'explore' | 'winning'>('explore');
-  const [market, setMarket] = useState('US');
-  const [niche, setNiche] = useState('All Niches');
-  const [products, setProducts] = useState<MetaProduct[]>([]);
-  const [stats, setStats] = useState<RunStats | null>(null);
-  const [running, setRunning] = useState(false);
-  const [progressStep, setProgressStep] = useState(0);
-  const [error, setError] = useState<string | null>(null);
-  /* Non-fatal: the scan succeeded, only the supplier pass didn't. Shown
-     as a warning so scores aren't silently missing the sourcing axis. */
-  const [supplierNote, setSupplierNote] = useState<string | null>(null);
-  /* Same contract as supplierNote: the Meta scan stands on its own, so
-     a dead TikTok actor is a note, never an error. */
-  const [tiktokNote, setTiktokNote] = useState<string | null>(null);
-  const [tiktokEnabled, setTiktokEnabled] = useState(true);
-  /* Two independent lists, never one. `products` is the Facebook tab —
-     it is also what a Meta-only run produces, so nothing about the
-     single-platform path changes. */
-  const [ttProducts, setTtProducts] = useState<MetaProduct[]>([]);
-  const [tab, setTab] = useState<ProductSource>('facebook');
-  const [crossrefStats, setCrossrefStats] = useState<CrossrefStats | null>(null);
-  const [tiktokStats, setTiktokStats] = useState<TikTokRunStats | null>(null);
-  const [signalFilter, setSignalFilter] = useState<Signal>('all');
-  const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [addedToPool, setAddedToPool] = useState<Set<string>>(new Set());
-  const [search, setSearch] = useState('');
-  /* Default ON. Pass 1 only buys hook ads; Pass 2 is the pass that
-     searches the product nouns those ads revealed, which is where the
-     actual products come from. Defaulting it off made the weak mode the
-     normal one. Still switchable — it roughly doubles the Apify bill. */
-  const [twoPass, setTwoPass] = useState(true);
-  /* Total TikTok items for the whole run, split across both passes
-     server-side. Previously fixed at 200 PER PASS, which is how a
-     "200 ad" request turned into ~1 000 scraped items. */
-  const [tiktokLimit, setTiktokLimit] = useState(200);
-  const [marketScans, setMarketScans] = useState<Record<string, MarketScan>>({});
-  const [scanProgress, setScanProgress] = useState<Record<string, ScanProgress>>({});
-  const [poolIds, setPoolIds] = useState<Record<string, number>>({});
-
-  /* Seed "✓ Added" from the database on mount. Without this the badge
-     lived only in React state, so a refresh made every pooled product
-     look un-pooled and the obvious next action was to add it twice. */
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await fetch('/api/niche-scraper/pool');
-        if (!res.ok) return;
-        const data = await res.json() as { items?: Array<Record<string, unknown>> };
-        if (cancelled || !data.items) return;
-        setAddedToPool(new Set(
-          data.items.map(r => String(r.product_name ?? '').toLowerCase()).filter(Boolean),
-        ));
-      } catch { /* Pool state is a convenience; the page works without it. */ }
-    })();
-    return () => { cancelled = true; };
-  }, []);
-
-  const pollUntilDone = useCallback(async (runId: string): Promise<string> => {
-    for (;;) {
-      await new Promise(r => setTimeout(r, 5000));
-      const res = await fetch(`/api/niche-scraper/run?action=status&runId=${runId}`);
-      const data = await res.json() as { status: string; datasetId?: string };
-      if (data.status === 'SUCCEEDED') return data.datasetId ?? '';
-      if (['FAILED', 'ABORTED', 'TIMED-OUT'].includes(data.status)) {
-        throw new Error(`Apify run ${data.status}`);
-      }
-    }
-  }, []);
-
-  /* TikTok's own poller. Separate from pollUntilDone because it hits a
-     different action and, more importantly, must never throw: every
-     TikTok failure downgrades to Meta-only results. Returns '' when the
-     run is unusable, and gives up after ~8 min so a wedged actor can't
-     hold the button hostage. */
-  const pollTikTok = useCallback(async (runId: string): Promise<string> => {
-    const deadline = Date.now() + 8 * 60_000;
-    while (Date.now() < deadline) {
-      await new Promise(r => setTimeout(r, 5000));
-      try {
-        const res = await fetch(`/api/niche-scraper/run?action=tiktok-status&tiktokRunId=${runId}`);
-        const data = await res.json() as { status?: string; datasetId?: string; failed?: boolean };
-        if (data.status === 'SUCCEEDED') return data.datasetId ?? '';
-        if (data.failed || ['FAILED', 'ABORTED', 'TIMED-OUT'].includes(data.status ?? '')) {
-          setTiktokNote(`${tx('TikTok run')} ${data.status ?? tx('failed')} — ${tx('showing Meta results only')}`);
-          return '';
-        }
-      } catch {
-        /* Transient network blip; the next tick retries. */
-      }
-    }
-    setTiktokNote(tx('TikTok run timed out — showing Meta results only'));
-    return '';
-  }, [tx]);
-
-  const handleRun = useCallback(async () => {
-    setRunning(true);
-    setError(null);
-    setSupplierNote(null);
-    setTiktokNote(null);
-    setProducts([]);
-    setTtProducts([]);
-    setTab('facebook');
-    setStats(null);
-    setCrossrefStats(null);
-    setTiktokStats(null);
-    setExpandedId(null);
-    setProgressStep(0);
-
-    try {
-      // Step 1: Start the actor (~2s)
-      setProgressStep(0);
-      const startRes = await fetch('/api/niche-scraper/run', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          niche: niche === 'All Niches' ? 'all' : niche.toLowerCase(),
-          market,
-          twoPass,
-          tiktok: tiktokEnabled,
-          tiktokLimit,
-        }),
-      });
-      const startData = await startRes.json() as {
-        runId?: string; datasetId?: string;
-        market?: string; niche?: string;
-        tiktokRunId?: string; tiktokDatasetId?: string; tiktokError?: string;
-        error?: string;
-      };
-      if (!startRes.ok || startData.error) {
-        setError(startData.error ?? tx('Failed to start scraping'));
-        return;
-      }
-      /* The route already tried to start TikTok and reported failure
-         without failing the request — surface it and carry on. */
-      if (startData.tiktokError) setTiktokNote(startData.tiktokError);
-
-      // Step 2: Poll until pass 1 finishes (2-5 min)
-      setProgressStep(1);
-      await pollUntilDone(startData.runId!);
-      const pass1DatasetId = startData.datasetId!;
-
-      // Step 3 (optional): Two-pass search
-      let finalDatasetId = pass1DatasetId;
-      if (twoPass) {
-        setProgressStep(2);
-        const pass2Res = await fetch(
-          `/api/niche-scraper/run?action=pass2&pass1DatasetId=${pass1DatasetId}&market=${startData.market}`,
-        );
-        const pass2Data = await pass2Res.json() as {
-          runId?: string; datasetId?: string;
-          skip?: boolean; error?: string;
-        };
-        if (pass2Data.runId && !pass2Data.skip) {
-          await pollUntilDone(pass2Data.runId);
-          finalDatasetId = pass2Data.datasetId!;
-        }
-      }
-
-      // Step 4: Fetch results and score (~5s)
-      setProgressStep(3);
-      const nicheKey = niche === 'All Niches' ? 'all' : niche.toLowerCase();
-      const resultsUrl = `/api/niche-scraper/run?action=results&datasetId=${finalDatasetId}&market=${startData.market}&niche=${encodeURIComponent(nicheKey)}&twoPass=${twoPass}&pass1DatasetId=${pass1DatasetId}`;
-      const resultsRes = await fetch(resultsUrl);
-      const resultsData = await resultsRes.json() as {
-        products?: MetaProduct[];
-        stats?: RunStats;
-        error?: string;
-      };
-
-      if (!resultsRes.ok || resultsData.error) {
-        setError(resultsData.error ?? tx('Failed to process results'));
-        return;
-      }
-
-      setProducts(resultsData.products ?? []);
-      setStats(resultsData.stats ?? null);
-
-      /* ── Steps 5-6: the TikTok leg and the cross-reference ──────
-         The TikTok actor has been running since the POST, in parallel
-         with Meta — it is only *polled* here, after Meta's results are
-         already on screen. Wrapped whole in try/catch because TikTok is
-         additive: anything that goes wrong on this side leaves the Meta
-         list exactly as it is. */
-      let crossrefCount: number | null = null;
-      if (startData.tiktokRunId) {
-        setProgressStep(4);
-        try {
-          const ttPass1 = await pollTikTok(startData.tiktokRunId);
-          if (ttPass1) {
-            let ttDatasetId = ttPass1;
-
-            /* Same shape as Meta's pass 2: mine product nouns out of
-               pass 1, supplier-gate them, scrape again. Skips silently
-               when nothing repeats across creators. */
-            if (twoPass) {
-              const ttP2Res = await fetch(
-                `/api/niche-scraper/run?action=tiktok-pass2&tiktokPass1DatasetId=${ttPass1}`
-                + `&tiktokLimit=${tiktokLimit}&twoPass=${twoPass}`,
-              );
-              const ttP2 = await ttP2Res.json() as {
-                tiktokRunId?: string; tiktokDatasetId?: string;
-                skip?: boolean; error?: string;
-              };
-              if (ttP2.tiktokRunId && !ttP2.skip) {
-                const done = await pollTikTok(ttP2.tiktokRunId);
-                if (done) ttDatasetId = ttP2.tiktokDatasetId ?? done;
-              }
-            }
-
-            const ttRes = await fetch(
-              `/api/niche-scraper/run?action=tiktok-results&tiktokDatasetId=${ttDatasetId}`
-              + `&tiktokPass1DatasetId=${ttPass1}&niche=${encodeURIComponent(nicheKey)}`
-              + `&tiktokLimit=${tiktokLimit}&twoPass=${twoPass}`,
-            );
-            const ttData = await ttRes.json() as {
-              products?: unknown[];
-              stats?: TikTokRunStats;
-              error?: string;
-            };
-            if (!ttRes.ok || ttData.error) {
-              setTiktokNote(ttData.error ?? tx('TikTok results unavailable'));
-            } else {
-              setTiktokStats(ttData.stats ?? null);
-              setProgressStep(5);
-              const xrefRes = await fetch(
-                `/api/niche-scraper/run?action=crossref&niche=${encodeURIComponent(nicheKey)}`,
-              );
-              const xrefData = await xrefRes.json() as {
-                facebook?: MetaProduct[]; tiktok?: MetaProduct[];
-                stats?: CrossrefStats; error?: string;
-              };
-              const fbList = xrefData.facebook ?? [];
-              const ttList = xrefData.tiktok ?? [];
-              if (xrefRes.ok && (fbList.length || ttList.length)) {
-                /* Two lists in, two lists out. The Facebook list is
-                   replaced rather than appended to because crossref
-                   re-emits it with the [FB+TT ✓] badges attached. */
-                setProducts(fbList);
-                setTtProducts(ttList);
-                setCrossrefStats(xrefData.stats ?? null);
-                crossrefCount = fbList.length + ttList.length;
-              } else if (xrefData.error) {
-                setTiktokNote(xrefData.error);
-              }
-            }
-          }
-        } catch (e) {
-          setTiktokNote(`${tx('TikTok leg failed:')} ${(e as Error).message} — ${tx('Meta results kept')}`);
-        }
-      }
-
-      /* Step 7: supplier match. Separate call because CJ throttles to
-         ~1 req/sec; results are already on screen while this runs, and a
-         failure here must not discard the scan. Runs over BOTH lists —
-         TikTok-only products need sourcing just as much, and they have
-         no ad-library signal to fall back on if the waterfall skips
-         them. */
-      const listLength = crossrefCount ?? resultsData.products?.length ?? 0;
-      if (listLength > 0) {
-        setProgressStep(startData.tiktokRunId ? 6 : 4);
-        try {
-          const supRes = await fetch(
-            `/api/niche-scraper/run?action=supplier&niche=${encodeURIComponent(nicheKey)}`,
-          );
-          const supData = await supRes.json() as {
-            products?: MetaProduct[]; facebook?: MetaProduct[]; tiktok?: MetaProduct[];
-            error?: string;
-          };
-          if (supRes.ok && (supData.facebook?.length || supData.tiktok?.length)) {
-            /* Crossref shape: each list comes back separately re-ranked,
-               because the supplier gate moves scores. */
-            setProducts(supData.facebook ?? []);
-            setTtProducts(supData.tiktok ?? []);
-          } else if (supRes.ok && supData.products?.length) {
-            /* Meta-only run — one list, and it is the Facebook tab. */
-            setProducts(supData.products);
-          } else if (supData.error) {
-            setSupplierNote(supData.error);
-          }
-        } catch {
-          setSupplierNote(tx('Supplier matching failed — scores exclude sourcing'));
-        }
-      }
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setRunning(false);
-    }
-  }, [market, niche, twoPass, tiktokEnabled, tiktokLimit, pollUntilDone, pollTikTok, tx]);
-
-  /* ─── Market gap scan ──────────────────────────────────────────
-     Drives lib/market-gap.ts one country at a time.
-
-     The loop lives here, in the browser, rather than in the route,
-     because Vercel Hobby kills a function at 60s and five countries
-     cannot finish inside one. Looping client-side means each request
-     is a self-contained country, a slow market cannot take the others
-     down with it, and the row fills in as results land instead of
-     hanging on a single long request.
-
-     Sequential, not Promise.all: parallel requests would start five
-     Apify runs at once and Google Trends rate-limits hard under
-     concurrency. The whole scan is ~5 short requests, not one long one.
-     ────────────────────────────────────────────────────────────── */
-  const handleMarketScan = useCallback(async (product: MetaProduct) => {
-    const post = async (payload: Record<string, unknown>) => {
-      const res = await fetch('/api/niche-scraper/market-scan', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`);
-      return res.json();
-    };
-
-    const query = productSearchQuery(product);
-
-    try {
-      const plan = await post({
-        action: 'plan',
-        query,
-        name: product.name,
-        image: product.image,
-        sourceCountry: product.currentMarketplace || market,
-      }) as {
-        countries: string[];
-        terms: Record<string, string[]>;
-        imageHash: string | null;
-      };
-
-      const verdicts: CountryVerdict[] = [];
-      let apifyAds = 0;
-
-      for (let i = 0; i < plan.countries.length; i++) {
-        const country = plan.countries[i];
-        setScanProgress(prev => ({
-          ...prev,
-          [product.id]: { done: i, total: plan.countries.length, current: country },
-        }));
-
-        try {
-          const r = await post({
-            action: 'scan',
-            query,
-            name: product.name,
-            country,
-            imageHash: plan.imageHash,
-            terms: plan.terms?.[country],
-          }) as { verdict: CountryVerdict; apifyAds: number };
-          verdicts.push(r.verdict);
-          apifyAds += r.apifyAds ?? 0;
-        } catch (e) {
-          /* One country failing must not lose the others. Record it as
-             an explicit UNKNOWN so the UI shows a gap in coverage
-             rather than silently omitting the market. */
-          verdicts.push({
-            country, adCount: null, distinctAdvertisers: null, imageMatches: 0,
-            trendIndex: null, trendDirection: null, feasibility: 1,
-            score: null, verdict: 'unknown', confidence: 'low',
-            reasons: [`Scan failed: ${(e as Error).message}`],
-            gpsr: false, adLibraryUrl: '', queriesUsed: [query],
-          });
-        }
-      }
-
-      const { scan } = await post({
-        action: 'rank',
-        name: product.name,
-        sourceCountry: product.currentMarketplace || market,
-        verdicts,
-        apifyAds,
-      }) as { scan: MarketScan };
-
-      setMarketScans(prev => ({ ...prev, [product.id]: scan }));
-    } catch (e) {
-      setError(`${tx('Market scan failed:')} ${(e as Error).message}`);
-    } finally {
-      setScanProgress(prev => {
-        const next = { ...prev };
-        delete next[product.id];
-        return next;
-      });
-    }
-  }, [market, tx]);
-
-  const handleAddToPool = useCallback(async (product: MetaProduct) => {
-    /* If a gap scan was run, its winner supersedes the run's static
-       recommendation — it is the measured answer, not a heuristic. The
-       full scan travels with the product so the team can see the
-       reasoning rather than trusting a bare country code. */
-    const scan = marketScans[product.id];
-    try {
-      const res = await fetch('/api/niche-scraper/pool', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          product_name: product.name,
-          product_image: product.image,
-          score: product.score,
-          signal: product.signal,
-          why: product.why,
-          ad_count: product.adCount,
-          replication_count: product.adVariants,
-          days_running: product.daysRunning,
-          store_link: product.storeLink,
-          store_domain: product.storeDomain,
-          current_marketplace: product.currentMarketplace,
-          recommended_marketplace: scan?.best || product.recommendedMarketplace,
-          market_scan_json: scan ? JSON.stringify(scan) : null,
-          page_name: product.pageName,
-          page_likes: product.pageLikes,
-          ad_copy: product.adCopy,
-          ad_library_url: product.adLibraryUrl,
-          /* Everything the research produced, not just the scoring
-             inputs. The upstream evidence — Apify dataset, session row,
-             supplier cache entry — all expires; this JSON blob is the
-             only durable record of WHY the product was pooled, so it
-             carries the sourcing, reach and creative fields the columns
-             have no home for. */
-          meta_json: JSON.stringify({
-            distinctDomains: product.distinctDomains,
-            domains: product.domains,
-            /* Provenance travels with the product into the pool — a
-               [TT only] row's zeroed ad columns are otherwise
-               indistinguishable from a dead Meta product. */
-            sources: product.sources,
-            sourceTag: product.sourceTag,
-            platform: product.platform,
-            tiktok: product.tiktok ?? undefined,
-            /* Sourcing: the pooled product is the one someone will try
-               to buy, and a row with no supplier is a different task
-               from one with a confirmed CJ match and a COGS. */
-            supplier: product.supplier ?? undefined,
-            euReach: product.euReach,
-            collationDelta: product.collationDelta,
-            hasVideo: product.hasVideo,
-            ctaText: product.ctaText,
-            adVariants: product.adVariants,
-            /* Provenance of the SEARCH, so a pooled row can be traced
-               back to the run that produced it. */
-            niche,
-            sourceMarket: market,
-            searchQuery: productSearchQuery(product),
-            allAdsUrl: buildAdLibraryUrl(
-              productSearchQuery(product), product.currentMarketplace || market || 'US',
-            ),
-            pooledAt: new Date().toISOString(),
-          }),
-        }),
-      });
-      /* The route reports WHY it failed in the body; a bare "HTTP 500" sent
-         us hunting through server logs for a one-line schema error. */
-      const data = await res.json().catch(() => ({})) as { id?: number; error?: string };
-      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-      /* Keyed on the NAME, not the run-scoped product id: ids are
-         regenerated every scrape, so an id-keyed set could never be
-         rehydrated from the database and "✓ Added" died on refresh. */
-      setAddedToPool(prev => new Set(prev).add(product.name.toLowerCase()));
-      if (data.id) setPoolIds(prev => ({ ...prev, [product.name.toLowerCase()]: data.id! }));
-    } catch (e) {
-      /* Was a bare `catch {}`. A save that silently does nothing while
-         the button still flips to "✓ Added" is the worst outcome here —
-         the user believes the product is stored and it is not. */
-      setError(`${tx('Could not add')} "${product.name}" ${tx('to the pool:')} ${(e as Error).message}`);
-    }
-  }, [marketScans, niche, market, tx]);
-
-  /* A scan run AFTER pooling is the common order — Find Best Market
-     costs money, so it usually happens once the product is a keeper.
-     Patch it onto the stored row instead of stranding it in page state. */
-  useEffect(() => {
-    for (const [productId, scan] of Object.entries(marketScans)) {
-      const name = [...products, ...ttProducts].find(p => p.id === productId)?.name;
-      if (!name) continue;
-      const poolId = poolIds[name.toLowerCase()];
-      if (!poolId) continue;
-      fetch('/api/niche-scraper/pool', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: poolId, market_scan_json: JSON.stringify(scan) }),
-      }).catch(() => { /* Best effort — the scan is still in page state. */ });
-    }
-    // Runs on new scans only; poolIds/products are read, not tracked.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [marketScans]);
-
-  /* The visible list is one tab's list, never a concatenation. Filters,
-     counts and the table all read this. */
-  const tabProducts = tab === 'tiktok' ? ttProducts : products;
-
-  const filteredProducts = tabProducts.filter(p => {
-    if (signalFilter !== 'all' && p.signal !== signalFilter) return false;
-    if (search) {
-      const q = search.toLowerCase();
-      return p.name.toLowerCase().includes(q)
-        || p.pageName.toLowerCase().includes(q)
-        || p.storeDomain.toLowerCase().includes(q)
-        || p.adCopy.toLowerCase().includes(q);
-    }
-    return true;
-  });
-
-  const hasResults = products.length > 0 || ttProducts.length > 0;
-  /* Tabs appear only when there is a second list to switch to; a
-     Meta-only run keeps the single-table page it always had. */
-  const showTabs = ttProducts.length > 0;
 
   return (
     <div>
       <TopBar
         title={t('nicheScraper.title')}
         subtitle={libraryTab === 'explore'
-          ? tx("Meta Ad Library + TikTok · Product-First Discovery")
-          : tx("TrendTrack · Evidence-first winner validation")}
+          ? 'Problem-first product intelligence · mentor-rubric scoring'
+          : 'TrendTrack · evidence-first winner validation'}
       />
+
       <div className="px-4 pt-4 sm:px-7">
         <div className="inline-flex rounded-xl p-1" style={{ background: 'var(--surface-2)', border: '1px solid var(--border)' }}>
           {([
-            { key: 'explore' as const, label: 'Explore Ads' },
+            { key: 'explore' as const, label: 'Explore Products' },
             { key: 'winning' as const, label: 'TrendTrack' },
           ]).map(item => (
             <button
@@ -1267,501 +201,1189 @@ export default function NicheScraperPage() {
                 boxShadow: libraryTab === item.key ? '0 1px 3px rgba(0,0,0,.12)' : 'none',
               }}
             >
-              {tx(item.label)}
+              {item.label}
             </button>
           ))}
         </div>
       </div>
-      {libraryTab === 'winning' ? <WinningProductsPanel /> : (
-      <div style={{ padding: '24px 28px', maxWidth: 1400 }}>
 
-        {/* ─── Config Section ────────────────────────────── */}
-        <div
-          className="rounded-xl mb-6"
-          style={{ background: 'var(--surface)', border: '1px solid var(--border)' }}
-        >
-          {/* Marketplace */}
-          <div className="p-5 pb-4" style={{ borderBottom: '1px solid var(--border)' }}>
-            <div className="flex items-center gap-3 mb-3">
-              <span className="text-sm font-semibold" style={{ color: 'var(--text)' }}>
-                <StaticText text={"Which marketplace do you want to research?"} /></span>
-            </div>
-            <MarketplaceSelector selected={market} onSelect={setMarket} />
-          </div>
+      {libraryTab === 'winning' ? <WinningProductsPanel /> : <ExploreTab />}
+    </div>
+  );
+}
 
-          {/* Niche + Run */}
-          <div className="p-5 flex items-center gap-4 flex-wrap">
-            <div>
-              <label className="s-label"><StaticText text={"Niche"} /></label>
-              <select
-                value={niche}
-                onChange={e => setNiche(e.target.value)}
-                className="s-input"
-                style={{ width: 220 }}
+/* ─── Explore tab ──────────────────────────────────────────── */
+
+/* localStorage key for the in-flight run id — lets a user close the tab
+   and come back without losing the pipeline's progress. Server keeps
+   running the current stage regardless of the client; on remount the
+   client picks up wherever the state machine left off. */
+const RUN_KEY = 'sellora.v2.currentRunId';
+
+function ExploreTab() {
+  const [country, setCountry] = useState('US');
+  const [niches, setNiches] = useState<string[]>(['pets']);
+  const [depth, setDepth] = useState<1 | 2 | 3>(2);
+  const [budget, setBudget] = useState(1);
+
+  const [runId, setRunId] = useState<number | null>(null);
+  const [run, setRun] = useState<RunRow | null>(null);
+  const [stages, setStages] = useState<StageRow[]>([]);
+  const [details, setDetails] = useState<PipelineDetails | null>(null);
+  const [budgetState, setBudgetState] = useState<BudgetState | null>(null);
+  const [costsByProvider, setCostsByProvider] = useState<CostsByProvider>({});
+  const [products, setProducts] = useState<ScoredProduct[]>([]);
+  const [verdictCounts, setVerdictCounts] = useState<Record<string, number>>({});
+  const [error, setError] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [expandedId, setExpandedId] = useState<number | null>(null);
+  const [pooled, setPooled] = useState<Set<number>>(new Set());
+  const [showRejected, setShowRejected] = useState(false);
+
+  const abortRef = useRef(false);
+
+  /* Resume on mount: if there's a persisted runId, pick up its state.
+     The dispatcher loop below will drive it forward from where it is. */
+  useEffect(() => {
+    const stored = typeof window !== 'undefined' ? window.localStorage.getItem(RUN_KEY) : null;
+    if (stored) {
+      const id = Number(stored);
+      if (Number.isFinite(id)) setRunId(id);
+    }
+  }, []);
+
+  const toggleNiche = (n: string) => {
+    setNiches(prev => prev.includes(n) ? prev.filter(x => x !== n) : [...prev, n]);
+  };
+
+  const startRun = useCallback(async () => {
+    if (starting || niches.length === 0) return;
+    setStarting(true);
+    setError(null);
+    setProducts([]);
+    setStages([]);
+    setRun(null);
+    setBudgetState(null);
+    setRunId(null);
+    abortRef.current = false;
+
+    try {
+      const res = await fetch('/api/niche-scraper/v2/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ country, niches, depth, budgetUsd: budget }),
+      });
+      const data = await res.json() as { runId?: number; run?: RunRow; error?: string };
+      if (!res.ok || data.error || !data.runId) {
+        setError(data.error ?? 'Failed to start run');
+        setStarting(false);
+        return;
+      }
+      setRunId(data.runId);
+      setRun(data.run ?? null);
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(RUN_KEY, String(data.runId));
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setStarting(false);
+    }
+  }, [country, niches, depth, budget, starting]);
+
+  /* Explicit clear: wipes the persisted run and returns to setup view. */
+  const clearRun = useCallback(() => {
+    abortRef.current = true;
+    setRunId(null);
+    setRun(null);
+    setStages([]);
+    setProducts([]);
+    setVerdictCounts({});
+    setBudgetState(null);
+    setCostsByProvider({});
+    setError(null);
+    if (typeof window !== 'undefined') {
+      window.localStorage.removeItem(RUN_KEY);
+    }
+  }, []);
+
+  /* Drive the pipeline. One POST ?action=next per tick until terminal.
+     Independent of the status GET so a slow stage doesn't starve UI updates. */
+  useEffect(() => {
+    if (!runId) return;
+    abortRef.current = false;
+    let cancelled = false;
+
+    (async () => {
+      let idle = 0;
+      /* eslint-disable-next-line no-constant-condition */
+      while (!cancelled && !abortRef.current) {
+        try {
+          const statusRes = await fetch(`/api/niche-scraper/v2/run?runId=${runId}`);
+          const status = await statusRes.json() as {
+            run?: RunRow; stages?: StageRow[]; budget?: BudgetState;
+            costsByProvider?: CostsByProvider; error?: string;
+          };
+          if (!statusRes.ok || status.error) {
+            setError(status.error ?? `HTTP ${statusRes.status}`);
+            break;
+          }
+          if (status.run) setRun(status.run);
+          if (status.stages) setStages(status.stages);
+          if (status.budget) setBudgetState(status.budget);
+          if (status.costsByProvider) setCostsByProvider(status.costsByProvider);
+
+          /* Expose runId globally so the Export-CSV link inside a child
+             component can reach it without prop-drilling. */
+          if (typeof window !== 'undefined') {
+            (window as unknown as { __sellora_run_id?: number }).__sellora_run_id = runId;
+          }
+
+          if (status.run && ['COMPLETED', 'FAILED', 'CANCELLED'].includes(status.run.state)) {
+            await loadProducts(runId, setProducts, setVerdictCounts);
+            break;
+          }
+
+          /* Also load products periodically so partial results appear
+             while the pipeline is still running — user can watch scores
+             land instead of staring at a blank grid. */
+          if (status.run?.state === 'SCORING') {
+            await loadProducts(runId, setProducts, setVerdictCounts);
+          }
+
+          /* Live pipeline details — refresh every tick so problems and
+             queries show up right after their stages complete. Cheap
+             query (max ~400 small rows). */
+          await loadDetails(runId, setDetails);
+
+          /* Advance one stage. If the router returns a `deferred` note
+             the same stage is still running — small idle backoff to avoid
+             hammering the Vercel function. */
+          const nextRes = await fetch(
+            `/api/niche-scraper/v2/run?runId=${runId}&action=next`,
+            { method: 'POST' },
+          );
+          const nextData = await nextRes.json() as {
+            terminal?: boolean; stage?: string; error?: string;
+            outcome?: { done: boolean; note?: string };
+          };
+          if (nextData.error) {
+            setError(`Stage ${nextData.stage}: ${nextData.error}`);
+          }
+          if (nextData.terminal) {
+            await loadProducts(runId, setProducts, setVerdictCounts);
+            break;
+          }
+          if (nextData.outcome?.done === false) {
+            idle = Math.min(idle + 1, 6);
+          } else {
+            idle = 0;
+          }
+          await new Promise(r => setTimeout(r, 800 + idle * 400));
+        } catch (e) {
+          setError((e as Error).message);
+          break;
+        }
+      }
+    })();
+
+    return () => { cancelled = true; abortRef.current = true; };
+  }, [runId]);
+
+  const cancel = useCallback(async () => {
+    if (!runId) return;
+    abortRef.current = true;
+    try {
+      await fetch(`/api/niche-scraper/v2/run?runId=${runId}&action=cancel`, { method: 'POST' });
+    } catch { /* ignore */ }
+  }, [runId]);
+
+  const addToPool = useCallback(async (p: ScoredProduct) => {
+    try {
+      const res = await fetch('/api/niche-scraper/pool', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          product_name: p.name,
+          product_image: p.image,
+          score: p.score.final ?? 0,
+          signal: mapVerdictToSignal(p.score.verdict),
+          why: p.score.topReasons.join(' · '),
+          ad_count: p.adCount,
+          replication_count: p.distinctPages,
+          days_running: p.medianAdAge ?? 0,
+          store_link: p.supplier?.url ?? '',
+          store_domain: '',
+          current_marketplace: country,
+          recommended_marketplace: country,
+          page_name: '',
+          page_likes: 0,
+          ad_copy: p.problem?.summary ?? '',
+          ad_library_url: '',
+          meta_json: JSON.stringify({
+            v2: true,
+            runId, gates: p.score.gates, verdict: p.score.verdict,
+            hardStops: p.score.hardStops, evidence: p.score.evidence,
+            supplier: p.supplier, economics: p.economics,
+            problem: p.problem,
+          }),
+        }),
+      });
+      if (res.ok) {
+        setPooled(prev => new Set(prev).add(p.id));
+      } else {
+        const data = await res.json().catch(() => ({})) as { error?: string };
+        setError(data.error ?? 'Could not add to pool');
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, [country, runId]);
+
+  const running = !!run && !['COMPLETED', 'FAILED', 'CANCELLED'].includes(run.state);
+  const canStart = !running && niches.length > 0;
+
+  return (
+    <div style={{ padding: '24px 28px', maxWidth: 1400 }}>
+      {/* ─── Config ─── */}
+      <section className="rounded-xl mb-6" style={{ background: 'var(--surface)', border: '1px solid var(--border)' }}>
+        <ConfigBlock label="Market">
+          <div className="flex flex-wrap gap-2">
+            {COUNTRIES.map(c => (
+              <ChoiceChip
+                key={c.code}
+                active={country === c.code}
+                onClick={() => setCountry(c.code)}
+                disabled={running}
               >
-                {NICHES.map(n => <option key={n} value={n}>{tx(n)}</option>)}
-              </select>
-            </div>
+                <span className="mr-1.5">{c.flag}</span>{c.label}
+              </ChoiceChip>
+            ))}
+          </div>
+        </ConfigBlock>
 
-            <div className="flex-1" />
-
+        <ConfigBlock label={`Niches (${niches.length} selected)`}>
+          {/* Quick-pick row: select all, clear, or the "Trending" pseudo-mode
+              which asks Problem Radar to hunt HOT problems across every
+              approved niche rather than one specific vertical. */}
+          <div className="flex flex-wrap gap-2 mb-3">
             <button
-              onClick={() => setTwoPass(!twoPass)}
+              onClick={() => setNiches([...NICHES])}
               disabled={running}
-              className="flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium transition-all cursor-pointer"
+              className="rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer"
               style={{
-                background: twoPass ? 'var(--accent-light)' : 'var(--surface-2)',
-                border: `1.5px solid ${twoPass ? 'var(--accent)' : 'var(--border)'}`,
-                color: twoPass ? 'var(--accent)' : 'var(--text-muted)',
+                background: niches.length === NICHES.length ? 'var(--accent-light)' : 'var(--surface-2)',
+                color: niches.length === NICHES.length ? 'var(--accent)' : 'var(--text-secondary)',
+                border: `1.5px solid ${niches.length === NICHES.length ? 'var(--accent)' : 'var(--border)'}`,
                 opacity: running ? 0.5 : 1,
               }}
             >
-              <span style={{
-                display: 'inline-block',
-                width: 32, height: 18, borderRadius: 9,
-                background: twoPass ? 'var(--accent)' : 'var(--border)',
-                position: 'relative', transition: 'background 0.2s',
-              }}>
-                <span style={{
-                  display: 'block', width: 14, height: 14, borderRadius: '50%',
-                  background: '#fff', position: 'absolute', top: 2,
-                  left: twoPass ? 16 : 2, transition: 'left 0.2s',
-                }} />
-              </span>
-              <StaticText text={"Two-Pass Search"} /></button>
-
-            {/* TikTok is a second, independent scan — its own actor, its
-                own bill (~$0.30-0.50/run). Off means the Meta pipeline
-                behaves exactly as before. */}
+              ✓ All Niches
+            </button>
             <button
-              onClick={() => setTiktokEnabled(!tiktokEnabled)}
+              onClick={() => setNiches(['trending'])}
               disabled={running}
-              title={tx("Run an independent TikTok scan in parallel and merge the two lists")}
-              className="flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium transition-all cursor-pointer"
+              className="rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer"
               style={{
-                background: tiktokEnabled ? 'var(--accent-light)' : 'var(--surface-2)',
-                border: `1.5px solid ${tiktokEnabled ? 'var(--accent)' : 'var(--border)'}`,
-                color: tiktokEnabled ? 'var(--accent)' : 'var(--text-muted)',
+                background: niches.length === 1 && niches[0] === 'trending' ? 'var(--accent-light)' : 'var(--surface-2)',
+                color: niches.length === 1 && niches[0] === 'trending' ? '#f97316' : 'var(--text-secondary)',
+                border: `1.5px solid ${niches.length === 1 && niches[0] === 'trending' ? '#f97316' : 'var(--border)'}`,
                 opacity: running ? 0.5 : 1,
               }}
+              title="Ask Problem Radar to find HOT trending problems across ALL niches — no vertical constraint"
             >
-              <span style={{
-                display: 'inline-block',
-                width: 32, height: 18, borderRadius: 9,
-                background: tiktokEnabled ? 'var(--accent)' : 'var(--border)',
-                position: 'relative', transition: 'background 0.2s',
-              }}>
-                <span style={{
-                  display: 'block', width: 14, height: 14, borderRadius: '50%',
-                  background: '#fff', position: 'absolute', top: 2,
-                  left: tiktokEnabled ? 16 : 2, transition: 'left 0.2s',
-                }} />
-              </span>
-              🎵 TikTok
+              🔥 Trending Now
             </button>
-
-            {/* Hard ad budget. The actor bills per result, so this is a
-                spend control, not a display preference — the number picked
-                here is the maximum number of videos the run may pull,
-                split across both passes. */}
-            {tiktokEnabled && (
-              <div>
-                <label className="s-label"><StaticText text={"TikTok ads"} /></label>
-                <select
-                  value={tiktokLimit}
-                  onChange={e => setTiktokLimit(Number(e.target.value))}
-                  disabled={running}
-                  title={tx("Maximum TikTok videos this run may process, across both passes")}
-                  className="s-input"
-                  style={{ width: 110 }}
-                >
-                  {TIKTOK_LIMITS.map(n => <option key={n} value={n}>{n} {' '}<StaticText text="ads" /></option>)}
-                </select>
-              </div>
-            )}
-
-            <button
-              onClick={handleRun}
-              disabled={running}
-              className="s-btn s-btn-primary"
-              style={{ padding: '12px 28px', fontSize: 15 }}
-            >
-              {running ? (
-                <>
-                  <span className="s-spinner" style={{ width: 16, height: 16 }} />
-                  <StaticText text={"Scraping..."} /></>
-              ) : (
-                <><StaticText text={"▶ Start Research"} /></>
-              )}
-            </button>
-          </div>
-        </div>
-
-        {/* ─── Error ────────────────────────────────────── */}
-        {error && (
-          <div
-            className="rounded-xl p-4 mb-6 text-sm"
-            style={{ background: 'var(--danger-light)', border: '1px solid rgba(239,68,68,0.3)', color: 'var(--danger)' }}
-          >
-            <strong><StaticText text={"Error:"} /></strong> {error}
-            {error.includes('token') && (
-              <div className="mt-1 text-xs">
-                <StaticText text={"Go to"} />{' '}<a href="/settings" style={{ color: 'var(--accent)' }}><StaticText text={"Settings"} /></a> {' '}<StaticText text={"→ add your Apify API token."} /></div>
-            )}
-          </div>
-        )}
-
-        {/* ─── Supplier warning (scan itself succeeded) ─── */}
-        {supplierNote && !running && (
-          <div
-            className="rounded-xl p-4 mb-6 text-sm"
-            style={{ background: 'var(--warning-light, rgba(245,158,11,0.1))', border: '1px solid rgba(245,158,11,0.3)', color: 'var(--warning, #f59e0b)' }}
-          >
-            <strong><StaticText text={"Supplier matching skipped:"} /></strong> {supplierNote}
-            {supplierNote.includes('configured') && (
-              <div className="mt-1 text-xs">
-                <StaticText text={"Go to"} />{' '}<a href="/settings" style={{ color: 'var(--accent)' }}><StaticText text={"Settings"} /></a> {' '}<StaticText text={"→ add your CJ API key."} /></div>
-            )}
-          </div>
-        )}
-
-        {/* ─── TikTok warning (Meta scan still valid) ───── */}
-        {tiktokNote && !running && (
-          <div
-            className="rounded-xl p-4 mb-6 text-sm"
-            style={{ background: 'rgba(236,72,153,0.08)', border: '1px solid rgba(236,72,153,0.3)', color: '#ec4899' }}
-          >
-            <strong><StaticText text={"TikTok source unavailable:"} /></strong> {tiktokNote}
-            <div className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>
-              <StaticText text={"Meta Ad Library results below are complete and unaffected."} /></div>
-          </div>
-        )}
-
-        {/* ─── Loading State ────────────────────────────── */}
-        {running && <ScrapeProgress step={progressStep} twoPass={twoPass} tiktok={tiktokEnabled} />}
-
-        {/* ─── Stats Row ────────────────────────────────── */}
-        {stats && !running && (
-          <div className="flex gap-3 mb-5 flex-wrap">
-            <StatCard label={tx("Ads Scraped")} value={stats.totalAdsScraped} />
-            <StatCard label={tx("Advertisers")} value={stats.distinctAdvertisers} />
-            <StatCard label={tx("Products Found")} value={stats.productsFound} accent />
-            <StatCard label={tx("Multi-Store")} value={stats.multiSellerProducts} />
-            <StatCard label={tx("Test Now")} value={stats.testNow} />
-            <StatCard label={tx("Investigate")} value={stats.investigate} />
-            <StatCard label={tx("Watch")} value={stats.watch} />
-            {stats.rejected && (stats.rejected.domain > 0 || Object.keys(stats.rejected.offerType).length > 0) && (
-              <StatCard
-                label={tx("Filtered Out")}
-                value={stats.rejected.domain + Object.values(stats.rejected.offerType).reduce((a, b) => a + b, 0)}
-              />
-            )}
-            {tiktokStats && (
-              <>
-                <StatCard label={tx("TT Videos")} value={tiktokStats.totalVideosScraped} />
-                <StatCard label={tx("TT Product-Qualified")} value={tiktokStats.productQualifiedVideos} accent />
-                <StatCard
-                  label={tx("TT Non-Products Rejected")}
-                  value={
-                    tiktokStats.rejected.notPhysicalProduct
-                    + tiktokStats.rejected.multipleProducts
-                    + tiktokStats.rejected.lowProductConfidence
-                    + tiktokStats.rejected.visionUnavailable
-                  }
-                />
-              </>
-            )}
-            {/* Provenance split — only meaningful once crossref ran. */}
-            {crossrefStats && (
-              <>
-                <StatCard label={tx("FB only")} value={crossrefStats.facebookOnly} />
-                <StatCard label={tx("TikTok only")} value={crossrefStats.tiktokOnly} />
-                <StatCard label={tx("Cross-Validated")} value={crossrefStats.crossValidated} accent />
-              </>
-            )}
-          </div>
-        )}
-
-        {/* ─── Platform Tabs ────────────────────────────────
-            Two lists, two tables. They are never interleaved: Facebook
-            ranks on distinct advertising domains, TikTok on distinct
-            creators and plays, and a single ordering over both would be
-            sorting two different measurements against each other. A
-            product found on both appears in BOTH tabs, badged. */}
-        {showTabs && !running && (
-          <div className="flex gap-2 mb-4">
-            {([
-              { key: 'facebook' as const, label: 'Facebook Finds', icon: '📘', color: '#3b82f6', n: products.length },
-              { key: 'tiktok' as const, label: 'TikTok Finds', icon: '🎵', color: '#ec4899', n: ttProducts.length },
-            ]).map(x => (
+            {niches.length > 0 && (
               <button
-                key={x.key}
-                onClick={() => { setTab(x.key); setExpandedId(null); }}
-                className="flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition-all cursor-pointer"
+                onClick={() => setNiches([])}
+                disabled={running}
+                className="rounded-lg px-3 py-1.5 text-xs cursor-pointer"
+                style={{ background: 'transparent', color: 'var(--text-muted)', border: '1px solid var(--border)', opacity: running ? 0.5 : 1 }}
+              >
+                Clear
+              </button>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {NICHES.map(n => (
+              <ChoiceChip
+                key={n}
+                active={niches.includes(n)}
+                onClick={() => toggleNiche(n)}
+                disabled={running}
+              >
+                {n}
+              </ChoiceChip>
+            ))}
+          </div>
+        </ConfigBlock>
+
+        <ConfigBlock label="Research depth">
+          <div className="flex flex-wrap gap-2">
+            {DEPTHS.map(d => (
+              <button
+                key={d.value}
+                disabled={running}
+                onClick={() => setDepth(d.value)}
+                className="rounded-lg px-4 py-2.5 text-sm font-medium transition-all text-left"
                 style={{
-                  background: tab === x.key ? `${x.color}1f` : 'var(--surface-2)',
-                  color: tab === x.key ? x.color : 'var(--text-muted)',
-                  border: `1px solid ${tab === x.key ? x.color : 'var(--border)'}`,
+                  background: depth === d.value ? 'var(--accent-light)' : 'var(--surface)',
+                  border: `1.5px solid ${depth === d.value ? 'var(--accent)' : 'var(--border)'}`,
+                  color: depth === d.value ? 'var(--accent)' : 'var(--text-secondary)',
+                  opacity: running ? 0.5 : 1,
                 }}
               >
-                {x.icon} {tx(x.label)}
-                <span
-                  className="rounded-full px-1.5 text-[10px] min-w-[18px] text-center"
-                  style={{ background: 'var(--surface)' }}
-                >
-                  {x.n}
-                </span>
+                <div className="font-bold">{d.label}</div>
+                <div className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>{d.hint}</div>
               </button>
             ))}
           </div>
-        )}
+        </ConfigBlock>
 
-        {/* ─── Filters ──────────────────────────────────── */}
-        {hasResults && !running && (
-          <div className="flex items-center gap-3 mb-4 flex-wrap">
-            <div className="flex gap-1.5">
-              {(['all', 'test', 'investigate', 'watch', 'skip'] as Signal[]).map(s => {
-                const cfg = SIGNAL_CONFIG[s] ?? { color: 'var(--accent)', bg: 'var(--accent-light)', border: 'var(--accent)', label: 'All', icon: '◈' };
-                const count = s === 'all'
-                  ? tabProducts.length
-                  : tabProducts.filter(p => p.signal === s).length;
-                return (
-                  <button
-                    key={s}
-                    onClick={() => setSignalFilter(s)}
-                    className="s-pill flex items-center gap-1.5"
-                    data-active={signalFilter === s}
-                    style={signalFilter === s ? { borderColor: cfg.border, background: cfg.bg, color: cfg.color } : {}}
-                  >
-                    {s === 'all' ? tx("◈ All") : `${cfg.icon} ${tx(cfg.label)}`}
-                    <span
-                      className="rounded-full px-1.5 text-[10px] min-w-[18px] text-center"
-                      style={{ background: 'var(--surface-2)' }}
-                    >
-                      {count}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-
+        <ConfigBlock label={`Research budget: $${budget.toFixed(2)}`}>
+          <div className="flex items-center gap-3">
             <input
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              placeholder={tx("Search products...")}
-              className="s-input"
-              style={{ flex: 1, maxWidth: 260, minWidth: 140 }}
+              type="range" min={0.5} max={5} step={0.25}
+              value={budget}
+              disabled={running}
+              onChange={e => setBudget(Number(e.target.value))}
+              className="flex-1"
+              style={{ accentColor: 'var(--accent)' }}
             />
-
-            <span className="text-xs ml-auto" style={{ color: 'var(--text-muted)' }}>
-              {filteredProducts.length} {' '}<StaticText text={"of"} />{' '}{tabProducts.length} {' '}<StaticText text="products" /></span>
-          </div>
-        )}
-
-        {/* ─── Product Table ─────────────────────────────── */}
-        {hasResults && !running && (
-          <div
-            className="rounded-xl overflow-hidden"
-            style={{ background: 'var(--surface)', border: '1px solid var(--border)' }}
-          >
-            <table className="s-table" style={{ tableLayout: 'auto' }}>
-              <thead>
-                <tr>
-                  <th style={{ width: 56 }}></th>
-                  <th><StaticText text={"Product"} /></th>
-                  <th style={{ width: 80 }}><StaticText text="Score" /></th>
-                  <th><StaticText text={"Why"} /></th>
-                  <th style={{ width: 70 }}><StaticText text={"Ads"} /></th>
-                  <th style={{ width: 70 }}><StaticText text={"Stores"} /></th>
-                  <th style={{ width: 100 }}><StaticText text={"Supplier"} /></th>
-                  <th><StaticText text={"Store"} /></th>
-                  <th style={{ width: 90 }}><StaticText text={"Market"} /></th>
-                  <th style={{ width: 130 }}><StaticText text="Best Market" /></th>
-                  <th style={{ width: 100 }}></th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredProducts.map((p) => (
-                  <Fragment key={p.id}>
-                    <tr
-                      onClick={() => setExpandedId(expandedId === p.id ? null : p.id)}
-                      style={{ cursor: 'pointer' }}
-                    >
-                      {/* Image */}
-                      <td style={{ padding: '10px 12px' }}>
-                        <ProductImage src={p.image} name={p.name} />
-                      </td>
-
-                      {/* Product name + signal */}
-                      <td style={{ padding: '10px 12px', maxWidth: 260 }}>
-                        <div className="font-semibold text-sm mb-0.5" style={{ color: 'var(--text)' }}>
-                          {p.name.slice(0, 50)}{p.name.length > 50 ? '...' : ''}
-                        </div>
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <SignalBadge signal={p.signal} />
-                          <SourceBadge tag={p.sourceTag} tiktok={p.tiktok} />
-                          {p.platform === 'tiktok' && p.tiktok?.productConfidence !== undefined && (
-                            <span
-                              className="text-[10px] rounded-full px-1.5 py-0.5"
-                              style={{ color: '#10b981', background: 'rgba(16,185,129,0.12)' }}
-                              title={tx("Hard product-identification confidence; popularity is scored only after this reaches 70%")}
-                            >
-                              {p.tiktok.productConfidence}<StaticText text={"% product"} /></span>
-                          )}
-                          <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                            {p.pageName}
-                          </span>
-                        </div>
-                      </td>
-
-                      {/* Score */}
-                      <td style={{ padding: '10px 12px' }}>
-                        <div
-                          className="text-lg font-bold"
-                          style={{
-                            color: p.score >= 50 ? '#10b981' : p.score >= 30 ? '#6366f1' : p.score >= 15 ? '#f59e0b' : 'var(--text-muted)',
-                          }}
-                        >
-                          {p.score}
-                        </div>
-                      </td>
-
-                      {/* Why */}
-                      <td style={{ padding: '10px 12px', maxWidth: 240 }}>
-                        <div className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-                          {p.why}
-                        </div>
-                      </td>
-
-                      {/* Ad count */}
-                      <td style={{ padding: '10px 12px', textAlign: 'center' }}>
-                        <span className="text-sm font-semibold" style={{ color: 'var(--text)' }}>
-                          {p.adCount}
-                        </span>
-                        {p.adVariants > 1 && (
-                          <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                            {p.adVariants}<StaticText text={"× variants"} /></div>
-                        )}
-                      </td>
-
-                      {/* Stores (distinctDomains) */}
-                      <td
-                        style={{ padding: '10px 12px', textAlign: 'center' }}
-                        title={p.domains?.join(', ') || ''}
-                      >
-                        <span className="text-sm font-semibold" style={{ color: p.distinctDomains >= 3 ? 'var(--success)' : p.distinctDomains >= 2 ? 'var(--accent)' : 'var(--text-muted)' }}>
-                          {p.distinctDomains}
-                        </span>
-                      </td>
-
-                      {/* Supplier match (COGS + confidence) */}
-                      <td style={{ padding: '10px 12px', textAlign: 'center' }}>
-                        <SupplierCell match={p.supplier} />
-                      </td>
-
-                      {/* Store link */}
-                      <td style={{ padding: '10px 12px' }}>
-                        {p.storeLink ? (
-                          <a
-                            href={p.storeLink}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            onClick={e => e.stopPropagation()}
-                            className="text-xs font-medium hover:underline"
-                            style={{ color: 'var(--accent)' }}
-                          >
-                            {p.storeDomain || tx("Visit →")}
-                          </a>
-                        ) : (
-                          <span className="text-xs" style={{ color: 'var(--text-muted)' }}>—</span>
-                        )}
-                      </td>
-
-                      {/* Current marketplace */}
-                      <td style={{ padding: '10px 12px' }}>
-                        <span className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
-                          {MARKETPLACES.find(m => m.code === p.currentMarketplace)?.flag ?? ''}{' '}
-                          {p.currentMarketplace}
-                        </span>
-                      </td>
-
-                      {/* Best market — live gap scan, falling back to the
-                          run's static recommendation until one is run */}
-                      <td style={{ padding: '10px 12px' }}>
-                        <BestMarketCell
-                          scan={marketScans[p.id]}
-                          progress={scanProgress[p.id]}
-                          fallback={p.recommendedMarketplace || ''}
-                          onScan={() => handleMarketScan(p)}
-                        />
-                      </td>
-
-                      {/* Add to pool */}
-                      <td style={{ padding: '10px 12px' }}>
-                        {addedToPool.has(p.name.toLowerCase()) ? (
-                          <span className="text-xs font-medium" style={{ color: 'var(--success)' }}>
-                            <StaticText text={"✓ Added"} /></span>
-                        ) : (
-                          <button
-                            onClick={e => { e.stopPropagation(); handleAddToPool(p); }}
-                            className="s-btn s-btn-xs s-btn-accent-outline"
-                          >
-                            <StaticText text={"+ Pool"} /></button>
-                        )}
-                      </td>
-                    </tr>
-
-                    {/* Expanded detail */}
-                    {expandedId === p.id && (
-                      <ProductDetail
-                        key={`detail_${p.id}`}
-                        product={p}
-                        market={market}
-                        onClose={() => setExpandedId(null)}
-                      />
-                    )}
-                  </Fragment>
-                ))}
-              </tbody>
-            </table>
-
-            {filteredProducts.length === 0 && (
-              <div className="p-8 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
-                <StaticText text={"No products match the current filter."} /></div>
-            )}
-          </div>
-        )}
-
-        {/* ─── Empty State ───────────────────────────────── */}
-        {!hasResults && !running && !error && (
-          <div
-            className="rounded-xl p-12 text-center"
-            style={{ background: 'var(--surface)', border: '1px dashed var(--border)' }}
-          >
-            <div className="text-5xl mb-4 opacity-40">📢</div>
-            <div className="text-lg font-semibold mb-2" style={{ color: 'var(--text)' }}>
-              <StaticText text={"Discover Winning Products"} /></div>
-            <div className="text-sm mx-auto mb-6" style={{ color: 'var(--text-muted)', maxWidth: 480 }}>
-              <StaticText text={"Select a marketplace, choose your niche, and hit"} />{' '}<strong style={{ color: 'var(--text)' }}><StaticText text={"Start Research"} /></strong><StaticText text={". The pipeline scrapes Meta Ad Library, clusters ads by creative similarity, and scores products by"} />{' '}<strong style={{ color: 'var(--text)' }}><StaticText text={"cross-store replication"} /></strong>, <strong style={{ color: 'var(--text)' }}><StaticText text={"run time"} /></strong><StaticText text={", and"} />{' '}<strong style={{ color: 'var(--text)' }}><StaticText text={"ad variants"} /></strong>.
-            </div>
-            <div className="flex justify-center gap-3 flex-wrap">
-              {(['test', 'investigate', 'watch'] as const).map(s => {
-                const cfg = SIGNAL_CONFIG[s];
-                return (
-                  <div
-                    key={s}
-                    className="rounded-lg px-3.5 py-2 text-xs font-semibold"
-                    style={{ background: cfg.bg, border: `1px solid ${cfg.border}`, color: cfg.color }}
-                  >
-                    {cfg.icon} {tx(cfg.label)}
-                  </div>
-                );
-              })}
+            <div className="flex gap-1.5">
+              {BUDGET_MARKS.map(m => (
+                <button
+                  key={m}
+                  disabled={running}
+                  onClick={() => setBudget(m)}
+                  className="text-xs rounded px-2 py-1"
+                  style={{
+                    background: Math.abs(budget - m) < 0.01 ? 'var(--accent-light)' : 'var(--surface-2)',
+                    color: Math.abs(budget - m) < 0.01 ? 'var(--accent)' : 'var(--text-secondary)',
+                    border: '1px solid var(--border)',
+                  }}
+                >${m.toFixed(2)}</button>
+              ))}
             </div>
           </div>
-        )}
-      </div>
+          <div className="text-xs mt-2" style={{ color: 'var(--text-muted)' }}>
+            Hard ceiling on everything the run spends. When exhausted, stages downgrade gracefully — they never overspend.
+          </div>
+        </ConfigBlock>
+
+        <div className="p-5 flex gap-3">
+          {!running ? (
+            <button
+              onClick={startRun}
+              disabled={!canStart || starting}
+              className="s-btn s-btn-accent"
+            >
+              {starting ? 'Creating run…' : `Start research (${niches.length} niche${niches.length === 1 ? '' : 's'}, ${country}, $${budget.toFixed(2)})`}
+            </button>
+          ) : (
+            <button onClick={cancel} className="s-btn s-btn-danger">Cancel run</button>
+          )}
+          {run && (
+            <div className="text-xs self-center" style={{ color: 'var(--text-muted)' }}>
+              Run #{run.id} · {run.state}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* ─── Error ─── */}
+      {/* Two error surfaces:
+          - `error` = local state (network/API call error)
+          - `run.error` = stage-declared critical error persisted to DB by
+            the dispatcher (e.g. Claude auth failure). Distinct because
+            the pipeline can COMPLETE while any single stage self-reports
+            a critical reason for zero output. */}
+      {(error || run?.error) && (
+        <div className="rounded-xl px-4 py-3 mb-4" style={{ background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.3)', color: '#ef4444' }}>
+          {error && <div>{error}</div>}
+          {run?.error && !error && <div>{run.error}</div>}
+        </div>
+      )}
+
+      {/* ─── Live pipeline + budget ─── */}
+      {run && (
+        <div className="grid gap-4 mb-4" style={{ gridTemplateColumns: 'minmax(0, 1fr) 320px' }}>
+          <PipelineStepper stages={stages} run={run} />
+          {budgetState && <BudgetWidget state={budgetState} costsByProvider={costsByProvider} />}
+        </div>
+      )}
+
+      {/* ─── Pipeline data (what each stage actually produced) ─── */}
+      {run && details && (details.counts.problems > 0 || details.counts.queries > 0 || details.counts.clusters > 0) && (
+        <PipelineDataPanel details={details} />
+      )}
+
+      {/* ─── Results ─── */}
+      {products.length > 0 && (
+        <ResultsGrid
+          products={products}
+          verdictCounts={verdictCounts}
+          expandedId={expandedId}
+          onExpand={setExpandedId}
+          onAddToPool={addToPool}
+          pooled={pooled}
+          showRejected={showRejected}
+          onToggleShowRejected={() => setShowRejected(v => !v)}
+          onClear={clearRun}
+          runComplete={run?.state === 'COMPLETED'}
+        />
+      )}
+
+      {run?.state === 'COMPLETED' && products.length === 0 && (
+        <EmptyState country={country} niches={niches} onClear={clearRun} />
       )}
     </div>
   );
 }
+
+/* ─── Sub-components ───────────────────────────────────────── */
+
+function ConfigBlock({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="p-5" style={{ borderBottom: '1px solid var(--border)' }}>
+      <div className="text-sm font-semibold mb-3" style={{ color: 'var(--text)' }}>{label}</div>
+      {children}
+    </div>
+  );
+}
+
+function ChoiceChip({
+  active, disabled, onClick, children,
+}: { active: boolean; disabled?: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      className="rounded-lg px-3 py-1.5 text-sm font-medium transition-all cursor-pointer"
+      style={{
+        background: active ? 'var(--accent-light)' : 'var(--surface)',
+        border: `1.5px solid ${active ? 'var(--accent)' : 'var(--border)'}`,
+        color: active ? 'var(--accent)' : 'var(--text-secondary)',
+        opacity: disabled ? 0.5 : 1,
+      }}
+    >
+      {children}
+    </button>
+  );
+}
+
+function PipelineStepper({ stages, run }: { stages: StageRow[]; run: RunRow }) {
+  return (
+    <div className="rounded-xl p-5" style={{ background: 'var(--surface)', border: '1px solid var(--border)' }}>
+      <div className="flex items-center justify-between mb-3">
+        <div className="text-sm font-semibold" style={{ color: 'var(--text)' }}>Pipeline</div>
+        <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
+          {run.state}{run.current_stage ? ` · ${STAGE_LABELS[run.current_stage] ?? run.current_stage}` : ''}
+        </div>
+      </div>
+      <div className="flex flex-col gap-1.5">
+        {Object.entries(STAGE_LABELS).map(([stage, label]) => {
+          const row = stages.find(s => s.stage === stage);
+          const status = row?.status ?? 'pending';
+          return (
+            <div key={stage} className="flex items-center gap-3 text-xs">
+              <StageIcon status={status} />
+              <div className="flex-1 min-w-0 truncate">
+                <span style={{ color: status === 'pending' ? 'var(--text-muted)' : 'var(--text)' }}>{label}</span>
+                {row && Object.keys(row.progress).length > 0 && (
+                  <span className="ml-2 font-mono" style={{ color: 'var(--text-muted)' }}>
+                    {progressBrief(row.progress)}
+                  </span>
+                )}
+              </div>
+              {row && row.cost_usd > 0 && (
+                <span className="font-mono text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                  ${row.cost_usd.toFixed(3)}
+                </span>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function StageIcon({ status }: { status: StageStatus }) {
+  if (status === 'done')    return <span style={{ color: '#10b981' }}>✓</span>;
+  if (status === 'running') return <span className="s-spinner" style={{ width: 12, height: 12 }} />;
+  if (status === 'failed')  return <span style={{ color: '#ef4444' }}>✗</span>;
+  if (status === 'skipped') return <span style={{ color: '#94a3b8' }}>—</span>;
+  return <span style={{ color: 'var(--text-muted)' }}>○</span>;
+}
+
+function progressBrief(progress: Record<string, unknown>): string {
+  const parts: string[] = [];
+  for (const k of ['problemsAccepted', 'queriesGenerated', 'probes', 'killed', 'kept', 'expanded',
+                    'normalized', 'clusters', 'brandLike', 'dropshipLike',
+                    'operators', 'merges', 'matched', 'observed', 'priced', 'hardStopped',
+                    'graded', 'downloaded', 'downloadFailed',
+                    'mined', 'totalAngles', 'avgAngles',
+                    'snapshots', 'withFingerprint',
+                    'assessed', 'scored', 'testNow']) {
+    if (k in progress) parts.push(`${k}=${progress[k]}`);
+  }
+  return parts.join(' ');
+}
+
+function BudgetWidget({ state, costsByProvider }: { state: BudgetState; costsByProvider: CostsByProvider }) {
+  const pct = state.budget === 0 ? 0 : Math.min(100, (state.spent / state.budget) * 100);
+  const providers = Object.entries(costsByProvider).filter(([, v]) => v > 0);
+  return (
+    <div className="rounded-xl p-5" style={{ background: 'var(--surface)', border: '1px solid var(--border)' }}>
+      <div className="text-sm font-semibold mb-3" style={{ color: 'var(--text)' }}>Budget</div>
+      <div className="text-2xl font-bold" style={{ color: 'var(--text)' }}>
+        ${state.spent.toFixed(3)} <span className="text-sm" style={{ color: 'var(--text-muted)' }}>/ ${state.budget.toFixed(2)}</span>
+      </div>
+      <div className="mt-2 h-2 rounded-full overflow-hidden" style={{ background: 'var(--surface-2)' }}>
+        <div style={{ width: `${pct}%`, height: '100%', background: pct >= 90 ? '#ef4444' : 'var(--accent)', transition: 'width 300ms' }} />
+      </div>
+      <div className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
+        Remaining ${state.remaining.toFixed(3)}{state.reserved > 0 && ` · reserved $${state.reserved.toFixed(3)}`}
+      </div>
+      {providers.length > 0 && (
+        <div className="mt-3 pt-3 border-t" style={{ borderColor: 'var(--border)' }}>
+          <div className="text-[10px] uppercase tracking-wide mb-1.5" style={{ color: 'var(--text-muted)' }}>By provider</div>
+          {providers.map(([p, v]) => (
+            <div key={p} className="flex justify-between text-xs">
+              <span style={{ color: 'var(--text-secondary)' }}>{p}</span>
+              <span className="font-mono" style={{ color: 'var(--text)' }}>${v.toFixed(4)}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ResultsGrid({
+  products, verdictCounts, expandedId, onExpand, onAddToPool, pooled,
+  showRejected, onToggleShowRejected, onClear, runComplete,
+}: {
+  products: ScoredProduct[];
+  verdictCounts: Record<string, number>;
+  expandedId: number | null;
+  onExpand: (id: number | null) => void;
+  onAddToPool: (p: ScoredProduct) => void;
+  pooled: Set<number>;
+  showRejected: boolean;
+  onToggleShowRejected: () => void;
+  onClear: () => void;
+  runComplete: boolean;
+}) {
+  /* Global verdict counts (from ALL scored, not just top-20). */
+  const testNow = verdictCounts['TEST_NOW'] ?? 0;
+  const strong = verdictCounts['STRONG_TEST'] ?? 0;
+  const watch = verdictCounts['WATCH'] ?? 0;
+  const reject = verdictCounts['REJECT'] ?? 0;
+
+  /* Filter: hide REJECTs unless user explicitly asks — cuts noise
+     dramatically on typical runs where most candidates fail hard-stops. */
+  const visible = showRejected ? products : products.filter(p => p.score.verdict !== 'REJECT');
+
+  return (
+    <section>
+      <div className="flex items-center gap-3 mb-4 flex-wrap">
+        <div className="text-lg font-bold" style={{ color: 'var(--text)' }}>
+          Top {products.length}
+        </div>
+        <div className="flex gap-2 text-xs">
+          <StatChip label="🔥 TEST" value={testNow} color="#10b981" />
+          <StatChip label="🟢 STRONG" value={strong} color="#3b82f6" />
+          <StatChip label="🟡 WATCH"  value={watch}  color="#f59e0b" />
+          <StatChip label="🔴 REJECT" value={reject} color="#ef4444" />
+        </div>
+        <div className="ml-auto flex gap-2">
+          <button
+            onClick={onToggleShowRejected}
+            className="text-xs rounded px-2 py-1"
+            style={{ background: 'var(--surface-2)', color: 'var(--text-secondary)', border: '1px solid var(--border)' }}
+          >
+            {showRejected ? 'Hide rejected' : `Show rejected (${products.length - visible.length})`}
+          </button>
+          <a
+            href={`/api/niche-scraper/v2/products/csv?runId=${products[0]?.id ? products[0].id : ''}${''}`}
+            onClick={e => {
+              /* runId is on the run, not on individual products — patched
+                 in the wrapper below via runId prop. */
+              e.preventDefault();
+              const runId = (window as unknown as { __sellora_run_id?: number }).__sellora_run_id;
+              if (runId) window.location.href = `/api/niche-scraper/v2/products/csv?runId=${runId}`;
+            }}
+            className="text-xs rounded px-2 py-1"
+            style={{ background: 'var(--accent-light)', color: 'var(--accent)', border: '1px solid var(--accent)' }}
+          >
+            📥 Export CSV
+          </a>
+          {runComplete && (
+            <button
+              onClick={onClear}
+              className="text-xs rounded px-2 py-1"
+              style={{ background: 'var(--surface-2)', color: 'var(--text-secondary)', border: '1px solid var(--border)' }}
+            >
+              Clear results
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-2">
+        {visible.map(p => (
+          <ProductCard
+            key={p.id}
+            product={p}
+            expanded={expandedId === p.id}
+            onExpand={() => onExpand(expandedId === p.id ? null : p.id)}
+            onAddToPool={() => onAddToPool(p)}
+            isPooled={pooled.has(p.id)}
+          />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function StatChip({ label, value, color }: { label: string; value: number; color: string }) {
+  return (
+    <div className="rounded px-2 py-0.5" style={{ background: `${color}22`, color }}>
+      {label} <b>{value}</b>
+    </div>
+  );
+}
+
+function ProductCard({
+  product, expanded, onExpand, onAddToPool, isPooled,
+}: {
+  product: ScoredProduct;
+  expanded: boolean;
+  onExpand: () => void;
+  onAddToPool: () => void;
+  isPooled: boolean;
+}) {
+  const v = VERDICT_STYLE[product.score.verdict];
+  const final = product.score.final ?? 0;
+
+  return (
+    <div className="rounded-xl overflow-hidden" style={{ background: 'var(--surface)', border: '1px solid var(--border)' }}>
+      <div className="p-4 flex gap-4">
+        {product.image ? (
+          <img src={product.image} alt={product.name}
+               className="rounded-lg object-cover flex-shrink-0"
+               style={{ width: 96, height: 96 }} />
+        ) : (
+          <div className="rounded-lg flex-shrink-0 flex items-center justify-center"
+               style={{ width: 96, height: 96, background: 'var(--surface-2)', color: 'var(--text-muted)' }}>
+            no image
+          </div>
+        )}
+
+        <div className="flex-1 min-w-0">
+          <div className="flex items-start gap-3">
+            <div className="flex-1 min-w-0">
+              <div className="text-base font-bold truncate" style={{ color: 'var(--text)' }}>
+                {product.name}
+              </div>
+              {product.problem && (
+                <div className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                  Problem: {product.problem.name}
+                </div>
+              )}
+            </div>
+            <div className="text-right">
+              <div className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold"
+                   style={{ background: v.bg, color: v.color }}>
+                {v.emoji} {v.label}
+              </div>
+              <div className="text-2xl font-bold mt-1" style={{ color: 'var(--text)' }}>
+                {final.toFixed(0)}<span className="text-sm" style={{ color: 'var(--text-muted)' }}>/100</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-2 flex flex-wrap gap-2 text-xs">
+            <span className="s-badge s-badge-muted">{product.adCount} ads</span>
+            <OperatorBadge product={product} />
+            {product.medianAdAge !== null && (
+              <span className="s-badge s-badge-muted">{product.medianAdAge}d median age</span>
+            )}
+            <BrandRiskBadge product={product} />
+            <CreativeHookBadge product={product} />
+            <AngleBadge product={product} />
+            <MomentumBadge product={product} />
+            {product.economics && product.economics.sellPrice > 0 && (
+              <PriceBadge product={product} />
+            )}
+            {product.economics && product.economics.markup !== null && (
+              <span className="s-badge s-badge-accent">{product.economics.markup.toFixed(2)}× markup</span>
+            )}
+            {product.economics && product.economics.contribution !== null && (
+              <span className="s-badge s-badge-accent">${product.economics.contribution.toFixed(2)} contrib</span>
+            )}
+            {product.supplier && (
+              <span className="s-badge s-badge-muted">
+                {product.supplier.method === 'image' ? '📷 supplier confirmed' : 'title match'}
+                {product.supplier.cogs > 0 && ` · $${product.supplier.cogs.toFixed(2)} COGS`}
+              </span>
+            )}
+          </div>
+
+          {product.score.hardStops.length > 0 && (
+            <div className="mt-2 text-xs px-2 py-1 rounded" style={{ background: 'rgba(239,68,68,0.1)', color: '#ef4444' }}>
+              Hard-stop: {product.score.hardStops.join(', ')}
+            </div>
+          )}
+
+          <div className="mt-3 flex gap-2">
+            <button onClick={onExpand} className="s-btn s-btn-xs s-btn-ghost">
+              {expanded ? 'Hide breakdown' : 'Show breakdown'}
+            </button>
+            <button
+              onClick={onAddToPool}
+              disabled={isPooled}
+              className={`s-btn s-btn-xs ${isPooled ? 's-btn-secondary' : 's-btn-accent-outline'}`}
+            >
+              {isPooled ? '✓ In pool' : '+ Add to pool'}
+            </button>
+            {product.supplier?.url && (
+              <a href={product.supplier.url} target="_blank" rel="noopener noreferrer"
+                 className="s-btn s-btn-xs s-btn-ghost">
+                Supplier ↗
+              </a>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {expanded && <ProductBreakdown product={product} />}
+    </div>
+  );
+}
+
+/* Minimal breakdown — three lines only.
+   No 7-gate rubric table, no top-reasons list, no next-action box, no
+   problem-evidence details. Operator feedback: this stuff is noise for
+   quick triage. When user wants the full picture, the CSV export
+   carries every field. */
+function ProductBreakdown({ product }: { product: ScoredProduct }) {
+  const ev = product.score.evidence as { maxBrandRisk?: number | null };
+  const brand = ev.maxBrandRisk;
+
+  const lines: string[] = [];
+  /* Prefer the REAL category from the landing page (Shopify product_type)
+     over the query's inherited problem label. If neither is available,
+     show nothing rather than lying with a wrong niche name. */
+  if (product.category) lines.push(`Category: ${product.category}`);
+  else if (product.problem?.name) lines.push(`Problem: ${product.problem.name}`);
+  const ev2 = product.score.evidence as { mergedFromCount?: number };
+  if (ev2.mergedFromCount && ev2.mergedFromCount > 1) {
+    lines.push(`Merged from ${ev2.mergedFromCount} clusters (same supplier SKU)`);
+  }
+  if (product.supplier) {
+    lines.push(
+      `Supplier: ${product.supplier.method} · COGS $${product.supplier.cogs.toFixed(2)}`,
+    );
+  }
+  if (product.economics?.markup) {
+    lines.push(
+      `Economics: ${product.economics.markup.toFixed(2)}× markup${
+        product.economics.contribution !== null && product.economics.contribution !== undefined
+          ? `, $${product.economics.contribution.toFixed(2)} contribution` : ''
+      }`,
+    );
+  }
+  if (brand !== null && brand !== undefined) {
+    lines.push(`Brand risk: ${brand}/100 ${brand >= 60 ? '(established brand)' : brand <= 30 ? '(dropship-shape)' : ''}`);
+  }
+  if (product.score.hardStops.length > 0) {
+    lines.push(`Hard-stops: ${product.score.hardStops.join(', ')}`);
+  }
+
+  if (lines.length === 0) return null;
+  return (
+    <div className="border-t px-3 py-2 text-xs" style={{ background: 'var(--surface-2)', borderColor: 'var(--border)', color: 'var(--text-secondary)' }}>
+      {lines.map((l, i) => <div key={i}>{l}</div>)}
+    </div>
+  );
+}
+
+/* Operator-count badge that surfaces the "N domains collapsed to M operators"
+   distinction the pipeline works so hard to make. */
+function OperatorBadge({ product }: { product: ScoredProduct }) {
+  const ev = product.score.evidence as { distinctOperators?: number; operatorsCollapsedFromDomains?: number };
+  const operators = typeof ev.distinctOperators === 'number' ? ev.distinctOperators : product.distinctDomains;
+  const collapsed = typeof ev.operatorsCollapsedFromDomains === 'number' ? ev.operatorsCollapsedFromDomains : 0;
+  if (operators === 0) return null;
+  return (
+    <span
+      className="s-badge s-badge-muted"
+      title={collapsed > 0 ? `${operators} independent operators (${product.distinctDomains} domains — ${collapsed} merged as same owner)` : `${operators} independent operators`}
+    >
+      {operators} operator{operators === 1 ? '' : 's'}
+      {collapsed > 0 && <span style={{ opacity: 0.6 }}> · from {product.distinctDomains}</span>}
+    </span>
+  );
+}
+
+/* Sell-price badge that shows provenance (observed vs assumed). An
+   observed price is grounded in a real landing page; an assumed one is
+   the retail-multiple heuristic and should read as softer. */
+function PriceBadge({ product }: { product: ScoredProduct }) {
+  const ev = product.score.evidence as { priceProvenance?: string | null };
+  const observed = ev.priceProvenance && ev.priceProvenance !== 'none' && ev.priceProvenance !== 'regex';
+  const price = product.economics?.sellPrice ?? 0;
+  const color = observed ? '#10b981' : '#94a3b8';
+  const label = observed
+    ? `observed:${ev.priceProvenance}`
+    : `assumed:${ev.priceProvenance ?? 'heuristic'}`;
+  return (
+    <span
+      className="rounded px-2 py-0.5 text-xs"
+      style={{ background: `${color}22`, color }}
+      title={`Sell price $${price.toFixed(2)} — ${label}. Observed = pulled from a real landing page (JSON-LD, og-meta, or Shopify JSON). Assumed = retail-multiple heuristic.`}
+    >
+      ${price.toFixed(2)} <span style={{ opacity: 0.6 }}>{observed ? '·obs' : '·est'}</span>
+    </span>
+  );
+}
+
+/* Momentum badge — how many days of snapshot history exist for this
+   fingerprint and whether the trend is accelerating. Reads from Phase 8
+   snapshots: 'insufficient' = <3 snapshots or <3 days spanned, so score
+   uses base G2. */
+function MomentumBadge({ product }: { product: ScoredProduct }) {
+  const ev = product.score.evidence as { momentumTrend?: string; snapshotCount?: number };
+  const trend = ev.momentumTrend;
+  const count = ev.snapshotCount ?? 0;
+  if (!trend || count === 0) return null;
+  const cfg: Record<string, { color: string; label: string }> = {
+    accelerating: { color: '#10b981', label: '📈 accelerating' },
+    growing:      { color: '#3b82f6', label: '↗ growing' },
+    stable:       { color: '#64748b', label: '→ stable' },
+    declining:    { color: '#ef4444', label: '↘ declining' },
+    insufficient: { color: '#94a3b8', label: `${count} snap${count === 1 ? '' : 's'} · trending soon` },
+  };
+  const c = cfg[trend] ?? cfg.insufficient;
+  return (
+    <span
+      className="rounded px-2 py-0.5 text-xs"
+      style={{ background: `${c.color}22`, color: c.color }}
+      title={`${count} snapshot${count === 1 ? '' : 's'} across runs. Accelerating trend lifts G2 to 5/5 (needs ≥3 snaps spanning ≥3 days).`}
+    >
+      {c.label}
+    </span>
+  );
+}
+
+/* Angle-multiplicity badge — how many distinct avatar × moment × tension
+   triples the cluster's ad copies span. The mentor rubric's runway
+   proxy: 5+ = healthy creative variations, 1 = one-and-done. */
+function AngleBadge({ product }: { product: ScoredProduct }) {
+  const ev = product.score.evidence as { distinctAngles?: number | null; dominantAngle?: string | null };
+  const n = ev.distinctAngles;
+  if (n === null || n === undefined) return null;
+  const color = n >= 5 ? '#10b981'
+              : n >= 3 ? '#3b82f6'
+              : n >= 2 ? '#f59e0b'
+              : '#ef4444';
+  return (
+    <span
+      className="rounded px-2 py-0.5 text-xs"
+      style={{ background: `${color}22`, color }}
+      title={`${n} distinct angle${n === 1 ? '' : 's'} mined from the cluster's ad copies.${ev.dominantAngle ? ` Dominant: ${ev.dominantAngle}` : ''}`}
+    >
+      angles {n}
+    </span>
+  );
+}
+
+/* Creative-hook badge — shows Haiku's 0-100 score for the best ad in the
+   cluster, and a small "reused" tag when the creative looks like generic
+   supplier stock. */
+function CreativeHookBadge({ product }: { product: ScoredProduct }) {
+  const ev = product.score.evidence as { bestHookScore?: number | null; supplierCreativeReuse?: boolean };
+  const score = ev.bestHookScore;
+  if (score === null || score === undefined) return null;
+  const color = score >= 85 ? '#10b981'
+              : score >= 70 ? '#3b82f6'
+              : score >= 50 ? '#f59e0b'
+              : '#ef4444';
+  return (
+    <span
+      className="rounded px-2 py-0.5 text-xs"
+      style={{ background: `${color}22`, color }}
+      title={`3-sec hook score ${score}/100 (Haiku vision on the ad thumbnail). 85+ = clear problem→product→transformation.`}
+    >
+      hook {score}/100{ev.supplierCreativeReuse ? ' · reused' : ''}
+    </span>
+  );
+}
+
+function BrandRiskBadge({ product }: { product: ScoredProduct }) {
+  const ev = product.score.evidence as { maxBrandRisk?: number | null };
+  const risk = ev.maxBrandRisk;
+  if (risk === null || risk === undefined) return null;
+  const color = risk >= 60 ? '#ef4444' : risk <= 30 ? '#10b981' : '#f59e0b';
+  const label = risk >= 60 ? 'brand-like' : risk <= 30 ? 'dropship-like' : 'ambiguous';
+  return (
+    <span
+      className="rounded px-2 py-0.5 text-xs"
+      style={{ background: `${color}22`, color }}
+      title={`Brand risk ${risk}/100 — ${label}. 0=generic dropship, 100=established brand.`}
+    >
+      brand {risk}/100
+    </span>
+  );
+}
+
+function GateCell({ gateKey, value, label, hint }: {
+  gateKey: string; value: number | null; label: string; hint: string;
+}) {
+  const pending = value === null;
+  const color = pending ? '#94a3b8'
+              : value >= 4 ? '#10b981'
+              : value >= 3 ? '#f59e0b'
+              : '#ef4444';
+  return (
+    <div className="rounded-lg p-3" style={{ background: 'var(--surface)', border: '1px solid var(--border)' }} title={hint}>
+      <div className="flex items-center justify-between">
+        <span className="text-[10px] font-semibold uppercase" style={{ color: 'var(--text-muted)' }}>{gateKey}</span>
+        <span className="text-lg font-bold" style={{ color }}>{pending ? '—' : `${value}/5`}</span>
+      </div>
+      <div className="text-xs mt-0.5" style={{ color: 'var(--text)' }}>{label}</div>
+      {pending && (
+        <div className="text-[10px] mt-1" style={{ color: 'var(--text-muted)' }}>
+          Pending Phase 5–8
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* Live pipeline-data panel. Sits under the stepper + budget widget and
+   shows what the LLM/scrape stages actually PRODUCED — the concrete
+   problems, queries, and clusters. Refreshes on every next-tick, so the
+   user watches numbers materialize as stages complete.
+
+   Three tabs kept intentionally flat: problem list, query list, cluster
+   list. Tables are dense — max ~100 rows each — because the point is to
+   let the user eyeball whether the LLM's output looks sane. */
+function PipelineDataPanel({ details }: { details: PipelineDetails }) {
+  const [tab, setTab] = useState<'problems' | 'queries' | 'clusters'>('problems');
+  const tabs = [
+    { key: 'problems' as const, label: `🎯 Problems (${details.counts.problems})` },
+    { key: 'queries'  as const, label: `🔍 Search terms (${details.counts.queries})` },
+    { key: 'clusters' as const, label: `📦 Products (${details.counts.shortlisted}/${details.counts.clusters})` },
+  ];
+
+  return (
+    <div className="rounded-xl mb-6 overflow-hidden" style={{ background: 'var(--surface)', border: '1px solid var(--border)' }}>
+      <div className="flex items-center gap-1 p-2" style={{ borderBottom: '1px solid var(--border)' }}>
+        {tabs.map(t => (
+          <button
+            key={t.key}
+            onClick={() => setTab(t.key)}
+            className="rounded px-3 py-1.5 text-xs font-medium"
+            style={{
+              background: tab === t.key ? 'var(--accent-light)' : 'transparent',
+              color: tab === t.key ? 'var(--accent)' : 'var(--text-muted)',
+            }}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      <div style={{ maxHeight: 360, overflow: 'auto' }}>
+        {tab === 'problems' && <ProblemsTable rows={details.problems} />}
+        {tab === 'queries'  && <QueriesTable rows={details.queries} />}
+        {tab === 'clusters' && <ClustersTable rows={details.clusters} />}
+      </div>
+    </div>
+  );
+}
+
+function ProblemsTable({ rows }: { rows: PipelineProblem[] }) {
+  if (rows.length === 0) return <EmptyRow label="Problem Radar is still running…" />;
+  return (
+    <table className="w-full text-xs">
+      <thead style={{ background: 'var(--surface-2)', color: 'var(--text-muted)' }}>
+        <tr>
+          <Th>Niche</Th><Th>Problem</Th><Th align="right">Pain</Th><Th align="right">Commercial</Th><Th align="right">Confidence</Th><Th>Status</Th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map(p => (
+          <tr key={p.id} style={{ borderTop: '1px solid var(--border)' }}>
+            <Td muted>{p.niche}</Td>
+            <Td strong title={p.summary}>{p.name}</Td>
+            <Td align="right">{p.painLevel}/10</Td>
+            <Td align="right">{p.commercialPotential}/10</Td>
+            <Td align="right">{(p.confidence * 100).toFixed(0)}%</Td>
+            <Td>
+              {p.accepted
+                ? <span style={{ color: '#10b981' }}>✓ accepted</span>
+                : <span style={{ color: '#ef4444' }} title={p.rejectReason ?? ''}>✗ rejected</span>}
+            </Td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function QueriesTable({ rows }: { rows: PipelineQuery[] }) {
+  if (rows.length === 0) return <EmptyRow label="Search terms not generated yet." />;
+  /* Group by problem so the user sees which query set solves which pain. */
+  const byProblem = new Map<string, PipelineQuery[]>();
+  for (const q of rows) {
+    const key = q.problem;
+    const list = byProblem.get(key) ?? [];
+    list.push(q);
+    byProblem.set(key, list);
+  }
+  const groups = Array.from(byProblem.entries());
+  const typeColor: Record<string, string> = {
+    problem: '#f59e0b', symptom: '#ef4444', solution: '#10b981', benefit: '#3b82f6', emotion: '#a855f7',
+  };
+  return (
+    <div className="text-xs">
+      {groups.map(([problem, qs]) => (
+        <div key={problem} style={{ borderTop: '1px solid var(--border)' }}>
+          <div className="px-3 py-1.5 font-semibold" style={{ background: 'var(--surface-2)', color: 'var(--text)' }}>{problem}</div>
+          <div className="p-2 flex flex-wrap gap-1.5">
+            {qs.map(q => (
+              <span
+                key={q.id}
+                className="rounded px-2 py-0.5"
+                style={{
+                  background: `${typeColor[q.type] ?? '#64748b'}22`,
+                  color: typeColor[q.type] ?? '#64748b',
+                  border: `1px solid ${typeColor[q.type] ?? '#64748b'}44`,
+                }}
+                title={`type=${q.type} · priority=${q.priority} · lang=${q.language}`}
+              >
+                {q.query}
+              </span>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function ClustersTable({ rows }: { rows: PipelineCluster[] }) {
+  if (rows.length === 0) return <EmptyRow label="Clustering hasn't produced products yet." />;
+  return (
+    <table className="w-full text-xs">
+      <thead style={{ background: 'var(--surface-2)', color: 'var(--text-muted)' }}>
+        <tr><Th></Th><Th>Product cluster</Th><Th align="right">Ads</Th><Th align="right">Sellers</Th><Th align="right">Days</Th><Th>Shortlist</Th></tr>
+      </thead>
+      <tbody>
+        {rows.map(c => (
+          <tr key={c.id} style={{ borderTop: '1px solid var(--border)' }}>
+            <Td>
+              {c.image ? (
+                <img src={c.image} alt="" style={{ width: 24, height: 24, borderRadius: 4, objectFit: 'cover' }} />
+              ) : null}
+            </Td>
+            <Td strong>{c.name.slice(0, 80)}</Td>
+            <Td align="right">{c.adCount}</Td>
+            <Td align="right">{c.distinctDomains}</Td>
+            <Td align="right">{c.medianAdAge ?? '—'}</Td>
+            <Td>{c.shortlisted ? <span style={{ color: '#10b981' }}>✓</span> : <span style={{ color: 'var(--text-muted)' }}>—</span>}</Td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function Th({ children, align }: { children?: React.ReactNode; align?: 'right' | 'left' }) {
+  return <th className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide" style={{ textAlign: align ?? 'left' }}>{children}</th>;
+}
+function Td({ children, strong, muted, align, title }: {
+  children?: React.ReactNode; strong?: boolean; muted?: boolean; align?: 'right' | 'left'; title?: string;
+}) {
+  return (
+    <td
+      className="px-3 py-1.5 truncate"
+      style={{
+        textAlign: align ?? 'left',
+        maxWidth: 400,
+        color: strong ? 'var(--text)' : muted ? 'var(--text-muted)' : 'var(--text-secondary)',
+        fontWeight: strong ? 600 : 400,
+      }}
+      title={title}
+    >
+      {children}
+    </td>
+  );
+}
+function EmptyRow({ label }: { label: string }) {
+  return <div className="px-4 py-6 text-xs text-center" style={{ color: 'var(--text-muted)' }}>{label}</div>;
+}
+
+function EmptyState({ country, niches, onClear }: { country: string; niches: string[]; onClear: () => void }) {
+  return (
+    <div className="rounded-xl p-8 text-center" style={{ background: 'var(--surface)', border: '1px solid var(--border)' }}>
+      <div className="text-lg font-semibold" style={{ color: 'var(--text)' }}>
+        No opportunities scored
+      </div>
+      <div className="text-sm mt-2" style={{ color: 'var(--text-muted)' }}>
+        Nothing in {niches.join(', ')} ({country}) reached the scoring stage — try a different niche or Deep mode.
+      </div>
+      <button
+        onClick={onClear}
+        className="mt-4 text-xs rounded px-3 py-1"
+        style={{ background: 'var(--surface-2)', color: 'var(--text-secondary)', border: '1px solid var(--border)' }}
+      >
+        Clear results
+      </button>
+    </div>
+  );
+}
+
+/* ─── Utils ────────────────────────────────────────────────── */
+
+async function loadProducts(
+  runId: number,
+  setProducts: (p: ScoredProduct[]) => void,
+  setCounts: (c: Record<string, number>) => void,
+) {
+  try {
+    const res = await fetch(`/api/niche-scraper/v2/products?runId=${runId}`);
+    if (!res.ok) return;
+    const data = await res.json() as { products?: ScoredProduct[]; verdictCounts?: Record<string, number> };
+    setProducts(data.products ?? []);
+    if (data.verdictCounts) setCounts(data.verdictCounts);
+  } catch { /* ignore */ }
+}
+
+async function loadDetails(runId: number, setter: (d: PipelineDetails | null) => void) {
+  try {
+    const res = await fetch(`/api/niche-scraper/v2/run/details?runId=${runId}`);
+    if (!res.ok) return;
+    const data = await res.json() as PipelineDetails;
+    setter(data);
+  } catch { /* ignore */ }
+}
+
+function mapVerdictToSignal(v: Verdict): string {
+  switch (v) {
+    case 'TEST_NOW':    return 'test';
+    case 'STRONG_TEST': return 'investigate';
+    case 'WATCH':       return 'watch';
+    case 'REJECT':      return 'skip';
+    default:            return 'watch';
+  }
+}
+
+/* Silences unused-import warning for Fragment kept for future edit surface. */
+void Fragment;

@@ -142,11 +142,18 @@ export function buildSupplierQuery(titleNormalized: string, fallback: string): s
   const source = titleNormalized.trim() || fallback.trim();
   if (!source) return '';
 
+  /* Reject tokens that look like brand codes / model numbers — reviewer's
+     "HYDRA-X1" case. Any token containing a digit is almost certainly a
+     brand identifier that CJ doesn't catalogue by. Same for HYPHENATED
+     codes like "KX-9" (already split on hyphen, so its parts read as
+     "kx" and "9" — the "kx" gets caught by the length filter, the "9"
+     by the digit filter). */
   const words = source
     .toLowerCase()
     .replace(/[^a-z0-9\s]/g, ' ')
     .split(/\s+/)
-    .filter(w => w.length > 2 && !SPEC_TOKEN.test(w));
+    .filter(w => w.length > 2 && !SPEC_TOKEN.test(w))
+    .filter(w => !/\d/.test(w));    // NEW: strip anything with a digit
 
   const distinctive = [...new Set(words.filter(w => !GENERIC_MODIFIERS.has(w)))];
   /* Last three, in original order — "wireless led mask", not "mask led
