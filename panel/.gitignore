@@ -48,3 +48,8 @@ next-env.d.ts
 /*-brand2.png
 /*-brand-plate.png
 local.db
+
+# local runtime sqlite artifacts (per-machine, not portable)
+data/*.db-shm
+data/*.db-wal
+data/sellora.db
